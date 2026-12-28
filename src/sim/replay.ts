@@ -14,8 +14,8 @@ export interface Challenge {
 }
 
 /** Raise this whenever a rule or a ball changes. Links from older rules are ignored, unless a round can still follow them. */
-const VERSION = 6;
-const STILL_PLAYS: readonly number[] = [3, 4, 5] satisfies OldRules[];
+const VERSION = 7;
+const STILL_PLAYS: readonly number[] = [3, 4, 5, 6] satisfies OldRules[];
 const MOST_THROWS = 400;
 const LONGEST = 8192;
 /** Checking a link replays all of it, so very long runs cannot be shared. */
@@ -121,7 +121,7 @@ export class Replay {
     const r = this.round;
     // Two pulls of a volley can share a step if the phone stalls for a moment
     for (let t = this.throws[this.next]; t && r.phase === 'aim' && t.tick === r.tick; t = this.throws[this.next]) {
-      if ((t.tap === 0) !== (r.hammer || r.swapped)) r.raise();
+      if ((t.tap === 0) !== r.raised) r.raise();
       if (!r.launch(t.x, t.y)) break;
       this.next++;
     }

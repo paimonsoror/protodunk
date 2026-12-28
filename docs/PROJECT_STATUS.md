@@ -51,20 +51,22 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 - Two modes: 75 seconds, and 5 balls
 - Rematch: the same rings with another ball
-- 19 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
+- 22 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
 - Special shots: bank, high arc, fast
-- Weather for Dandelion and rock fields for Probe
+- Weather for Dandelion, rock fields for Probe, water for Fishbowl and three bands of light for Aurora
 - Challenge links that carry a full round, with no server
 - Stardust and Ember Dust skies, all sound made in code, vibration on Android
 - Pause when the game loses focus, touch cancelling, safe areas, reduced motion
-- `?tune` for feel settings and frame times, `?all` for all 72 balls, `?webgl` for the older graphics path
+- `?tune` for feel settings and frame times, `?all` for all 75 balls, `?webgl` for the older graphics path
 
 ## Checked
 
 | Check | Result |
 | --- | --- |
-| 151 rule tests | Pass |
+| 165 rule tests | Pass |
+| Fishbowl's and Aurora's previews against what then happened, simulated | Right on all but 1 of 12,714 Fishbowl shots and all 1,106 Aurora shots. In the one miss the ball brushed a raised edge too softly to count as a rim hit, but enough to reach one more string |
 | Old challenge links, 13 tried | All keep their scores |
+| Balls already live, new rules against the live ones | 480 rounds and 22,871 throws came out identical. All 273 links made with the live rules check out |
 | Probe's rock fields | One clean gap in every sky tried. All 1,662 secret arcs thrown at still rings went in. A second route is very rare, and only by clipping the rim |
 | Upright phone that cannot lock the screen, in Chrome and the Safari engine: throws, scrolling, turning mid-round, layout | Pass |
 | The same round in Node, Chrome and the Safari engine | Same score for the balls tried |
@@ -83,13 +85,17 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Magpie's ghost ring is clear on a small screen
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
+- Fishbowl and Aurora on a real phone: whether the water can be read at a glance, and whether the curtains get in the way of the strings
+- Slam on a real phone: whether people can time the tap, and whether they can tell in time that a throw is too long
+- Whether Triple shot's longer runs in 5 balls are fun
 - Whether Piggy's new hint is clear, and whether Puffer's size choices are fun once players vary them
 - Trademark availability of the name
 
 ## Next
 
-1. Play Triple shot, Dandelion and Probe on the Pixel, then Comet and Laser.
-2. Decide whether the spinning ring needs a timing cue.
-3. Choose the next ball from the five that passed their tests: Fishbowl, Aurora, Halt, Gilder and Gannet. Halt and Gannet need real tap timing measured first.
-4. Agree the unlock ladder in the design document, then build it.
-5. Give it to 5 to 10 people and watch whether they press Again.
+1. Play Triple shot, Dandelion, Probe, Fishbowl, Aurora and Slam on the Pixel, and send the log from Slam, which records how early or late each tap was, then Comet and Laser.
+2. Smooth the first throw after opening the game. It holds one frame for about 0.1 seconds on a laptop, and longer the first time a new version is opened.
+3. Decide whether the spinning ring needs a timing cue.
+4. Choose the next ball from the three left that passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
+5. Agree the unlock ladder in the design document, then build it.
+6. Give it to 5 to 10 people and watch whether they press Again.

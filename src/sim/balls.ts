@@ -1,7 +1,7 @@
 import { MAX_STRINGS } from './constants.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff';
-export type TapAction = 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons';
+export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
 export interface BallTraits {
@@ -53,6 +53,14 @@ export interface BallTraits {
   readonly windy?: boolean;
   /** Every sky is strewn with rocks that leave one way through. */
   readonly rocky?: boolean;
+  /** A bowl of water. Each string crossed on the way in adds a drop. This many exactly pays the jackpot, and more spills. A tap pours it out. */
+  readonly brim?: number;
+  /** What the shot that fills the bowl exactly is multiplied by. */
+  readonly brimPay?: number;
+  /** Drops in it when the round starts, so the first few throws can fill it and teach the rule. */
+  readonly brimStart?: number;
+  /** Heights that split the sky into bands. A make pays by how brightly the band it peaks in glows, then leaves it dark. The others glow brighter. */
+  readonly bands?: readonly number[];
   /** How hard the wind over this sky pushes it, set by the round. */
   readonly breeze?: number;
   /** Thrown as a volley: one pull for each weight, then they all leave together. */
@@ -191,7 +199,7 @@ export const BALLS: readonly Ball[] = [
     "Floor, walls and ceiling all help", "Very high arcs hit the ceiling", { radius: 0.24, floorBounces: 1, walls: true, ceiling: true }),
   ball("Puffer", "Sizes", "prototype", [8, 8], ["#ff9a1f", "#d9bd8c", "puffer", 0.06],
     "Swells and shrinks as you aim. Swish it big for far more", "Bigger leaves less room, and the rim takes the bonus", { radius: 0.2, puffs: [0.72, 1.8] }),
-  ball("Pea", "Sizes", "launch", [7, 8], ["#8fd14f", "#4c8a1f", "plain", 0.12],
+  ball("Pea", "Sizes", "later", [7, 8], ["#8fd14f", "#4c8a1f", "plain", 0.12],
     "The most room in any ring", "Every shot pays less", { radius: 0.13 }),
   ball("Marble", "Sizes", "later", [9, 9], ["#5fd3e8", "#f7a072", "swirl", 0.12],
     "Small", "Skitters off the rim", { radius: 0.2, bounce: 0.88 }),
@@ -223,11 +231,13 @@ export const BALLS: readonly Ball[] = [
     "Slips through once. Best at crossing strings", "Holds only 3 strings", { maxStrings: 3, ghost: 1 }),
   ball("Loudmouth", "Movers", "prototype", [10, 10], ["#ffd21f", "#d4145a", "halves", 0.2],
     "Tap to call a swish. Sooner pays more, up to ×3", "Call it wrong: no points, and every string snaps", { tap: "call", streakStep: 0.25 }),
+  ball("Slam", "Movers", "prototype", [9, 8], ["#c6ff3d", "#12233f", "chevrons", 0.22],
+    "Thrown too far? Tap to slam it down into the ring", "A slam saves your streak, but pays only half", { tap: "slam" }),
   ball("Rocket", "Movers", "later", [9, 9], ["#e8ecf0", "#e23b2e", "band", 0.12],
     "Tap to surge forward", "Every shot pays a little less", { tap: "dash" }),
   ball("Plummet", "Movers", "later", [9, 9], ["#59636f", "#ffb02e", "band", 0.12],
     "Tap to drop straight down", "Every shot pays a little less", { tap: "drop" }),
-  ball("Frog", "Movers", "launch", [9, 9], ["#5fbf4a", "#e9f7b0", "dots", 0.12],
+  ball("Frog", "Movers", "later", [9, 9], ["#5fbf4a", "#e9f7b0", "dots", 0.12],
     "Tap to jump again in mid-air", "Every shot pays a little less", { tap: "hop" }),
   ball("Halt", "Movers", "later", [9, 9], ["#d8342b", "#ffffff", "band", 0.12],
     "Tap to stop dead, then fall", "Every shot pays a little less", { tap: "stop" }),
@@ -245,6 +255,10 @@ export const BALLS: readonly Ball[] = [
     "Three balls fly at once. Land them all for a big bonus", "Each is heavier, and matching arcs collide", { volley: [0.8, 1, 1.2], guide: 4 }),
   ball("Probe", "Weavers", "prototype", [20, 16], ["#c9d3e2", "#e8963a", "band", 0.08],
     "Every shot pays far more", "One way through the rocks, and you see only the start of your arc", { rocky: true, guide: 4 }),
+  ball("Aurora", "Weavers", "prototype", [6, 5], ["#0e2a3f", "#5dffb0", "swirl", 0.5],
+    "Bands of sky glow brighter the longer you leave them, up to ×6", "The band you just used is dark, and pays nothing", { bands: [5.6, 6.8] }),
+  ball("Fishbowl", "Weavers", "prototype", [7, 8], ["#bfeaff", "#ff8a2b", "bowl", 0.1],
+    "Each string adds a drop. Fill it exactly for ×6", "A drop too many spills it, and the shot pays nothing", { radius: 0.36, brim: 5, brimPay: 6, brimStart: 2, maxStrings: 3 }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],

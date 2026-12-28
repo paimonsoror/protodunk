@@ -1,11 +1,11 @@
 import { AIM_SCALE, BANK_BONUS, BEAM_SPEED, BRAVE_BONUS, EDGES, FAST_BONUS, FAST_THROW, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
 import { turn, type Board } from './board.ts';
-import { arrive, arriveStraight, fly, MOST_BOUNCES, type Arrival } from './flight.ts';
+import { arrive, arriveStraight, fly, landing, MOST_BOUNCES, type Arrival } from './flight.ts';
 import { RINGS, type RingId } from './rings.ts';
 import { gapTo, trail } from './rocks.ts';
 import { crosses } from './strings.ts';
 import type { Rng } from './rng.ts';
-import { ALL_IN, BOUNCE_PAY, RIPPLE, type Round } from './round.ts';
+import { ALL_IN, BOUNCE_PAY, BRIGHTEST, RIPPLE, type Round } from './round.ts';
 import { RUN_PAY } from './run-pay.ts';
 
 export interface Plan {
@@ -214,18 +214,43 @@ function climb(r: Round, p: Plan): number {
   return (1 + up * r.ball.streakStep * Math.min(6, r.streak)) * (1 + Math.max(0, 7.8 - p.top) * (0.4 + up * r.streak));
 }
 
+/** How often the strings end up as the player meant. The bowl shows how full it would get, so mostly the hand is to blame. */
+const COUNTS_RIGHT = 0.94;
+/** What each number of drops still to go is worth to later throws. A guess about people. */
+const DROPS_LEFT = [0, 0.5, 1, 1, 0.6, 0.4];
+/** A bowl: full is the jackpot, too full is nothing, and anything else is worth what it leaves to fill. */
+function fill(r: Round, drops: number, slip: number): number {
+  const { brim, brimPay } = r.ball, left = brim! - r.level - drops + (slip > COUNTS_RIGHT ? (slip > (1 + COUNTS_RIGHT) / 2 ? 1 : -1) : 0);
+  return left < 0 ? 0.02 : left === 0 ? brimPay! : 1 + DROPS_LEFT[Math.min(5, left)]!;
+}
+
+/** What each step of glow is worth to later throws, next to what it would pay now on a dull throw. A guess about people. */
+const GLOW_AHEAD = 0.6;
+/** What the glow left behind by this arc adds, set against how good a moment this is to spend it. */
+function leaves(r: Round, p: Plan): number {
+  if (!r.ball.bands) return 0;
+  const used = r.band(p.top), late = r.mode === 'time' ? Math.min(1, r.secondsLeft / 12) : 1;
+  let steps = 0;
+  r.glow.forEach((g, i) => (steps += i === used ? -g : Math.min(BRIGHTEST, g + 1) - g));
+  return (steps * GLOW_AHEAD * late * 3 * (r.ball.makePoints + 2.5 * r.ball.stringPoints)) / (RINGS[r.board.ring].bonus * r.multiplier);
+}
+
 function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; worth: number } | null {
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus;
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1);
+  // One guess for each number of strings, so arcs that look alike are judged alike
+  const slips = r.ball.brim ? Array.from({ length: 8 }, () => rng.next()) : [];
+  // The bowl shows how many drops each arc would add
+  const drops = new Map(r.ball.brim ? all.map((p) => [p, r.foresee(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE)).crossed]) : []);
   let best: Plan | null = null;
   let top = -Infinity;
   // The longer a ball hangs in the wind, the more a wrong guess about it costs
   const slip = MISREAD * 0.65 * Math.abs(r.ball.breeze ?? 0);
   for (const p of all) {
     const chance = r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / (0.4 + slip * p.time * p.time))) * (p.bounces ? BOUNCED_CHANCE / p.time : 1);
-    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * pays(p) * rng.range(0.95, 1.05) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0);
+    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * (pays(p) * rng.range(0.95, 1.05) + leaves(r, p)) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0);
     if (worth > top) {
       top = worth;
       best = p;
@@ -254,6 +279,8 @@ function passes(a: readonly number[], b: readonly number[], later: number, reach
   return Math.max(0.12, Math.min(1, (closest + 0.1) / 0.9));
 }
 const volleys = new WeakMap<Round, { board: number; plans: readonly (Plan | null)[] }>();
+/** What keeping a ball is worth in 5 balls, next to the points in one volley. */
+const A_BALL = 15;
 /** Plans every ball of a volley together, so that they miss each other and the best shot lands last. */
 function planVolley(r: Round, style: Style, rng: Rng, tries: number): readonly (Plan | null)[] {
   const sets = r.ball.volley!.map((_, i) => {
@@ -278,8 +305,8 @@ function planVolley(r: Round, style: Style, rng: Rng, tries: number): readonly (
       all *= chance;
     }
     worth += all * (ALL_IN - 1) * landing[2]!.pays * times(r.streak + 2);
-    // In 5 balls, a volley with a miss in it costs a ball
-    if (r.mode === 'balls') worth += all * 15;
+    // In 5 balls, one of them going in is enough to keep the ball
+    if (r.mode === 'balls') worth += (1 - landing.reduce((none, l) => none * (1 - l.chance), 1)) * A_BALL;
     if (worth > top) {
       top = worth;
       best = [a.plan, b.plan, c.plan];
@@ -298,6 +325,11 @@ export function choose(r: Round, style: Style, rng: Rng, tries = 18): Plan | nul
   if (r.ball.volley && r.phase === 'aim') {
     if (!r.volley.length || volleys.get(r)?.board !== r.boardIndex) volleys.set(r, { board: r.boardIndex, plans: planVolley(r, style, rng, tries) });
     return volleys.get(r)!.plans[r.volley.length] ?? null;
+  }
+  // Every arc would spill the bowl, so pour it out first
+  if (style === 'read' && r.ball.brim && r.level && r.phase === 'aim') {
+    const all = options(r, tries);
+    if (all.length && all.every((p) => r.foresee(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE)).crossed > r.ball.brim! - r.level)) r.raise();
   }
   if (r.ball.breeze) {
     // Aims for the wind it thinks it sees
@@ -321,6 +353,33 @@ export function choose(r: Round, style: Style, rng: Rng, tries = 18): Plan | nul
   if (worth(there, r.other) <= worth(here, r.board)) return here?.plan ?? null;
   r.raise();
   return there!.plan;
+}
+
+/** How far off people judge where a ball will come down, in court units. A guess about people. */
+const SEES = 0.25;
+/** Nobody can tell where a ball is going the moment it leaves. Steps before the first tap that could be meant. */
+const FIRST_LOOK = 50;
+/** The best moment to slam the ball that is in the air: the middle of the longest stretch that goes in clean, and how long that is, both in steps. */
+export function slamMoment(r: Round): { at: number; long: number } | null {
+  const meets = (slamAt: number) => landing(r.body, r.ball, r.board, r.flightTicks, slamAt);
+  const last = meets(-1)?.step ?? 2.5 * HZ;
+  let best: { at: number; long: number } | null = null;
+  for (let i = Math.max(r.flightTicks, FIRST_LOOK), from = -1; i <= last + 1; i++) {
+    const good = i <= last && (meets(i)?.room ?? -1) > 0.02;
+    if (good && from < 0) from = i;
+    if (good || from < 0) continue;
+    if (!best || i - from > best.long) best = { at: (from + i - 1) >> 1, long: i - from };
+    from = -1;
+  }
+  return best;
+}
+/** Watches a throw that has just left and says on which step to slam it, or -1 to leave it alone. The slip is how far off the tap is, in seconds. */
+export function wouldSlam(r: Round, rng: Rng, slip: number): number {
+  const about = () => rng.next() + rng.next() + rng.next() - 1.5;
+  const alone = landing(r.body, r.ball, r.board, r.flightTicks), seems = Math.abs((alone?.off ?? 9) + about() * 2 * SEES);
+  if (seems < RING_RADIUS * RINGS[r.board.ring].size - r.ball.radius) return -1;
+  const best = slamMoment(r);
+  return best ? Math.max(r.flightTicks, Math.round(best.at + about() * 2 * slip * HZ)) : -1;
 }
 
 /** Reads the flight at one moment, blurrier the further out the ball is, and says whether to call a swish. A guess about people. */

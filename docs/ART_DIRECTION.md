@@ -44,13 +44,16 @@ A theme adds about 1 KB or less to the download. The real cost is checking: ever
 ## Technology
 
 - Three.js on WebGPU, falling back to WebGL 2 on phones without it. One set of shaders serves both.
-- One shader draws all 72 balls from two colours, a pattern and a glow. A ball's size on screen is its real size in play.
+- One shader draws every ball but Fishbowl from two colours, a pattern and a glow. Fishbowl is a glass bowl with its own. A ball's size on screen is its real size in play.
 - Piggy and Puffer also have faces, built from simple shapes. Ears, fins and spines stick out a little past the real size, and never touch anything.
 - Comet and Laser leave trails in their own colour. Laser also lights the edges it bounces off, and its strings are zigzags instead of curves.
 - Magpie's second ring is dashed and see-through, because the ball flies straight through it. The harder ring of the two carries its bonus as a label.
 - Triple shot's balls carry one, two and three stripes, in cream, copper and violet. Balls already set sit drawn back like a sling. When two are in, the last one burns gold.
 - Wind is drawn as thin, tapering wisps, never as dots, because dots mean the aiming guide. Their length and speed show its strength, and Dandelion sheds seeds that fly with it.
 - Space rocks are dark, cratered stone with a cold edge of light, so the ball is always the brightest round thing in the sky. They tumble slowly, jolt when struck, and fall to dust when the shot goes in.
+- Fishbowl holds real-looking water that sloshes, five marks on the glass, and a goldfish that stays under the surface. The aimed shot's water shows as pale blue, gold when it fills the bowl exactly, and red when it would spill.
+- Aurora hangs three curtains of light behind the strings: green, blue and pink, from low to high. Their bright hems are the real lines between bands, and move when a brighter band reaches into a dark one. A dark band keeps only a faint hem.
+- Slam's wall of air is a pane that flashes for the moment the ball strikes it. The string it leaves keeps the sharp corner.
 - Gold means money: the hammer, the coins, and the marks on the rim when the hammer is up.
 - One small noise texture, generated at start, feeds every sky. The game downloads no image files.
 - Resolution drops automatically if the phone falls behind.

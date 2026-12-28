@@ -128,6 +128,16 @@ export class Audio {
   thud(): void {
     this.ring(150, 0.22, 0.2, [[1, 1], [1.6, 0.3]]);
   }
+  /** The ball hits a wall of air: a slap, and the rush of it going down. */
+  slam(): void {
+    this.ring(196, 0.18, 0.26, [[1, 1], [1.6, 0.5], [2.7, 0.3]]);
+    this.air(3600, 500, 0.26, 0.3);
+  }
+  /** A slam goes in: the whole ring booms. */
+  dunk(): void {
+    this.ring(62, 0.8, 0.4, [[1, 1], [1.9, 0.5], [3.1, 0.2]]);
+    this.ring(610, 0.7, 0.16, [[1, 1], [1.51, 0.7], [2.33, 0.4]], 0.02);
+  }
   /** Firecracker: a crack, then a low boom. */
   blast(): void {
     this.air(5200, 160, 0.38, 0.5);
@@ -176,6 +186,23 @@ export class Audio {
   /** The wind over a new sky, louder and higher the harder it blows. */
   gust(strength: number): void {
     this.air(180 + strength * 60, 420 + strength * 260, 0.7 + strength * 0.2, 0.05 + strength * 0.05);
+  }
+  /** Drops land in the bowl, one after another. The fuller it is, the higher they ring. */
+  drops(count: number, level: number): void {
+    for (let i = 0; i < count; i++) this.ring(520 * 2 ** ((level - count + i + 1) / 6), 0.22, 0.12, [[1, 1], [1.52, 0.35], [2.6, 0.15]], 0.06 + i * 0.09);
+  }
+  spill(): void {
+    this.air(1800, 240, 0.5, 0.3);
+    this.ring(196, 0.4, 0.16, [[1, 1], [1.19, 0.5]], 0.05);
+  }
+  pour(level: number): void {
+    this.air(1100, 380, 0.25 + level * 0.07, 0.16);
+    for (let i = 0; i < level; i++) this.ring(620 * 0.84 ** i, 0.14, 0.09, [[1, 1], [1.5, 0.4]], i * 0.07);
+  }
+  /** A band of sky flares: a soft bell chord, higher in the sky and fuller the brighter it was. */
+  shimmer(band: number, glow: number): void {
+    const f = [440, 554, 659][band] ?? 440;
+    for (let i = 0; i < Math.min(5, glow); i++) this.ring(f * [1, 1.5, 2, 2.5, 3][i]!, 1.2 + glow * 0.12, 0.07, [[1, 1], [2.003, 0.3]], i * 0.05);
   }
   /** A dull knock on stone. */
   rock(speed: number): void {

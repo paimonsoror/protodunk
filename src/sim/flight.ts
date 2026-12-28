@@ -1,7 +1,8 @@
-import { BEAM_SPEED, EDGES, FLOOR, GRAVITY, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
+import { BEAM_SPEED, EDGES, FLOOR, GRAVITY, HZ, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
 import type { Ball } from './balls.ts';
-import type { Board } from './board.ts';
+import { turn, type Board } from './board.ts';
 import { bounceOffPanel } from './panel.ts';
+import { RINGS } from './rings.ts';
 
 export interface Body {
   x: number;
@@ -47,6 +48,30 @@ export function bounceOffFloor(s: Body, ball: Ball, done: number): boolean {
   return true;
 }
 
+/** Where a ball already in the air will meet the ring, if it is slammed on the given step or left alone (-1). Room is what is left around it, and under 0 it hits the rim. */
+export function landing(body: Body, ball: Ball, board: Board, from: number, slamAt = -1): { room: number; off: number; step: number } | null {
+  const s = { ...body }, b = { ...board }, reach = RING_RADIUS * RINGS[b.ring].size;
+  let before = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+  for (let i = from; i < 6 * HZ && s.y > -1.4; i++) {
+    if (i === slamAt) slamDown(s);
+    if (b.spin) Object.assign(b, turn(b, 1));
+    fly(s, ball, b, STEP);
+    if (b.panel) bounceOffPanel(s, ball.radius, b.panel);
+    const after = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+    if (before > 0 && after <= 0) {
+      const off = (s.x - b.tx) * b.ny - (s.y - b.ty) * b.nx, steep = -(s.vx * b.nx + s.vy * b.ny) / Math.sqrt(s.vx * s.vx + s.vy * s.vy);
+      return { room: steep * (reach - Math.abs(off)) - ball.radius, off, step: i };
+    }
+    before = after;
+  }
+  return null;
+}
+/** Off a wall of air that leans at 45 degrees: sideways speed turns into falling, and climbing into coming back. */
+export function slamDown(s: Body): void {
+  const { vx, vy } = s;
+  s.vx = vy;
+  s.vy = -Math.max(6, Math.abs(vx) * 1.25);
+}
 /** A straight ball ignores how hard the pull was. */
 export function beamOut(vx: number, vy: number): { vx: number; vy: number } {
   const k = BEAM_SPEED / Math.sqrt(vx * vx + vy * vy);

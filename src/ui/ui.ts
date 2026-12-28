@@ -45,6 +45,8 @@ function swatch(b: Ball): string {
     swirl: `repeating-conic-gradient(${a} 0 30deg,${c} 30deg 60deg)`,
     cracks: `linear-gradient(115deg,#0000 44%,${c} 46% 54%,#0000 56%),linear-gradient(35deg,#0000 60%,${c} 62% 68%,#0000 70%),${a}`,
     band: `linear-gradient(${a} 38%,${c} 38% 62%,${a} 62%)`,
+    chevrons: `linear-gradient(45deg,#0000 38%,${c} 38% 47%,#0000 47% 55%,${c} 55% 64%,#0000 64%) 0 0/50% 100% no-repeat,linear-gradient(-45deg,#0000 38%,${c} 38% 47%,#0000 47% 55%,${c} 55% 64%,#0000 64%) 100% 0/50% 100% no-repeat,${a}`,
+    bowl: `radial-gradient(ellipse 25% 15% at 48% 66%,${c} 94%,#0000),radial-gradient(ellipse 12% 13% at 25% 66%,${c} 92%,#0000),linear-gradient(#26515f 42%,${a} 43% 47%,#0d6a92 48%)`,
     puff: `radial-gradient(circle,#0000 58%,#0d2127 72%),repeating-conic-gradient(${c} 0 7deg,#c9b98a 7deg 15deg)`,
     puffer: `radial-gradient(circle at 34% 40%,#0a0204 6%,#fff 7% 14%,#0000 16%),radial-gradient(circle at 68% 40%,#0a0204 6%,#fff 7% 14%,#0000 16%),radial-gradient(circle at 51% 60%,#7a3a08 5%,#0000 7%),linear-gradient(${a} 60%,${c} 76%)`,
     pig: `radial-gradient(circle at 44% 58%,#3a0d1c 4%,#0000 6%),radial-gradient(circle at 58% 58%,#3a0d1c 4%,#0000 6%),radial-gradient(ellipse 22% 17% at 51% 58%,${c} 96%,#0000),radial-gradient(circle at 34% 38%,#3a0d1c 5%,#0000 7%),radial-gradient(circle at 68% 38%,#3a0d1c 5%,#0000 7%),${a}`,
@@ -218,11 +220,14 @@ export class Ui {
     if (e.saved && !e.points) return this.say('Too clean', 'No points. Hit the rim to smash', at);
     const ring = RINGS[r.board.ring];
     const { ball } = r;
-    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : ball.puffs ? 'size' : ball.windy ? 'wind' : ball.volley ? 'all three' : ball.straight ? `${r.glances} bounces` : 'called it';
-    const extra = [ball.puffs && e.grade === 'rim' && r.trick > 1.5 ? 'off the rim, no size bonus' : '', e.trick > 1 ? `${trick} ×${Math.round(e.trick * 100) / 100}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? `knot ×${KNOT_BONUS}` : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', r.board.brave ? `harder ring ×${BRAVE_BONUS[r.mode]}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
+    if (ball.bands && !e.trick) return this.say('Dark sky', 'No points. You just used that band', at);
+    if (ball.brim && !e.trick) return this.say('Spilt', 'No points. Too many drops', at);
+    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : ball.puffs ? 'size' : ball.windy ? 'wind' : ball.brim ? 'full bowl' : ball.bands ? 'aurora' : ball.volley ? 'all three' : ball.straight ? `${r.glances} bounces` : 'called it';
+    const lost = ball.brim ? e.crossed - r.drops : 0;
+    const extra = [r.slammed && e.grade !== 'rim' && r.streak ? 'streak saved' : '', lost > 0 ? `${lost} ${lost === 1 ? 'drop' : 'drops'} lost off the rim` : '', ball.puffs && e.grade === 'rim' && r.trick > 1.5 ? 'off the rim, no size bonus' : '', e.trick > 1 ? `${trick} ×${Math.round(e.trick * 100) / 100}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? `knot ×${KNOT_BONUS}` : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', r.board.brave ? `harder ring ×${BRAVE_BONUS[r.mode]}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
     // A volley lands in quick succession, so the words count it up
     const landed = r.volley.filter((f) => f.state === 'in').length;
-    const title = ball.volley && e.trick > 1 ? `All three! ${number.format(r.haul)}` : landed > 1 ? `Two in ${number.format(r.haul)}` : `${e.buzzer ? 'Buzzer beater' : GRADES[e.grade]} ${number.format(e.points)}${e.saved ? ' saved' : ''}`;
+    const title = ball.volley && e.trick > 1 ? `All three! ${number.format(r.haul)}` : landed > 1 ? `Two in ${number.format(r.haul)}` : `${e.buzzer ? 'Buzzer beater' : r.slammed && e.grade !== 'rim' ? 'Slam dunk' : GRADES[e.grade]} ${number.format(e.points)}${e.saved ? ' saved' : ''}`;
     this.say(title, extra, at);
   }
   /** A label that stays by the ball: what a shot is worth right now, or what the pig is holding. */
@@ -230,7 +235,20 @@ export class Ui {
     const e = $('pay'), now = at ? text : '';
     if (e.textContent === now) return;
     e.textContent = now;
-    if (at) Object.assign(e.style, { left: `${Math.min(view.width - 84, at.x)}px`, top: `${Math.min(view.height - 20, at.y)}px`, scale: String(size) });
+    if (at) Object.assign(e.style, { left: `${Math.min(view.width - Math.max(84, text.length * 6 + 10), at.x)}px`, top: `${Math.min(view.height - 20, at.y)}px`, scale: String(size) });
+  }
+  /** What each band of the sky pays, written in the sky itself. The one being aimed at stands out. */
+  bands(glow: readonly number[] | null, inReach: ReadonlySet<number>, aimed: number, at: (band: number) => { x: number; y: number }): void {
+    const box = $('bands'), key = glow ? `${glow.join()} ${[...inReach].join()} ${aimed} ${view.width} ${view.height}` : '';
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.replaceChildren(...(glow ?? []).map((g, i) => {
+      const e = document.createElement('b'), { x, y } = at(i);
+      e.textContent = g ? `×${g}` : 'Dark';
+      e.className = i === aimed ? 'on' : `${g ? '' : 'dark'} ${inReach.has(i) ? '' : 'far'}`;
+      Object.assign(e.style, { left: `${x}px`, top: `${y}px` });
+      return e;
+    }));
   }
   /** The pig broke. The score rolls up to what it paid. */
   smash(r: Round, e: Extract<SimEvent, { type: 'smash' }>, at: { x: number; y: number }): void {
@@ -308,7 +326,7 @@ export class Ui {
       ['Swishes', String(s.swishes)],
       ['Best streak', String(s.bestStreak)],
       ['Knots', String(s.knots)],
-      r.ball.fattens ? ['Smashed', String(s.smashes)] : ['Bank shots', String(s.banks)],
+      r.ball.tap === 'slam' ? ['Slams', String(s.slams)] : r.ball.fattens ? ['Smashed', String(s.smashes)] : ['Bank shots', String(s.banks)],
       ['High arcs', String(s.highs)],
       ['Fast shots', String(s.fasts)],
       ['Most strings', String(s.mostCrossed)],

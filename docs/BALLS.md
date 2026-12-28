@@ -4,9 +4,9 @@ Written by `npm run balance -- --write`. Do not edit by hand.
 
 A family is one idea you can feel. A ball is one trade-off within it.
 
-The last three columns compare average points with Reed, the starting ball, over 240 simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth is the exception, with a guess at how well people read a flight.
+The last three columns compare average points with Reed, the starting ball, over 240 simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth and Slam are the exceptions, with a guess at how well people read a flight and time a tap.
 
-Launch means the first 24, which include the 19 prototype balls. Add `?all` to the game address to try all 72.
+Launch means the first 25, which include the 22 prototype balls. Add `?all` to the game address to try all 75.
 
 ## Earthlings
 
@@ -103,7 +103,7 @@ Size decides how much room the ring gives you.
 | Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Puffer | Prototype | Swells and shrinks as you aim. Swish it big for far more | Bigger leaves less room, and the rim takes the bonus | 8 | 8 | 1.18 | 1.14 | 1.03 |
-| Pea | Launch | The most room in any ring | Every shot pays less | 7 | 8 | 0.99 | 1.09 | 1.05 |
+| Pea | Later | The most room in any ring | Every shot pays less | 7 | 8 | 0.99 | 1.09 | 1.05 |
 | Marble | Later | Small | Skitters off the rim | 9 | 9 | 1.06 | 1.08 | 1.00 |
 | Pearl | Later | Perfect swishes score half as much again | Rim shots score half | 8 | 8 | 1.04 | 1.03 | 0.95 |
 | Boulder | Later | A plain make pays well | Very little room in the ring | 18 | 9 | 0.88 | 1.01 | 1.05 |
@@ -140,9 +140,10 @@ Tap once in flight to act.
 | Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Loudmouth | Prototype | Tap to call a swish. Sooner pays more, up to ×3 | Call it wrong: no points, and every string snaps | 10 | 10 | 1.10 | 1.04 | 1.01 |
+| Slam | Prototype | Thrown too far? Tap to slam it down into the ring | A slam saves your streak, but pays only half | 9 | 8 | 0.99 | 1.02 | 1.01 |
 | Rocket | Later | Tap to surge forward | Every shot pays a little less | 9 | 9 |  |  |  |
 | Plummet | Later | Tap to drop straight down | Every shot pays a little less | 9 | 9 |  |  |  |
-| Frog | Launch | Tap to jump again in mid-air | Every shot pays a little less | 9 | 9 |  |  |  |
+| Frog | Later | Tap to jump again in mid-air | Every shot pays a little less | 9 | 9 |  |  |  |
 | Halt | Later | Tap to stop dead, then fall | Every shot pays a little less | 9 | 9 |  |  |  |
 | Swerve | Later | Tap to turn back | Every shot pays a little less | 9 | 9 |  |  |  |
 
@@ -158,6 +159,8 @@ Change the strings themselves.
 | Magpie | Prototype | Two rings to choose from. The harder one pays more | Each shot pays a little less | 7 | 7 | 1.07 | 1.08 | 1.02 |
 | Triple shot | Prototype | Three balls fly at once. Land them all for a big bonus | Each is heavier, and matching arcs collide | 2 | 5 | 1.07 | 1.12 | 0.94 |
 | Probe | Prototype | Every shot pays far more | One way through the rocks, and you see only the start of your arc | 20 | 16 | 1.08 | 1.13 | 1.00 |
+| Aurora | Prototype | Bands of sky glow brighter the longer you leave them, up to ×6 | The band you just used is dark, and pays nothing | 6 | 5 | 0.95 | 1.00 | 1.00 |
+| Fishbowl | Prototype | Each string adds a drop. Fill it exactly for ×6 | A drop too many spills it, and the shot pays nothing | 7 | 8 | 0.95 | 1.05 | 1.04 |
 | Piggy | Prototype | Saves every swish. Smash it on the rim to get paid | Gets fatter. Break it by accident and most is gone | 30 | 30 | 1.04 | 0.98 | 0.84 |
 | Twin | Later | Leaves two strings per make | Old strings vanish twice as fast | 14 | 9 | 1.00 | 1.05 | 1.10 |
 | Reaper | Later | Strings pay a fortune | Cuts every string it crosses | 10 | 48 | 1.04 | 1.10 | 1.20 |

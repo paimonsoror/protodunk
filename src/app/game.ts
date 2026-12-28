@@ -4,12 +4,12 @@ import type { Stage } from '../render/stage.ts';
 import { THEMES } from '../render/themes.ts';
 import { BALLS } from '../sim/balls.ts';
 import { bounceOffPanel } from '../sim/panel.ts';
-import { BRAVE_BONUS, AIM_SCALE, EDGES, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
+import { BRAVE_BONUS, AIM_SCALE, EDGES, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
 import { beamOut, bounceOffFloor, fly, glance } from '../sim/flight.ts';
-import { choose, throwPlan } from '../sim/player.ts';
+import { choose, options, slamMoment, throwPlan } from '../sim/player.ts';
 import { canShare, encode, Replay, toChallenge, type Challenge } from '../sim/replay.ts';
 import { Rng } from '../sim/rng.ts';
-import { ALL_IN, RIPPLE, Round, type Mode, type SimEvent } from '../sim/round.ts';
+import { ALL_IN, BRIGHTEST, RIPPLE, Round, type Mode, type SimEvent } from '../sim/round.ts';
 import type { Ui } from '../ui/ui.ts';
 import { log } from './log.ts';
 import { bestKey, save, type Saved } from './store.ts';
@@ -17,13 +17,18 @@ import { bestKey, save, type Saved } from './store.ts';
 type Screen = 'title' | 'play' | 'paused' | 'results';
 const HINTS = {
   pull: 'Pull back anywhere, then let go',
+  bowl: 'Each string adds a drop. Fill the bowl exactly',
+  pour: 'Every arc would spill. Tap to pour it out',
+  bands: 'Peak in a bright band of sky. Using it turns it dark',
   rocks: 'One arc gets through the rocks. Find it',
   wind: 'The wind will push it. Aim off to allow for it',
   volley: 'Pull once for each ball. Each one is heavier',
   spread: 'Matching arcs collide. Mix high and low',
+  kept: 'One in is enough to keep your ball',
   cross: 'Your shot left a string. Cross it with the next one',
   knot: 'Thread the bright knot for extra points',
   tap: 'Tap once while the ball is in the air',
+  slam: 'Thrown too far? Tap just before the ring to slam it down',
   arc: 'Lob it high or fire it flat for extra points',
   bank: 'Bank off the glowing panel to double your shot',
   spin: 'This ring spins. Time your throw',
@@ -39,7 +44,7 @@ const HINTS = {
   rim: 'Hit the gold rim. A swish pays nothing',
 } as const;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'wind', 'rocks'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -75,6 +80,12 @@ export class Game {
   private readonly shown: Record<string, number> = {};
   private snapRing = true;
   private shownPay = 0;
+  /** Fishbowl: no way into this ring would leave the water in the bowl. */
+  private tooFull = false;
+  /** Slam: the best step to tap on for the ball in the air, if it can be saved. */
+  private slamAt: number | null = null;
+  /** Aurora: the bands some arc into this ring can peak in. */
+  private inReach = new Set<number>();
   private readonly guide: number[] = [];
   private readonly stage: Stage;
   private readonly ui: Ui;
@@ -95,7 +106,7 @@ export class Game {
         this.mayTap = this.round.phase !== 'fly';
       },
       tap: () => {
-        if (this.mode === 'play' && this.mayTap && this.round.raise()) this.finishHint(this.round.other ? 'pair' : 'hammer');
+        if (this.mode === 'play' && this.mayTap && this.round.raise()) this.finishHint(this.round.other ? 'pair' : this.round.ball.brim ? 'pour' : 'hammer');
       },
       release: (p) => this.release(p),
     });
@@ -238,7 +249,7 @@ export class Game {
         else this.hint('volley');
       }
       this.audio.throwBall(p.power);
-      if (this.round.ball.tap) this.hint(this.round.ball.tap === 'call' ? 'call' : 'tap');
+      if (this.round.ball.tap && this.round.ball.tap !== 'slam') this.hint(this.round.ball.tap === 'call' ? 'call' : 'tap');
     }
   }
   private hint(id: keyof typeof HINTS): void {
@@ -251,7 +262,7 @@ export class Game {
     if (!id || !PASSING.includes(id)) return;
     this.shown[id] = (this.shown[id] ?? 0) + 1;
     // These taps are the whole point of their balls, so the hints stay until they have been used
-    if (this.shown[id]! >= SHOWINGS && id !== 'hammer' && id !== 'rim' && id !== 'pair') return this.finishHint(id);
+    if (this.shown[id]! >= SHOWINGS && id !== 'hammer' && id !== 'rim' && id !== 'pair' && id !== 'slam') return this.finishHint(id);
     this.hinting = null;
     this.ui.hint(null);
   }
@@ -293,6 +304,12 @@ export class Game {
     const flying = (r.phase === 'fly' || r.phase === 'after') && !r.gone;
     if (r.ball.volley && !over) this.drawVolley(pull, still, k);
     else court.drawBall(x, y, r.phase === 'aim' ? 0 : r.body.vx, still, flying, r.streak, r.ball.radius, r.swollen);
+    // The bowl shows what the aimed shot would add, and the sky which band it would peak in, so nobody has to guess
+    const ahead = (r.ball.brim || r.ball.bands) && pull && r.phase === 'aim' ? r.foresee(pull.x, pull.y) : null, adds = ahead && ahead.crossed;
+    const band = r.ball.bands && ahead ? r.band(ahead.top) : -1;
+    court.drawBands(r.ball.bands && !over ? r.glow : null, r.bandEdges, BRIGHTEST, band, still);
+    this.ui.bands(r.ball.bands && this.mode === 'play' ? r.glow : null, this.inReach, band, (i) => this.stage.toScreen(12.1, [5, 6.2, 7.35][i]!));
+    if (r.ball.brim && !over) court.drawBowl(x, y, r.phase === 'fly' ? r.body.vx : 0, r.level, r.ball.brim, adds, still);
     court.drawHammer(x, y, r.hammer && !r.gone && !over, still);
     if (r.hammer && !over && !r.gone && r.phase !== 'after') court.drawTargets(r.board);
     // A lit fuse
@@ -302,8 +319,8 @@ export class Game {
     else if (r.ball.windy && r.phase === 'fly' && r.sent) this.drawGuide(r.sent.vx, r.sent.vy, r.ball, 0.6);
     court.drawRocks(over ? [] : r.rocks, still);
     court.drawWind(over ? 0 : r.wind, still, !over && !r.gone && r.phase !== 'after' ? { x, y } : null);
-    if (!over) this.drawExtras(x, y);
-    court.setEmpty(over, r.gone || !!r.ball.volley);
+    if (!over) this.drawExtras(x, y, adds, band, !!ahead && ahead.top >= HIGH_ARC);
+    court.setEmpty(over, r.gone || !!r.ball.volley || !!r.ball.brim);
     court.finish(still);
     this.snapRing = false;
     this.ui.pull(this.mode === 'play' ? this.aim.pull : null);
@@ -312,7 +329,15 @@ export class Game {
   }
 
   /** What some balls need the player to see: the floor, a height to beat, or a shot clock. */
-  private drawExtras(x: number, y: number): void {
+  /** Is the bowl so full that no way into the ring would fit? */
+  private everyArcSpills(): boolean {
+    const r = this.round, left = (r.ball.brim ?? 0) - r.level;
+    if (!r.ball.brim || !r.level || r.strings.length <= left) return false;
+    const ways = options(r, 14);
+    return ways.length > 0 && ways.every((p) => r.foresee(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE)).crossed > left);
+  }
+
+  private drawExtras(x: number, y: number, adds: number | null, band: number, high: boolean): void {
     const r = this.round, { court } = this.stage, live = this.mode === 'play';
     if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
     if (r.ball.straight) court.drawEdges(EDGES, 0.5);
@@ -334,6 +359,11 @@ export class Game {
     } else if (r.ball.windy && live && r.phase === 'aim') {
       const push = r.wind < 0 ? '‹'.repeat(-r.wind) : '›'.repeat(r.wind), name = WINDS[Math.abs(r.wind)]!;
       this.ui.tag(r.wind ? `${r.wind < 0 ? `${push} ` : ''}${name} ×${r.windPay}${r.wind > 0 ? ` ${push}` : ''}` : name, this.stage.toScreen(x, y - 0.95), 0.9 + Math.abs(r.wind) * 0.08);
+    } else if (r.ball.brim && live && r.phase === 'aim') {
+      const left = r.ball.brim - r.level, after = left - (adds ?? 0);
+      this.ui.tag(after < 0 ? 'Spills' : !after ? `Fills it ×${r.ball.brimPay}` : adds ? `+${adds}, ${after} to go` : this.tooFull ? 'Too full, tap to pour' : `${left} to fill`, this.stage.toScreen(x, y - r.ball.radius - 0.5), after ? 1 : 1.25);
+    } else if (band >= 0 && live) {
+      this.ui.tag(!r.glow[band] ? 'Dark, pays nothing' : `×${r.glow[band]}${high ? `, high ×${HIGH_BONUS}` : ''}`, this.stage.toScreen(x, y - r.ball.radius - 0.55), 1 + r.glow[band]! * 0.07);
     } else if (r.lastOne && live) {
       // Two are in, so this one is worth triple
       const { x: bx, y: by } = r.lastOne.body;
@@ -386,8 +416,9 @@ export class Game {
     const r = this.round;
     if (r.phase === 'aim' && ++this.demoWait > 0.9 * HZ) {
       this.demoWait = 0;
-      throwPlan(r, choose(r, 'read', this.demo), 0.12, this.demo);
-    }
+      // The title screen shows off a slam by throwing some of them too far
+      throwPlan(r, choose(r, 'read', this.demo), r.ball.tap === 'slam' ? 1.1 : 0.12, this.demo);
+    } else if (r.phase === 'fly' && r.ball.tap === 'slam' && r.flightTicks === this.slamAt) r.tap();
   }
   private clock(): void {
     if (this.round.mode === 'balls') {
@@ -418,9 +449,14 @@ export class Game {
         if (live && round.wind) audio.gust(Math.abs(round.wind));
         this.passHint();
         this.shownPay = 0;
+        this.tooFull = this.everyArcSpills();
+        if (round.ball.bands) this.inReach = new Set(options(round, 24).map((p) => round.band(p.top)));
         if (round.pot) this.hint(round.hammer ? 'rim' : 'hammer');
         else if (round.other) this.hint('pair');
-        else if (round.ball.volley && round.throws.length) this.hint('spread');
+        else if (round.ball.volley && round.throws.length) this.hint(round.mode === 'balls' && this.saved.hints.includes('spread') ? 'kept' : 'spread');
+        else if (round.ball.brim && round.strings.length) this.hint(this.tooFull ? 'pour' : 'bowl');
+        else if (round.ball.bands) this.hint('bands');
+        else if (round.ball.tap === 'slam') this.hint('slam');
         else if (round.rocks.length) this.hint('rocks');
         else if (round.wind) this.hint('wind');
         else if (round.ball.buzzer) this.hint('buzzer');
@@ -436,12 +472,42 @@ export class Game {
         if (this.saved.hints.includes('cross')) this.hint('arc');
         break;
       case 'launch':
+        this.slamAt = round.ball.tap === 'slam' ? (slamMoment(round)?.at ?? null) : null;
         court.burst(round.body.x, round.body.y, e.fast ? 26 : 6, e.fast ? 3.6 : 1.4);
         court.setHot(e.fast || !!round.ball.rush);
         if (e.fast || round.ball.rush) {
           stage.kick(-0.08, 0);
           if (live) audio.rush();
         }
+        break;
+      case 'band':
+        court.flare(e.band, e.glow / BRIGHTEST);
+        if (live) {
+          audio.shimmer(e.band, e.glow);
+          if (e.glow > 2) this.finishHint('bands');
+          log('band', { band: e.band, glow: e.glow });
+        }
+        break;
+      case 'pour':
+        this.tooFull = false;
+        court.pour(round.body.x, round.body.y, e.level);
+        if (live) {
+          audio.pour(e.level);
+          log('pour', { level: e.level });
+        }
+        buzz([6, 14, 6]);
+        break;
+      case 'fill':
+        court.splash(e.x, e.y, e.drops, e.how);
+        if (e.how === 'full') court.ringOut(1.8);
+        if (live) {
+          if (e.how === 'full') audio.allIn();
+          if (e.how === 'spilt') audio.spill();
+          else audio.drops(e.drops, e.how === 'full' ? round.ball.brim! : e.level);
+          if (e.how === 'full') this.finishHint('bowl');
+          log('fill', { level: e.level, drops: e.drops, how: e.how });
+        }
+        buzz(e.how === 'full' ? [20, 20, 50] : e.how === 'spilt' ? [30, 20, 30] : 6);
         break;
       case 'rock':
         court.hitRock(e.index, e.x, e.y, e.speed);
@@ -496,6 +562,17 @@ export class Game {
         buzz(6);
         break;
       case 'tap':
+        if (round.slammed) {
+          court.slam(e.x, e.y, round.ball.radius);
+          stage.kick(-0.1, -0.22);
+          if (live) {
+            audio.slam();
+            // How far off real taps are, in milliseconds. Above 0 is late
+            log('slam', { late: this.slamAt === null ? null : Math.round(((round.flightTicks - this.slamAt) / HZ) * 1000) });
+          }
+          buzz(24);
+          break;
+        }
         court.burst(e.x, e.y, 18, 3);
         if (live && round.called) {
           audio.rise();
@@ -589,7 +666,11 @@ export class Game {
       case 'score': {
         const clean = e.grade !== 'rim';
         court.burst(e.x, e.y, clean ? 40 : 14, clean ? 4.2 : 2.4);
-        court.ringOut(clean ? 1 : 0.5);
+        court.ringOut(round.slammed && clean ? 2 : clean ? 1 : 0.5);
+        if (round.slammed && clean) {
+          stage.kick(0, -0.3);
+          court.burst(e.x, e.y, 60, 6);
+        }
         if (e.saved && e.points) court.feed(round.ball.radius);
         if (round.rocks.length) {
           court.crumble(round.rocks);
@@ -598,11 +679,15 @@ export class Game {
         stage.kick(round.body.vx * 0.006, clean ? -0.05 : -0.03);
         if (live) {
           audio.swish(e.note, e.grade === 'perfect');
+          if (round.slammed && clean) {
+            audio.dunk();
+            this.finishHint('slam');
+          }
           if (round.lastOne) audio.rise();
           if (e.saved && e.points) audio.coin(Math.min(1, (round.ball.radius - 0.26) * 3));
           // Below the ring while more of a volley is on its way, so the words never cover it
           const low = round.volley.some((v) => v.state === 'fly') && e.y > 3;
-          this.ui.score(round, e, e.points || e.saved ? stage.toScreen(e.x, low ? e.y - 1.3 : e.y + 1.3) : null);
+          this.ui.score(round, e, e.points || e.saved || round.ball.brim || round.ball.bands ? stage.toScreen(e.x, low ? e.y - 1.3 : e.y + 1.3) : null);
           if (e.threaded) this.finishHint('knot');
           if (e.high || e.fast) this.finishHint('arc');
           if (e.banked) this.finishHint('bank');
@@ -615,7 +700,7 @@ export class Game {
           }
           log('score', { grade: e.grade, points: e.points, crossed: e.crossed, knot: e.threaded, high: e.high, fast: e.fast, bank: e.banked, trick: Math.round(e.trick * 100) / 100, ring: round.board.ring });
         }
-        buzz(clean ? 14 : 8);
+        buzz(round.slammed && clean ? [30, 20, 60] : clean ? 14 : 8);
         break;
       }
       case 'miss':
@@ -623,7 +708,7 @@ export class Game {
           if (!round.ball.blast && !round.gone) audio.miss();
           this.ui.missed(round);
           log('miss', { ring: round.board.ring, blast: !!round.ball.blast });
-          if (round.mode === 'balls' && round.ballsLeft === 1) audio.tick(true);
+          if (e.lost && round.mode === 'balls' && round.ballsLeft === 1) audio.tick(true);
         }
         break;
       case 'over':

@@ -10,14 +10,14 @@ import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize
 import { THEMES, type Theme, type Tint } from './themes.ts';
 import { tsl } from './tsl.ts';
 
-const { Fn, abs, atan, attribute, clamp, cos, dot, exp, floor, fract, length, max, min, mix, normalize, normalView, positionLocal, pow, sin, smoothstep, step, uniform, uniformArray, uv, vec2, vec3 } = tsl;
+const { Fn, abs, atan, attribute, clamp, cos, dot, float, exp, floor, fract, length, max, min, mix, normalize, normalView, positionLocal, pow, sin, smoothstep, step, uniform, uniformArray, uv, vec2, vec3 } = tsl;
 
 const GRAINS = 2400;
 const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons'];
 
 /** Colours for small lights: sparks, guide dots, the trail, pieces of the ball itself, and gold. */
 type Kind = 0 | 1 | 2 | 3 | 4;
@@ -40,6 +40,9 @@ interface Spark { x: number; y: number; vx: number; vy: number; life: number; si
 
 const random = (a: number, b: number) => a + (b - a) * Math.random();
 const vectors = (n: number) => Array.from({ length: n }, () => new THREE.Vector4());
+
+/** How high the water stands in the bowl, where the bowl is 1 in radius. Even an empty one keeps a little for the fish. */
+const waterLine = (drops: number, brim: number) => -0.6 + (drops / brim) * 1.3;
 
 /** Everything on the court: strings, ball, ring, knot, guide and sparks. Built once and recoloured by the theme. */
 export class Court {
@@ -73,6 +76,21 @@ export class Court {
   private gust = 0;
   private windy = false;
   private readonly motes = Array.from({ length: MOTES }, () => ({ x: random(-1, 17), y: random(0, 8), depth: random(0.6, 1.3), phase: random(0, 6.28) }));
+  /** A glass bowl, built the first time it is needed. Water: its height, the height the aimed shot would bring, its slope, and 1 for full or -1 for a spill. */
+  private bowl: THREE.Mesh | null = null;
+  private readonly water = uniform(new THREE.Vector4(-0.7, -0.7, 0, 0));
+  /** The goldfish: where it is, which way it faces, and how fast its tail goes. */
+  private readonly fish = uniform(new THREE.Vector4(0, -0.4, 1, 8));
+  private readonly tide = { height: -0.7, speed: 0, slope: 0, swing: 0, lastVx: 0, age: 0, leap: 9 };
+  /** Curtains of light, one for each band of sky, built the first time they are needed. Each glow runs from 0 to 1, and the last number is the band being aimed at. */
+  private curtains: THREE.Mesh | null = null;
+  private readonly bandGlow = uniform(new THREE.Vector4(0, 0, 0, -1));
+  private readonly bandFlash = uniform(new THREE.Vector4());
+  /** Where the second and third curtains begin. */
+  private readonly bandEdge = uniform(new THREE.Vector2());
+  /** The wall of air a slam bounces off. It is drawn from the start but clear, so the first slam does not have to wait for it. */
+  private pane: THREE.Mesh | null = null;
+  private readonly paneLight = uniform(0);
   /** Built the first time a rocky sky is needed. */
   private stones: THREE.Mesh[] = [];
   private readonly jolts: { x: number; y: number }[] = Array.from({ length: MOST_ROCKS }, () => ({ x: 0, y: 0 }));
@@ -186,7 +204,9 @@ export class Court {
         .add(smoothstep(-0.12, 0.12, sin(around.mul(3).add(P.y.mul(6)))).mul(is(5)))
         .add(smoothstep(0.55, 0.7, noise(P.xy.mul(0.3).add(P.z.mul(0.21))).b).mul(is(6)))
         .add(smoothstep(0.24, 0.2, abs(P.y)).mul(is(7)))
-        .add(smoothstep(-0.12, -0.3, P.y).mul(is(9)));
+        .add(smoothstep(-0.12, -0.3, P.y).mul(is(9)))
+        // Two arrowheads that point down
+        .add(smoothstep(0.15, 0.1, min(abs(P.y.sub(abs(P.x).mul(0.85)).add(0.62)), abs(P.y.sub(abs(P.x).mul(0.85)).add(0.08)))).mul(is(12)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -389,6 +409,13 @@ export class Court {
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
     this.upright = b.look.pattern in this.faces;
     this.exact = !b.fattens;
+    if (b.brim && !this.bowl) this.bowl = this.blowGlass(b);
+    if (this.bowl) this.bowl.visible = !!b.brim;
+    if (b.bands && !this.curtains) this.curtains = this.hang(b.bands[0]! - 1.3);
+    if (this.curtains) this.curtains.visible = false;
+    if (b.tap === 'slam' && !this.pane) this.pane = this.hardAir();
+    if (this.pane) this.pane.visible = b.tap === 'slam';
+    this.paneLight.value = 0;
     if (b.rocky && !this.stones.length) this.stones = this.carve();
     for (const m of this.stones) m.visible = false;
     this.wisps.visible = this.windy = !!b.windy;
@@ -475,6 +502,7 @@ export class Court {
   setEmpty(empty: boolean, gone: boolean): void {
     this.solid.ring.visible = !empty;
     this.orb.visible = !empty && !gone;
+    if (empty && this.bowl) this.bowl.visible = false;
     if (empty) for (const p of this.pack) p.orb.visible = false;
     if (empty) for (const w of Object.values(this.solid.walls)) w.visible = false;
   }
@@ -744,6 +772,139 @@ export class Court {
     for (const t of this.trail) t.x += g * 0.9 * dt;
   }
 
+  /** The bowl is one sphere. Water, fish and marks are painted on the side that faces the player. */
+  private blowGlass(b: Ball): THREE.Mesh {
+    const q = positionLocal.xy, W = this.water as any, F = this.fish as any, pale = vec3(0.45, 0.85, 1), gold = vec3(...GOLD);
+    const slope = q.x.mul(W.z), surface = W.x.add(slope).add(sin(q.x.mul(8).add(time.mul(5))).mul(0.022));
+    const wet = smoothstep(0.03, -0.03, q.y.sub(surface)), ahead = smoothstep(0.03, -0.03, q.y.sub(W.y.add(slope))).mul(wet.oneMinus());
+    const deep = mix(vec3(0.0, 0.1, 0.24), vec3(0.03, 0.42, 0.62), q.y.mul(0.5).add(0.6)), soon = mix(mix(pale.mul(0.55), gold.mul(1.1), clamp(W.w, 0, 1)), vec3(1, 0.16, 0.1), clamp(W.w.negate(), 0, 1));
+    // The fish: an oval, a tail that wags, and an eye
+    const d = vec2(q.x.sub(F.x).mul(F.z), q.y.sub(F.y)), back = clamp(d.x.add(0.24).negate().div(0.34), 0, 1);
+    const body = smoothstep(1.05, 0.9, length(d.div(vec2(0.35, 0.22)))), tail = smoothstep(0.03, 0, abs(d.y.sub(sin(time.mul(F.w)).mul(back).mul(0.14))).sub(back.mul(0.2).add(0.03))).mul(step(d.x, -0.22)).mul(step(-0.6, d.x));
+    const eye = smoothstep(0.065, 0.045, length(d.sub(vec2(0.18, 0.05)))), scales = mix(vec3(1, 0.4, 0.08), vec3(1, 0.1, 0.005), smoothstep(-0.16, 0.12, d.y)), fish = max(body, tail);
+    const N = normalize(normalView), edge = pow(clamp(N.z, 0, 1).oneMinus(), 2), line = smoothstep(0.06, 0, abs(q.y.sub(surface))), lip = smoothstep(0.05, 0.015, abs(q.y.sub(0.84)));
+    const glint = pow(clamp(dot(N, normalize(vec3(-0.5, 0.55, 0.75))), 0, 1), 60);
+    // A mark on the glass for every drop. The last is gold
+    let marks: any = 0, top: any = 0;
+    const left = q.x.add(q.y.mul(q.y).oneMinus().max(0).sqrt());
+    for (let i = 1; i <= b.brim!; i++) {
+      const mark = smoothstep(0.035, 0.015, abs(q.y.sub(waterLine(i, b.brim!)))).mul(smoothstep(0.34, 0.3, left));
+      if (i === b.brim) top = mark;
+      else marks = mark.add(marks);
+    }
+    let colour = mix(pale.mul(0.12), deep, wet);
+    colour = mix(colour, soon, ahead.mul(sin(time.mul(7)).mul(0.12).add(0.75)));
+    colour = colour.add(pale.mul(line).mul(0.55));
+    colour = mix(colour, mix(scales, vec3(0.01, 0.005, 0.01), eye), fish);
+    colour = mix(colour, vec3(0.75, 0.95, 1), marks.mul(0.7)).add(gold.mul(top)).add(vec3(0.6, 0.85, 0.95).mul(edge.mul(0.9).add(lip.mul(0.6)))).add(vec3(1, 1, 1).mul(glint).mul(0.9));
+    const cover = max(max(max(mix(0.16, 0.9, wet), ahead.mul(0.8)), max(fish, line)), max(max(edge, lip), max(marks, max(top, glint))));
+    const m = new THREE.Mesh(this.orb.geometry, material({ colorNode: colour, opacityNode: cover.mul(smoothstep(0.88, 0.86, q.y)) }, { side: THREE.FrontSide }));
+    m.frustumCulled = false;
+    m.renderOrder = 2;
+    this.scene.add(m);
+    return m;
+  }
+  /** aimed is how many drops the shot being aimed would add, or null when nothing is aimed. */
+  drawBowl(x: number, y: number, vx: number, level: number, brim: number, aimed: number | null, dt: number): void {
+    const { bowl, tide } = this, W = this.water.value, F = this.fish.value;
+    if (!bowl) return;
+    bowl.visible = true;
+    bowl.position.set(x, y, 0);
+    bowl.scale.copy(this.orb.scale);
+    bowl.rotation.z = Math.max(-0.35, Math.min(0.35, -vx * 0.03));
+    // The water settles like a spring, and is thrown about when the bowl speeds up or stops
+    const to = waterLine(level, brim);
+    tide.speed += ((to - tide.height) * 90 - tide.speed * 9) * dt;
+    tide.height += tide.speed * dt;
+    tide.swing += (vx - tide.lastVx) * 0.22 + (-tide.slope * 120 - tide.swing * 4) * dt;
+    tide.slope = Math.max(-0.6, Math.min(0.6, tide.slope + tide.swing * dt));
+    tide.lastVx = vx;
+    tide.age += dt;
+    tide.leap += dt;
+    const total = level + (aimed ?? 0);
+    W.set(tide.height, waterLine(Math.min(brim + 0.55, total), brim), tide.slope - Math.tan(bowl.rotation.z), aimed === null ? 0 : total === brim ? 1 : total > brim ? -1 : 0);
+    // The fish keeps to the water it has. A full bowl makes it jump
+    const middle = Math.min(0.1, (tide.height - 0.95) / 2 + 0.06), wide = Math.max(0.05, Math.sqrt(Math.max(0, 1 - middle * middle)) - 0.55), jump = tide.leap < 0.55 ? Math.sin((tide.leap / 0.55) * Math.PI) * 0.75 : 0;
+    const at = tide.age * (Math.abs(vx) > 1 ? 2.6 : 0.9);
+    F.set(Math.sin(at) * wide, middle + Math.sin(at * 1.7) * 0.05 + jump, Math.cos(at) >= 0 ? 1 : -1, Math.abs(vx) > 1 ? 24 : 9);
+  }
+  /** Drops land in the bowl, fill it to the brim, or go over the side. */
+  splash(x: number, y: number, drops: number, how: 'more' | 'full' | 'spilt'): void {
+    this.tide.speed += drops * 0.8;
+    this.tide.swing += random(-3, 3);
+    if (how === 'full') this.tide.leap = 0;
+    this.burst(x, y + 0.2, how === 'more' ? drops * 8 : 60, how === 'more' ? 2.4 : 5, 3);
+    if (how === 'full') this.burst(x, y, 90, 6.5, 4);
+  }
+  pour(x: number, y: number, level: number): void {
+    for (let i = 0; i < level * 9; i++) this.burst(x + random(-0.35, 0.35), y - random(0, 0.5), 1, 1.2, 3);
+    this.tide.swing += 4;
+  }
+
+  private hardAir(): THREE.Mesh {
+    const p = positionLocal.xy.div(vec2(0.95, 0.5)), far = length(p), L = this.paneLight as any;
+    // Brightest where the ball struck, with a ring that runs outwards
+    const ring = smoothstep(0.12, 0, abs(far.sub(L.oneMinus().mul(1.1)))), edge = smoothstep(0.86, 0.95, max(abs(p.x), abs(p.y)));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1, 0.05), material({
+      colorNode: mix(this.ballA, vec3(1, 1, 1), 0.35).mul(L.mul(1.5).add(0.3)),
+      opacityNode: clamp(smoothstep(1, 0.1, far).mul(0.55).add(ring.mul(0.9)).add(edge.mul(0.5)), 0, 1).mul(L),
+    }));
+    m.frustumCulled = false;
+    m.renderOrder = 3;
+    this.scene.add(m);
+    return m;
+  }
+  /** The ball hits a wall of air that leans at 45 degrees, up and to the left of it. */
+  slam(x: number, y: number, radius: number): void {
+    if (!this.pane) return;
+    const lean = Math.SQRT1_2, [along, up, face] = this.basis;
+    along.set(lean, lean, 0);
+    face.set(lean * 0.86, -lean * 0.86, 0.5).normalize();
+    up.crossVectors(face, along);
+    this.pane.quaternion.setFromRotationMatrix(this.turned.makeBasis(along, up, face));
+    this.pane.position.set(x - lean * (radius + 0.06), y + lean * (radius + 0.06), 0);
+    this.paneLight.value = 1;
+    this.burst(x - lean * radius, y + lean * radius, 26, 4.4);
+  }
+
+  /** An aurora: rays of light over a bright, slowly waving hem. The hems are where one band ends and the next begins. */
+  private hang(floor: number): THREE.Mesh {
+    const x = positionLocal.x, y = positionLocal.y, G = this.bandGlow as any, B = this.bandFlash as any, E = this.bandEdge as any, hues = [vec3(0.1, 1, 0.42), vec3(0.3, 0.45, 1), vec3(1, 0.26, 0.7)];
+    let light: any = vec3(0, 0, 0);
+    hues.forEach((hue, i) => {
+      const low = [float(floor), E.x, E.y][i]!, high = [E.x, E.y, float(8.3)][i]!, glow = [G.x, G.y, G.z][i], flash = [B.x, B.y, B.z][i];
+      const aimed = smoothstep(0.5, 0.4, abs(G.w.sub(i)));
+      const hem = sin(x.mul(0.55).add(time.mul(0.35)).add(i * 2)).mul(0.025).add(sin(x.mul(1.3).sub(time.mul(0.22)).add(i)).mul(0.015)).add(low);
+      const v = y.sub(hem).div(high.sub(low)), drift = noise(vec2(x.mul(0.05).add(time.mul(0.006)), i * 0.31 + 0.1)).r.sub(0.5);
+      // Rays lean and sway, and some reach higher than others
+      const lean = x.add(clamp(v, 0, 1).mul(sin(x.mul(0.45).add(time.mul(0.18)).add(i * 1.7))).mul(0.55));
+      const rays = noise(vec2(lean.mul(0.11).add(drift.mul(0.35)), time.mul(0.01).add(i * 0.27).add(v.mul(0.03)))).r.mul(noise(vec2(lean.mul(0.33).add(drift), v.mul(0.05).add(i * 0.43).sub(time.mul(0.012)))).g).mul(3.6);
+      const body = smoothstep(-0.02, 0.06, v).mul(pow(clamp(v.div(clamp(rays.mul(0.6).add(0.45), 0.5, 1)).oneMinus(), 0, 1), 1.1)).mul(clamp(rays, 0.15, 1.6));
+      const edge = smoothstep(0.09, 0, abs(v)), strength = pow(glow, 1.2).mul(aimed.mul(0.45).add(1)).add(flash.mul(1.3));
+      light = light.add(mix(hue, vec3(0.45, 0.2, 1), clamp(v, 0, 1).mul(0.5)).mul(body.mul(strength).mul(0.62).add(edge.mul(strength.mul(0.3).add(0.05).add(aimed.mul(0.16))))));
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(26, 5).translate(8, 6.4, -0.6), material({ colorNode: light }, ADD));
+    m.frustumCulled = false;
+    m.renderOrder = -1;
+    this.scene.add(m);
+    return m;
+  }
+  /** aimed is the band the shot being aimed would peak in, or -1. */
+  drawBands(glow: readonly number[] | null, edges: readonly number[], most: number, aimed: number, dt: number): void {
+    if (!this.curtains) return;
+    this.curtains.visible = !!glow;
+    if (!glow) return;
+    const G = this.bandGlow.value, B = this.bandFlash.value, k = Math.min(1, dt * 5);
+    G.set(G.x + (glow[0]! / most - G.x) * k, G.y + (glow[1]! / most - G.y) * k, G.z + (glow[2]! / most - G.z) * k, aimed);
+    B.multiplyScalar(Math.exp(-dt * 3.2));
+    const E = this.bandEdge.value, slide = E.x ? k : 1;
+    E.set(E.x + (edges[0]! - E.x) * slide, E.y + (edges[1]! - E.y) * slide);
+  }
+  /** The band just used flares up, then goes dark. */
+  flare(band: number, share: number): void {
+    this.bandFlash.value.setComponent(band, 0.25 + share);
+  }
+
   /** Three shapes of rock, dented all over, each as wide as the circle a ball bounces off. */
   private carve(): THREE.Mesh[] {
     const { tints } = this, stone = vec3(0.17, 0.145, 0.165), pit = smoothstep(0.76, 0.99, positionLocal.length()).mul(0.75).add(0.25), speck = noise(positionLocal.xy.mul(0.35).add(positionLocal.z.mul(0.23))).r;
@@ -832,6 +993,7 @@ export class Court {
   }
 
   finish(dt: number): void {
+    this.paneLight.value *= Math.exp(-dt * 6.5);
     const f = this.flash;
     f.age += dt;
     if (f.age < 0.3) this.sprite(f.x, f.y, 1.4 + f.age * 11, (1 - f.age / 0.3) ** 2, 2);
