@@ -1,4 +1,4 @@
-import { FLOOR, GRAVITY, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
+import { BEAM_SPEED, EDGES, FLOOR, GRAVITY, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
 import type { Ball } from './balls.ts';
 import type { Board } from './board.ts';
 import { bounceOffPanel } from './panel.ts';
@@ -11,6 +11,8 @@ export interface Body {
 }
 
 const MAGNET_REACH = 3;
+/** After this many bounces a straight ball leaves the court. */
+export const MOST_BOUNCES = 4;
 
 /**
  * Moves a ball forward by h seconds. The aiming guide, the computer player and the real ball all use this,
@@ -43,6 +45,48 @@ export function bounceOffFloor(s: Body, ball: Ball, done: number): boolean {
   s.y = FLOOR + ball.radius;
   s.vy *= -ball.floorBounce;
   return true;
+}
+
+/** A straight ball ignores how hard the pull was. */
+export function beamOut(vx: number, vy: number): { vx: number; vy: number } {
+  const k = BEAM_SPEED / Math.sqrt(vx * vx + vy * vy);
+  return { vx: vx * k, vy: vy * k };
+}
+/** Turns a straight ball back at the edge of the court, like light off a mirror. */
+export function glance(s: Body, radius: number): boolean {
+  const left = EDGES.left + radius, right = EDGES.right - radius, top = EDGES.top - radius, bottom = EDGES.bottom + radius;
+  let hit = false;
+  if ((s.x < left && s.vx < 0) || (s.x > right && s.vx > 0)) {
+    s.x = 2 * (s.vx < 0 ? left : right) - s.x;
+    s.vx = -s.vx;
+    hit = true;
+  }
+  if ((s.y > top && s.vy > 0) || (s.y < bottom && s.vy < 0)) {
+    s.y = 2 * (s.vy > 0 ? top : bottom) - s.y;
+    s.vy = -s.vy;
+    hit = true;
+  }
+  return hit;
+}
+/** Follows a straight ball until it enters the ring. */
+export function arriveStraight(ball: Ball, b: Board, vx: number, vy: number, path?: number[]): (Arrival & { glances: number; off: number }) | null {
+  const s: Body = { x: b.ox, y: b.oy, ...beamOut(vx, vy) };
+  let glances = 0, banked = false;
+  for (let i = 0; i < 300; i++) {
+    const { x, y } = s;
+    if (path && i % 4 === 0) path.push(x, y);
+    fly(s, ball, b, STEP);
+    if (glance(s, ball.radius) && ++glances > MOST_BOUNCES) return null;
+    if (b.panel && bounceOffPanel(s, ball.radius, b.panel)) banked = true;
+    const before = (x - b.tx) * b.nx + (y - b.ty) * b.ny, after = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+    // A spinning ring is judged by its middle
+    const near = b.spin ? (s.x - b.tx) * (s.x - b.tx) + (s.y - b.ty) * (s.y - b.ty) < 0.02 : before > 0 && after <= 0;
+    if (!near) continue;
+    const k = b.spin ? 1 : before / (before - after), hx = x + (s.x - x) * k, hy = y + (s.y - y) * k;
+    const off = Math.abs((hx - b.tx) * b.ny - (hy - b.ty) * b.nx);
+    if (off < RING_RADIUS) return { x: hx, time: (i + k) * STEP, vx: s.vx, vy: s.vy, top: 0, banked, glances, off };
+  }
+  return null;
 }
 
 export interface Arrival {

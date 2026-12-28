@@ -1,4 +1,5 @@
 import { AIM_SCALE } from '../sim/constants.ts';
+import { onPicture } from '../ui/view.ts';
 
 export interface Pull {
   /** Throw velocity in whole 1/64ths, opposite to the pull. */
@@ -38,17 +39,18 @@ export class Aim {
       } catch {
         // The finger already left. pointerup or pointercancel will follow.
       }
-      this.pull = { x: 0, y: 0, power: 0, fromX: e.clientX, fromY: e.clientY, toX: e.clientX, toY: e.clientY, live: false };
+      const { x, y } = onPicture(e);
+      this.pull = { x: 0, y: 0, power: 0, fromX: x, fromY: y, toX: x, toY: y, live: false };
       this.since = e.timeStamp;
       this.pulled = false;
       on.down();
     });
     surface.addEventListener('pointermove', (e) => {
-      if (e.pointerId === this.finger) this.move(e.clientX, e.clientY);
+      if (e.pointerId === this.finger) this.move(onPicture(e));
     });
     surface.addEventListener('pointerup', (e) => {
       if (e.pointerId !== this.finger) return;
-      this.move(e.clientX, e.clientY);
+      this.move(onPicture(e));
       const p = this.pull;
       this.cancel();
       if (p?.live) on.release(p);
@@ -65,7 +67,7 @@ export class Aim {
     this.finger = null;
     this.pull = null;
   }
-  private move(x: number, y: number): void {
+  private move({ x, y }: { x: number; y: number }): void {
     const p = this.pull;
     if (!p) return;
     p.toX = x;

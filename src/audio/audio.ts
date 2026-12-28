@@ -121,6 +121,10 @@ export class Audio {
   rim(speed: number): void {
     this.ring(610, 0.45, Math.min(0.2, 0.03 + speed * 0.02), [[1, 1], [1.51, 0.7], [2.33, 0.5], [3.71, 0.25]]);
   }
+  /** A straight ball off the edge: a glassy ping, higher each time. */
+  glance(count: number): void {
+    this.ring(520 * [1, 1, 1.25, 1.5, 2][count]!, 0.5, 0.2, [[1, 1], [2.76, 0.4], [5.4, 0.15]]);
+  }
   thud(): void {
     this.ring(150, 0.22, 0.2, [[1, 1], [1.6, 0.3]]);
   }
@@ -147,6 +151,11 @@ export class Audio {
     for (let i = 0; i < coins; i++) this.ring(1480 * (1 + ((i * 7) % 5) * 0.12), 0.4, 0.06, [[1, 1], [2.76, 0.5]], 0.1 + i * 0.055 + (i % 3) * 0.012);
   }
   /** The hammer goes up, or back down. */
+  /** The rings trade places: two bell notes, up one way and down the other. */
+  swap(over: boolean): void {
+    this.ring(over ? 784 : 1175, 0.35, 0.1, [[1, 1], [2.01, 0.4], [3.9, 0.12]]);
+    this.ring(over ? 1175 : 784, 0.5, 0.1, [[1, 1], [2.01, 0.4], [3.9, 0.12]], 0.07);
+  }
   hammer(up: boolean): void {
     this.ring(up ? 294 : 220, 0.3, 0.14, [[1, 1], [2.4, 0.5], [4.1, 0.2]]);
     if (up) this.ring(440, 0.4, 0.12, [[1, 1], [2.4, 0.4]], 0.08);

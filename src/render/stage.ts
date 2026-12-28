@@ -5,6 +5,7 @@ import { Court } from './court.ts';
 import { MIDDLE, sway, time, viewSize } from './shade.ts';
 import type { Theme } from './themes.ts';
 import { tsl } from './tsl.ts';
+import { measure, view } from '../ui/view.ts';
 
 const { Fn, clamp, dot, fract, max, pass, screenCoordinate, screenUV, sqrt, vec2, vec3, vec4 } = tsl;
 
@@ -67,8 +68,14 @@ export class Stage {
   static async create(canvas: HTMLCanvasElement, forceWebGL: boolean): Promise<Stage> {
     const s = new Stage(canvas, forceWebGL);
     await s.renderer.init();
+    measure();
     s.resize();
-    addEventListener('resize', () => s.resize());
+    const fit = () => {
+      if (measure()) s.resize();
+    };
+    addEventListener('resize', fit);
+    // Safari can report a turn before the page has its new size
+    new ResizeObserver(fit).observe(document.body);
     return s;
   }
 
@@ -83,8 +90,8 @@ export class Stage {
 
   /** The whole court is always visible. Wider or taller screens only show more sky. */
   resize(): void {
-    this.width = innerWidth;
-    this.height = innerHeight;
+    this.width = view.width;
+    this.height = view.height;
     const shape = this.width / this.height;
     this.tall = Math.max(COURT_H, COURT_W / shape);
     this.wide = this.tall * shape;

@@ -1,6 +1,6 @@
 import { BALLS } from './balls.ts';
 import { HZ } from './constants.ts';
-import { ROUND_TICKS, Round, type Mode, type Throw } from './round.ts';
+import { ROUND_TICKS, Round, type Mode, type OldRules, type Throw } from './round.ts';
 
 /** A whole round small enough to fit in a link. */
 export interface Challenge {
@@ -9,13 +9,13 @@ export interface Challenge {
   mode: Mode;
   score: number;
   throws: Throw[];
-  /** Made under the version 3 rules, where a spinning ring ignored a ball that was still rising. */
-  old?: boolean;
+  /** The older rules this round was played under, if any. */
+  rules?: OldRules;
 }
 
 /** Raise this whenever a rule or a ball changes. Links from older rules are ignored, unless a round can still follow them. */
-const VERSION = 4;
-const STILL_PLAYS = 3;
+const VERSION = 5;
+const STILL_PLAYS: readonly number[] = [3, 4] satisfies OldRules[];
 const MOST_THROWS = 400;
 const LONGEST = 8192;
 /** Checking a link replays all of it, so very long runs cannot be shared. */
@@ -26,7 +26,7 @@ export const canShare = (c: Challenge): boolean => c.throws.length <= MOST_THROW
 export const toChallenge = (r: Round): Challenge => ({ seed: r.seed, ballId: r.ballId, mode: r.mode, score: r.score, throws: r.throws.map((t) => ({ ...t })) });
 
 export function encode(c: Challenge): string {
-  const out: number[] = [c.old ? STILL_PLAYS : VERSION];
+  const out: number[] = [c.rules ?? VERSION];
   const put = (n: number) => {
     while (n > 127) {
       out.push((n % 128) | 128);
@@ -84,7 +84,7 @@ export function decode(text: string): Challenge | null {
     return n % 2 ? -(n + 1) / 2 : n / 2;
   };
   const version = byte();
-  if (version !== VERSION && version !== STILL_PLAYS) return null;
+  if (version !== VERSION && !STILL_PLAYS.includes(version)) return null;
   const seed = get();
   const length = get();
   if (bad || length > 40 || seed > 0xffffffff) return null;
@@ -105,7 +105,7 @@ export function decode(text: string): Challenge | null {
     if (bad || tick > longest(mode) || Math.abs(x) > 4096 || Math.abs(y) > 4096) return null;
     throws.push({ tick, x, y, tap });
   }
-  return at === raw.length ? { seed, ballId, mode, score, throws, ...(version === STILL_PLAYS && { old: true }) } : null;
+  return at === raw.length ? { seed, ballId, mode, score, throws, ...(version !== VERSION && { rules: version as OldRules }) } : null;
 }
 
 /** Plays a recorded round again, one step at a time, alongside a live one. */
@@ -114,14 +114,14 @@ export class Replay {
   private next = 0;
   private readonly throws: readonly Throw[];
   constructor(c: Challenge) {
-    this.round = new Round(c.seed, c.ballId, { mode: c.mode, oldSpin: c.old });
+    this.round = new Round(c.seed, c.ballId, { mode: c.mode, rules: c.rules });
     this.throws = c.throws;
   }
   step(): void {
     const r = this.round;
     const t = this.throws[this.next];
     if (t && r.phase === 'aim' && t.tick === r.tick) {
-      if ((t.tap === 0) !== r.hammer) r.raise();
+      if ((t.tap === 0) !== (r.hammer || r.swapped)) r.raise();
       if (r.launch(t.x, t.y)) this.next++;
     }
     const now = this.throws[this.next - 1];

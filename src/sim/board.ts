@@ -16,6 +16,8 @@ export interface Board {
   readonly spin: number;
   readonly ring: RingId;
   readonly panel: Panel | null;
+  /** The harder ring of a pair, which pays more. */
+  brave?: boolean;
 }
 
 const WARM_UP_THROWS = 3;
@@ -77,4 +79,42 @@ export function makeBoard(seed: number, index: number, tougher = false): Board {
     };
     if (isFair(board)) return { ...board, panel: placePanel(board, seed, index) };
   }
+}
+
+/** The two rings of a pair hang at least this far apart. */
+export const PAIR_GAP = 2.4;
+
+/** A second ring for the same throwing spot, clear of the first. The same seed gives everyone the same pair. */
+export function makeSecond(b: Board, seed: number, index: number, tougher = false): Board {
+  const rng = new Rng(mixSeed(seed ^ 0x60d1, index));
+  const changed = rng.next() < (tougher ? Math.min(0.95, CHANGED_SHARE + index * 0.012) : CHANGED_SHARE);
+  // Never two of the same special ring, so there is always something to choose between
+  const pool = (tougher && index >= 20 ? HARD_RINGS : CHANGED_RINGS).filter((k) => k !== b.ring);
+  const which = pool[Math.floor(rng.next() * pool.length)]!;
+  const ring: RingId = changed && index >= WARM_UP_THROWS ? which : 'normal';
+  const spin = RINGS[ring].spins ? ((rng.next() < 0.5 ? -1 : 1) * rng.range(1.3, 2.1)) / (2 * HZ) : 0;
+  let last = b;
+  for (let n = 0; n < 1500; n++) {
+    const tx = rng.range(1.6, 8), ty = rng.range(3.2, 5.6), tilt = rng.range(-0.29, 1.18), length = Math.sqrt(1 + tilt * tilt);
+    if (tx > b.ox - 3) continue;
+    const second: Board = { ox: b.ox, oy: b.oy, tx, ty: tx < 4.6 ? Math.min(ty, 4.6) : ty, nx: tilt / length, ny: 1 / length, spin, ring, panel: null };
+    if (!isFair(second)) continue;
+    last = second;
+    const dx = second.tx - b.tx, dy = second.ty - b.ty;
+    if (dx * dx + dy * dy > PAIR_GAP * PAIR_GAP) break;
+  }
+  return last;
+}
+
+/** How wide the ring looks from the throwing spot, for a throw at the usual height. A spinning ring is judged by its average angle. */
+function opening(b: Board): number {
+  const dx = b.ox - b.tx, up = 3;
+  return RINGS[b.ring].size * (b.spin ? 0.64 : (b.nx * dx + b.ny * up) / Math.sqrt(dx * dx + up * up));
+}
+
+/** Marks the harder ring of a pair: the smaller one, or the one turned further from the throwing spot. */
+export function markBrave(a: Board, b: Board): void {
+  const first = opening(a) < opening(b);
+  a.brave = first;
+  b.brave = !first;
 }

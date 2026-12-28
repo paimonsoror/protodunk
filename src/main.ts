@@ -13,12 +13,17 @@ const flags = new URLSearchParams(location.search);
 
 /** Phones only: hide the browser bars and hold the screen sideways, where the browser allows it. */
 async function fillScreen(): Promise<void> {
-  if (!matchMedia('(pointer: coarse)').matches || document.fullscreenElement || matchMedia('(display-mode: standalone)').matches) return;
+  if (!matchMedia('(pointer: coarse)').matches || document.fullscreenElement || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
+  // iPhones and iPads allow neither. There the page turns itself, and fits inside the browser bars
+  const { classList } = document.documentElement;
+  if (classList.contains('turns')) return;
   try {
     await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     await (screen.orientation as ScreenOrientation & { lock?(o: string): Promise<void> }).lock?.('landscape');
   } catch {
-    // iPhones do not allow it. The game fits inside the browser bars too.
+    // Refused, as some browsers inside other apps do
+    classList.add('turns');
+    dispatchEvent(new Event('resize'));
     return;
   }
   // The lock is granted before the picture has turned. Wait for that, but never for long
@@ -109,6 +114,8 @@ async function start(): Promise<void> {
     if (!document.fullscreenElement) game.pause();
   });
   addEventListener('resize', () => ui.redraw());
+  // Android can already fill the screen, so it needs no offer to install
+  addEventListener('beforeinstallprompt', (e) => e.preventDefault());
   if (flags.has('tune')) showTuning(stage);
   document.body.classList.add('ready');
   let lastTick = 0;

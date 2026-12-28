@@ -18,6 +18,14 @@ const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halv
 
 /** Colours for small lights: sparks, guide dots, the trail, pieces of the ball itself, and gold. */
 type Kind = 0 | 1 | 2 | 3 | 4;
+
+interface RingLook {
+  readonly ring: THREE.Mesh;
+  readonly walls: Record<'lip' | 'soft' | 'hard', THREE.Mesh>;
+  readonly colour: { value: THREE.Vector3 };
+  readonly changed: { value: number };
+  readonly at: { x: number; y: number; nx: number; ny: number };
+}
 /** Money is gold under every sky. */
 const GOLD = [1, 0.56, 0.1] as const;
 interface Shake { amp: number; age: number; x: number; y: number; fade: number }
@@ -64,16 +72,14 @@ export class Court {
   private readonly swing = { x: 0, y: 0, up: 0, age: 9 };
 
   // ring
-  private readonly ring: THREE.Mesh;
+  /** The ring in play, and the ghost of the other one when there is a pair. */
+  private readonly solid: RingLook;
+  private readonly ghost: RingLook;
   private readonly ripple: THREE.Mesh;
-  private readonly walls: Record<'lip' | 'soft' | 'hard', THREE.Mesh>;
-  private readonly changedColour = uniform(new THREE.Vector3(1, 1, 1));
-  private readonly changed = uniform(0);
   private readonly rippleFade = uniform(0);
   private ringAge = 9;
   private ringForce = 0;
   private readonly flash = { x: 0, y: 0, age: 9 };
-  private ringAt = { x: 0, y: 0, nx: 0, ny: 1 };
   private readonly facing = new THREE.Vector3();
 
   // panel
@@ -95,6 +101,8 @@ export class Court {
   private readonly trail: { x: number; y: number }[] = [];
   private used = 0;
   private hot = false;
+  /** The trail's colour: 2 is the theme's own, 3 is the ball's. */
+  private tail: Kind = 2;
 
   constructor() {
     const { scene, tints } = this;
@@ -238,15 +246,7 @@ export class Court {
     // The ring. Changed rings differ in shape as well as colour.
     const r = RING_RADIUS + 0.07;
     const plain = lit(tints.ring, tints.ringDark, tints.ringEdge, tints.light, 2, 40);
-    this.ring = mesh(new THREE.TorusGeometry(r, RIM_THICKNESS, 14, 80), solid(mix(plain, this.changedColour.mul(dot(plain, vec3(0.33)).mul(0.9).add(0.2)), this.changed)), 1);
     this.ripple = mesh(new THREE.TorusGeometry(r, 0.03, 8, 80), material({ colorNode: tints.ripple, opacityNode: this.rippleFade }), 2);
-    const glass = material({ colorNode: this.changedColour.mul(1.15), opacityNode: pow(abs(normalize(normalView).z).oneMinus(), 1.4).mul(0.75).add(0.2) });
-    const wall = (lean: number, height: number) => {
-      const g = new THREE.CylinderGeometry(r + lean, r, height, 80, 1, true);
-      g.rotateX(Math.PI / 2);
-      g.translate(0, 0, height / 2);
-      return mesh(g, glass, 2);
-    };
     const teeth = new THREE.BufferGeometry();
     const p: number[] = [];
     for (let i = 0, n = 30; i < n; i++) {
@@ -255,7 +255,29 @@ export class Court {
     }
     teeth.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
     teeth.computeVertexNormals();
-    this.walls = { lip: wall(0, 0.5), soft: wall(0.38, 0.4), hard: mesh(teeth, material({ colorNode: this.changedColour.mul(1.1) }, { transparent: false, depthWrite: true }), 2) };
+    const look = (ghost: boolean): RingLook => {
+      const colour = uniform(new THREE.Vector3(1, 1, 1)), changed = uniform(0);
+      const paint = mix(plain, colour.mul(dot(plain, vec3(0.33)).mul(0.9).add(0.2)), changed), edge = pow(abs(normalize(normalView).z).oneMinus(), 1.4);
+      const glass = material({ colorNode: colour.mul(1.15), opacityNode: edge.mul(0.75).add(0.2).mul(ghost ? 0.16 : 1) });
+      const wall = (lean: number, height: number) => {
+        const g = new THREE.CylinderGeometry(r + lean, r, height, 80, 1, true);
+        g.rotateX(Math.PI / 2);
+        g.translate(0, 0, height / 2);
+        return mesh(g, glass, 2);
+      };
+      // The ghost is dashed as well as dim, so its shape says it is not really there
+      const dashes = smoothstep(0.17, 0.21, abs(fract(uv().x.mul(16)).sub(0.5)));
+      const skin = ghost ? material({ colorNode: paint.mul(changed.mul(-0.42).add(1)), opacityNode: edge.mul(0.35).add(0.35).mul(dashes) }) : solid(paint);
+      const spikes = colour.mul(1.1);
+      const made: RingLook = {
+        ring: mesh(new THREE.TorusGeometry(r, RIM_THICKNESS * (ghost ? 0.7 : 1), 14, 80), skin, 1), colour, changed, at: { x: 0, y: 0, nx: 0, ny: 1 },
+        walls: { lip: wall(0, 0.5), soft: wall(0.38, 0.4), hard: mesh(teeth, ghost ? material({ colorNode: spikes, opacityNode: edge.mul(0.2).add(0.22) }) : material({ colorNode: spikes }, { transparent: false, depthWrite: true }), 2) },
+      };
+      if (ghost) for (const m of [made.ring, ...Object.values(made.walls)]) m.visible = false;
+      return made;
+    };
+    this.solid = look(false);
+    this.ghost = look(true);
 
     // The panel is a sounding board: a glass plate strung like a harp, which shakes when struck
     {
@@ -312,6 +334,7 @@ export class Court {
     this.ballA.value.set(c.r, c.g, c.b);
     this.ballB.value.set(d.r, d.g, d.b);
     this.ballPattern.value = PATTERNS.indexOf(b.look.pattern);
+    this.tail = b.rush || b.straight ? 3 : 2;
     this.ballGlow.value = b.look.glow;
     this.ballSize = this.sizeTo = b.radius;
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
@@ -387,9 +410,9 @@ export class Court {
 
   /** At the end of a round only the sky stays, behind the picture. */
   setEmpty(empty: boolean, gone: boolean): void {
-    this.ring.visible = !empty;
+    this.solid.ring.visible = !empty;
     this.orb.visible = !empty && !gone;
-    if (empty) for (const w of Object.values(this.walls)) w.visible = false;
+    if (empty) for (const w of Object.values(this.solid.walls)) w.visible = false;
   }
 
   // ---- drawing
@@ -447,9 +470,9 @@ export class Court {
     for (const name of ['position', 'across', 'shine', 'fade']) this.ribbon.getAttribute(name).needsUpdate = true;
   }
 
-  drawRing(b: Board, dt: number, snap: boolean): void {
-    this.ringAge += dt;
-    const to = this.ringAt, k = snap ? 1 : Math.min(1, dt * 22);
+  /** Moves a ring to where it belongs and gives it the right shape and colour. Returns its size. */
+  private place(look: RingLook, b: Board, dt: number, snap: boolean, hum: number): number {
+    const to = look.at, k = snap ? 1 : Math.min(1, dt * 22);
     to.x += (b.tx - to.x) * k;
     to.y += (b.ty - to.y) * k;
     // A spinning ring is drawn exactly where it is, because the player is timing it
@@ -458,25 +481,38 @@ export class Court {
     to.ny += (b.ny - to.ny) * follow;
     const ring = RINGS[b.ring], grow = 1 - (1 - Math.min(1, this.born / 0.25)) ** 3, size = 1 + (ring.size - 1) * grow;
     this.facing.set(to.nx * 0.93, to.ny * 0.93, 0.37).normalize();
-    this.ring.position.set(to.x, to.y, 0);
-    this.ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.facing);
-    const hum = 1 + this.ringForce * Math.exp(-5 * this.ringAge) * 0.07 * Math.sin(this.ringAge * 45);
-    this.ring.scale.set(size * hum, size * hum, 1);
-    this.changed.value = ring.name ? grow * 0.85 : 0;
-    if (ring.helps) this.changedColour.value.set(1.7, 1.02, 0.2);
-    else this.changedColour.value.set(1.8, 0.16, 0.09);
-    for (const [id, w] of Object.entries(this.walls)) {
+    look.ring.position.set(to.x, to.y, 0);
+    look.ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.facing);
+    look.ring.scale.set(size * hum, size * hum, 1);
+    look.changed.value = ring.name ? grow * 0.85 : 0;
+    if (ring.helps) look.colour.value.set(1.7, 1.02, 0.2);
+    else look.colour.value.set(1.8, 0.16, 0.09);
+    for (const [id, w] of Object.entries(look.walls)) {
       w.visible = b.ring === id;
-      w.position.copy(this.ring.position);
-      w.quaternion.copy(this.ring.quaternion);
+      w.position.copy(look.ring.position);
+      w.quaternion.copy(look.ring.quaternion);
       w.scale.set(1, 1, Math.max(0.01, grow));
     }
+    return size;
+  }
+
+  drawRing(b: Board, dt: number, snap: boolean): void {
+    this.ringAge += dt;
+    const size = this.place(this.solid, b, dt, snap, 1 + this.ringForce * Math.exp(-5 * this.ringAge) * 0.07 * Math.sin(this.ringAge * 45));
     const spread = size * (1 + this.ringAge * 1.5);
     this.rippleFade.value = Math.max(0, 1 - this.ringAge * 1.6) * this.ringForce;
     this.ripple.visible = this.rippleFade.value > 0;
-    this.ripple.position.copy(this.ring.position);
-    this.ripple.quaternion.copy(this.ring.quaternion);
+    this.ripple.position.copy(this.solid.ring.position);
+    this.ripple.quaternion.copy(this.solid.ring.quaternion);
     this.ripple.scale.set(spread, spread, 1);
+  }
+
+  /** The ring a tap would switch to. The ball passes straight through it, so it has to look like it. */
+  drawGhost(b: Board | null, dt: number, snap: boolean): void {
+    const appears = !this.ghost.ring.visible;
+    this.ghost.ring.visible = !!b;
+    if (b) this.place(this.ghost, b, dt, snap || appears, 1);
+    else for (const w of Object.values(this.ghost.walls)) w.visible = false;
   }
 
   hitPanel(): void {
@@ -529,6 +565,9 @@ export class Court {
     this.gulp *= Math.exp(-dt * 6);
     if (flying) {
       this.spin += vx * dt * 0.9;
+      // Fill the gaps when the ball covers a lot of ground between two frames
+      const last = this.trail[this.trail.length - 1], gaps = last ? Math.min(4, Math.floor(Math.hypot(x - last.x, y - last.y) / 0.3)) : 0;
+      for (let i = 1; last && i <= gaps; i++) this.trail.push({ x: last.x + ((x - last.x) * i) / (gaps + 1), y: last.y + ((y - last.y) * i) / (gaps + 1) });
       this.trail.push({ x, y });
       while (this.trail.length > (this.hot ? 34 : 18)) this.trail.shift();
       // Above the screen, a light on the top edge shows where the ball will come back
@@ -546,7 +585,7 @@ export class Court {
     const n = this.trail.length;
     this.trail.forEach((p, i) => {
       const near = Math.max(0, 18 - (n - i) * (this.hot ? 0.53 : 1));
-      this.sprite(p.x, p.y, (0.2 + near * 0.024) * wide, (near / 70) * heat * (this.hot ? 1.8 : 1), 2);
+      this.sprite(p.x, p.y, (0.2 + near * 0.024) * wide, (near / 70) * heat * (this.hot ? 1.8 : 1), this.tail);
     });
   }
 
@@ -571,6 +610,12 @@ export class Court {
   /** A faint dotted line across the court: the floor, or a height to beat. */
   drawLine(y: number, strength: number): void {
     for (let x = 0.4; x < 16; x += 0.4) this.sprite(x, y, 0.13, strength, 1);
+  }
+
+  /** The walls a straight ball bounces off, as rows of small lights. */
+  drawEdges(e: { left: number; right: number; top: number; bottom: number }, strength: number): void {
+    for (let x = e.left; x <= e.right + 0.01; x += 0.5) for (const y of [e.top, e.bottom]) this.sprite(x, y, 0.13, strength, 3);
+    for (let y = e.bottom + 0.5; y < e.top; y += 0.5) for (const x of [e.left, e.right]) this.sprite(x, y, 0.13, strength, 3);
   }
 
   drawGuide(points: readonly number[]): void {

@@ -2,7 +2,7 @@ import type { Pull } from '../input/aim.ts';
 import type { Theme } from '../render/themes.ts';
 import { THEMES } from '../render/themes.ts';
 import { BALLS, type Ball } from '../sim/balls.ts';
-import { BANK_BONUS, FAST_BONUS, FIVE_BALLS, HIGH_BONUS, ROUND_SECONDS } from '../sim/constants.ts';
+import { BANK_BONUS, BRAVE_BONUS, KNOT_BONUS, FAST_BONUS, FIVE_BALLS, HIGH_BONUS, ROUND_SECONDS } from '../sim/constants.ts';
 import { RINGS } from '../sim/rings.ts';
 import { encode, type Challenge } from '../sim/replay.ts';
 import type { Mode, Round, SimEvent } from '../sim/round.ts';
@@ -10,6 +10,7 @@ import type { FrameReport } from '../render/stage.ts';
 import type { Versus } from '../app/game.ts';
 import { bestKey, type Saved } from '../app/store.ts';
 import type { HarpString } from '../sim/strings.ts';
+import { view } from './view.ts';
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const number = new Intl.NumberFormat('en');
@@ -216,8 +217,8 @@ export class Ui {
     if (e.saved && !e.points) return this.say('Too clean', 'No points. Hit the rim to smash', at);
     const ring = RINGS[r.board.ring];
     const { ball } = r;
-    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : ball.puffs ? 'size' : 'called it';
-    const extra = [ball.puffs && e.grade === 'rim' && r.trick > 1.5 ? 'off the rim, no size bonus' : '', e.trick > 1 ? `${trick} ×${Math.round(e.trick * 10) / 10}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? 'knot ×2' : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
+    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : ball.puffs ? 'size' : ball.straight ? `${r.glances} bounces` : 'called it';
+    const extra = [ball.puffs && e.grade === 'rim' && r.trick > 1.5 ? 'off the rim, no size bonus' : '', e.trick > 1 ? `${trick} ×${Math.round(e.trick * 10) / 10}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? `knot ×${KNOT_BONUS}` : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', r.board.brave ? `harder ring ×${BRAVE_BONUS[r.mode]}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
     this.say(`${e.buzzer ? 'Buzzer beater' : GRADES[e.grade]} ${number.format(e.points)}${e.saved ? ' saved' : ''}`, extra, at);
   }
   /** A label that stays by the ball: what a shot is worth right now, or what the pig is holding. */
@@ -225,7 +226,7 @@ export class Ui {
     const e = $('pay'), now = at ? text : '';
     if (e.textContent === now) return;
     e.textContent = now;
-    if (at) Object.assign(e.style, { left: `${Math.min(innerWidth - 84, at.x)}px`, top: `${Math.min(innerHeight - 20, at.y)}px`, scale: String(size) });
+    if (at) Object.assign(e.style, { left: `${Math.min(view.width - 84, at.x)}px`, top: `${Math.min(view.height - 20, at.y)}px`, scale: String(size) });
   }
   /** The pig broke. The score rolls up to what it paid. */
   smash(r: Round, e: Extract<SimEvent, { type: 'smash' }>, at: { x: number; y: number }): void {
@@ -248,7 +249,7 @@ export class Ui {
   say(title: string, detail: string, at: { x: number; y: number }): void {
     const pop = $('pop');
     pop.innerHTML = `<b>${title}</b>${detail ? `<span>${detail}</span>` : ''}`;
-    pop.style.left = `${Math.max(130, Math.min(innerWidth - 130, at.x))}px`;
+    pop.style.left = `${Math.max(130, Math.min(view.width - 130, at.x))}px`;
     // Near the left edge, stay below the score and streak
     pop.style.top = `${Math.max(at.x < 330 ? 128 : 64, at.y)}px`;
     pop.classList.remove('on');
@@ -263,7 +264,7 @@ export class Ui {
     e.classList.remove('on');
     if (!ring.name) return;
     e.textContent = ring.bonus > 1 ? `${ring.name} ×${ring.bonus}` : ring.name;
-    e.style.left = `${Math.max(80, Math.min(innerWidth - 80, at.x))}px`;
+    e.style.left = `${Math.max(80, Math.min(view.width - 80, at.x))}px`;
     e.style.top = `${at.y}px`;
     void e.offsetWidth;
     e.classList.add('on');
@@ -322,8 +323,8 @@ export class Ui {
   private drawPicture(): void {
     const p = this.picture;
     if (!p) return;
-    const canvas = $<HTMLCanvasElement>('picture'), box = canvas.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
-    const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr);
+    const canvas = $<HTMLCanvasElement>('picture'), dpr = Math.min(2, devicePixelRatio || 1);
+    const w = Math.round(canvas.offsetWidth * dpr), h = Math.round(canvas.offsetHeight * dpr);
     if (w && h && (canvas.width !== w || canvas.height !== h)) {
       canvas.width = w;
       canvas.height = h;

@@ -1,10 +1,10 @@
-import { AIM_SCALE, BANK_BONUS, FAST_BONUS, FAST_THROW, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
-import { turn } from './board.ts';
-import { arrive, fly, type Arrival } from './flight.ts';
+import { AIM_SCALE, BANK_BONUS, BEAM_SPEED, BRAVE_BONUS, EDGES, FAST_BONUS, FAST_THROW, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
+import { turn, type Board } from './board.ts';
+import { arrive, arriveStraight, fly, MOST_BOUNCES, type Arrival } from './flight.ts';
 import { RINGS, type RingId } from './rings.ts';
 import { crosses } from './strings.ts';
 import type { Rng } from './rng.ts';
-import type { Round } from './round.ts';
+import { BOUNCE_PAY, type Round } from './round.ts';
 import { RUN_PAY } from './run-pay.ts';
 
 export interface Plan {
@@ -33,7 +33,7 @@ export type Style = 'read' | 'safe' | 'casual' | 'greedy';
 function judge(r: Round, vx: number, vy: number, a: Arrival, bounces = 0): Plan | null {
   const { ball, board: b } = r;
   if (a.top > (ball.ceiling ? 7.75 - ball.radius : 7.8) || vx * vx + vy * vy > r.maxSpeed * r.maxSpeed) return null;
-  const face = turn(b, Math.round(a.time * HZ));
+  const face = turn(b, Math.round((a.time * HZ) / (ball.rush ?? 1)));
   let steep = -(a.vx * face.nx + a.vy * face.ny) / Math.sqrt(a.vx * a.vx + a.vy * a.vy);
   if (b.spin) steep = Math.abs(steep);
   const ring = RINGS[b.ring];
@@ -99,7 +99,8 @@ function solveFloor(r: Round, vy: number, bounces: number): Plan | null {
 
 function countCrossed(r: Round, p: Plan): void {
   const path: number[] = [];
-  arrive(r.ball, r.board, p.vx, p.vy, path, p.bounces);
+  if (r.ball.straight) arriveStraight(r.ball, r.board, p.vx, p.vy, path);
+  else arrive(r.ball, r.board, p.vx, p.vy, path, p.bounces);
   let count = 0;
   if (r.knot) {
     const reach = r.ball.radius + KNOT_REACH / 2;
@@ -121,8 +122,39 @@ function countCrossed(r: Round, p: Plan): void {
   p.crossed = count;
 }
 
+/** Finds every straight line into the ring, by aiming at its reflections in the edges. */
+function solveStraight(r: Round): Plan[] {
+  const { ball, board: b } = r, found: Plan[] = [];
+  const top = EDGES.top - ball.radius, bottom = EDGES.bottom + ball.radius, left = EDGES.left + ball.radius;
+  for (const across of [-0.3, -0.15, 0, 0.15, 0.3]) {
+    const x = b.tx + (b.spin ? 0 : b.ny * across), y = b.ty - (b.spin ? 0 : b.nx * across);
+    const tall = 2 * (top - bottom);
+    // Up first and odd, or down first and even, so it always comes down onto the ring
+    const heights = [y];
+    for (let n = 1; n <= MOST_BOUNCES; n++) heights.push(n % 2 ? 2 * top - y + (tall * (n - 1)) / 2 : y - (tall * n) / 2);
+    for (const mx of [x, 2 * left - x]) for (const my of heights) {
+      const dx = mx - b.ox, dy = my - b.oy, k = BEAM_SPEED / Math.sqrt(dx * dx + dy * dy);
+      const a = arriveStraight(ball, b, dx * k, dy * k);
+      if (!a) continue;
+      const face = turn(b, Math.round(a.time * HZ));
+      let steep = -(a.vx * face.nx + a.vy * face.ny) / Math.sqrt(a.vx * a.vx + a.vy * a.vy);
+      if (b.spin) steep = Math.abs(steep);
+      const ring = RINGS[b.ring];
+      if (steep < (ring.wall ? 0.76 : 0.15)) continue;
+      const p: Plan = { vx: dx * k, vy: dy * k, bonus: BOUNCE_PAY[r.mode][a.glances]! * (a.banked ? BANK_BONUS : 1), banked: a.banked, top: 0, bounces: a.glances, time: a.time, crossed: 0, threads: false, room: (RING_RADIUS * ring.size - a.off) * steep - ball.radius };
+      countCrossed(r, p);
+      found.push(p);
+    }
+  }
+  return found;
+}
+
 export function options(r: Round, tries = 18): Plan[] {
   const { ball, board: b } = r;
+  if (ball.straight) {
+    const all = solveStraight(r), clear = all.filter((p) => p.room > 0.05);
+    return clear.length ? clear : all;
+  }
   const g = GRAVITY * ball.gravity;
   const low = Math.sqrt(2 * g * (Math.max(b.oy, b.ty) + 0.45 + (RINGS[b.ring].wall ?? 0) - b.oy));
   const high = Math.min(r.maxSpeed * 0.99, Math.sqrt(2 * g * (7.7 - b.oy)) * (1 + ball.drag * 9));
@@ -157,6 +189,11 @@ const SHAKE = 0.6;
 /** A bounced throw is harder than a direct one, more so the longer it takes. */
 const BOUNCED_CHANCE = 1.1;
 
+/** How often a straight shot goes in, for a middling hand. Slips grow with distance, and each bounce is harder to read. */
+const straightChance = (p: Plan): number => Math.min(1, Math.max(0.05, p.room / (0.5 * p.time))) * [0.85, 0.95, 0.9, 0.7, 0.6][p.bounces]!;
+/** In 5 balls a miss also costs a ball, worth about this many plain makes to a middling hand. */
+const BALL_WORTH = 60;
+
 /** A climber takes the smallest step up it can be sure of, and leaves room above. */
 function climb(r: Round, p: Plan): number {
   if (!r.ball.climbs) return 1;
@@ -164,23 +201,38 @@ function climb(r: Round, p: Plan): number {
   return (1 + up * r.ball.streakStep * Math.min(6, r.streak)) * (1 + Math.max(0, 7.8 - p.top) * (0.4 + up * r.streak));
 }
 
-/** Picks a throw the way a player of this style would. Used by the title screen and the balance checks. */
-export function choose(r: Round, style: Style, rng: Rng, tries = 18): Plan | null {
+function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; worth: number } | null {
   const all = options(r, tries);
   if (!all.length) return null;
-  if (style === 'casual') return all[Math.floor(rng.next() * all.length)]!;
+  if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
   const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus;
   let best: Plan | null = null;
-  let top = -1;
+  let top = -Infinity;
   for (const p of all) {
-    const chance = Math.min(1, Math.max(0.05, p.room / 0.4)) * (p.bounces ? BOUNCED_CHANCE / p.time : 1);
-    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * pays(p) * rng.range(0.95, 1.05);
+    const chance = r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / 0.4)) * (p.bounces ? BOUNCED_CHANCE / p.time : 1);
+    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * pays(p) * rng.range(0.95, 1.05) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0);
     if (worth > top) {
       top = worth;
       best = p;
     }
   }
-  return best;
+  return best && { plan: best, worth: top };
+}
+
+/** Picks a throw the way a player of this style would. Used by the title screen and the balance checks. With a pair of rings, it taps to the better one. */
+export function choose(r: Round, style: Style, rng: Rng, tries = 18): Plan | null {
+  const here = pick(r, style, rng, tries);
+  if (!r.other || r.phase !== 'aim') return here?.plan ?? null;
+  const there = pick(Object.create(r, { board: { value: r.other } }) as Round, style, rng, tries);
+  // A tight fit is worth less than it looks, above all when a miss costs a ball
+  const worth = (a: typeof here, b: Board) => {
+    if (!a) return -1;
+    const fit = Math.min(1, Math.max(0.05, a.plan.room / 0.7));
+    return a.worth * (style === 'safe' ? 1 : RINGS[b.ring].bonus * (b.brave ? BRAVE_BONUS[r.mode] : 1)) * (r.mode === 'balls' ? fit * fit * fit : fit);
+  };
+  if (worth(there, r.other) <= worth(here, r.board)) return here?.plan ?? null;
+  r.raise();
+  return there!.plan;
 }
 
 /** Reads the flight at one moment, blurrier the further out the ball is, and says whether to call a swish. A guess about people. */

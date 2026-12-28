@@ -41,35 +41,38 @@ Runs 2 to 14 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 - Two modes: 75 seconds, and 5 balls
 - Rematch: the same rings with another ball
-- 13 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
+- 16 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
 - Special shots: bank, high arc, fast
 - Challenge links that carry a full round, with no server
 - Stardust and Ember Dust skies, all sound made in code, vibration on Android
 - Pause when the game loses focus, touch cancelling, safe areas, reduced motion
-- `?tune` for feel settings and frame times, `?all` for all 67 balls, `?webgl` for the older graphics path
+- `?tune` for feel settings and frame times, `?all` for all 70 balls, `?webgl` for the older graphics path
 
 ## Checked
 
 | Check | Result |
 | --- | --- |
-| 115 rule tests | Pass |
+| 131 rule tests | Pass |
+| Upright phone that cannot lock the screen, in Chrome and the Safari engine: throws, scrolling, turning mid-round, layout | Pass |
 | The same round in Node, Chrome and the Safari engine | Same score for the balls tried |
 | Touch, pause, results, saving and challenge links in Chrome with emulated touch | Pass |
 | Frame rate on a laptop | About 55 fps in headless Chrome, on WebGPU and WebGL 2 |
 | Next ball ready after a miss | About 120 ms, target 250 ms |
-| Ball balance in 5 balls, simulated | Every ball averages 0.86 to 1.09 times Reed over 320 fresh runs. It was 0.47 to 2.07 |
+| Ball balance in 5 balls, simulated | Every ball averages 0.90 to 1.08 times Reed over 320 fresh runs. It was 0.47 to 2.07 |
 
 ## Not checked
 
 - Other phones, and heat or battery use over a long session
-- Safari on an iPhone. The Safari engine on Windows is not the same thing
+- The turned picture and the Home Screen app on a real iPhone. Both were only tried in the Safari engine on Windows, which is not the same thing
 - Whether it is fun
 - The 5 older Movers, which the simulated player cannot use
+- Whether Magpie's ghost ring is clear on a small screen
+- Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Whether Piggy's new hint is clear, and whether Puffer's size choices are fun once players vary them
 - Trademark availability of the name
 
 ## Next
 
-1. Play Piggy and Puffer again on the Pixel, with the new hints.
+1. Play Comet, Laser and Magpie on the Pixel, then Piggy and Puffer again with the new hints.
 2. Decide whether the spinning ring needs a timing cue.
 3. Give it to 5 to 10 people and watch whether they press Again.

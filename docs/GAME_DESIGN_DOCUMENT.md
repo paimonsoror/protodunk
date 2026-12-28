@@ -7,7 +7,7 @@
 1. Pull back from anywhere and let go. Dots show the first part of the arc.
 2. A make leaves its arc in the sky as a glowing string. The newest 5 stay.
 3. Later shots pluck every string they cross, and each one adds points.
-4. Where two strings cross, a bright **knot** may light up. Pass through it to double the shot.
+4. Where two strings cross, a bright **knot** may light up. Pass through it for half as much again.
 5. The ring moves after every throw.
 
 Misses never remove strings. They end the streak.
@@ -45,7 +45,7 @@ These multiply each other, and only pay if the ball goes in.
 
 | Shot | Pays | How |
 | --- | --- | --- |
-| Knot | ×2 | Pass through the bright point where two strings cross |
+| Knot | ×1.5 | Pass through the bright point where two strings cross |
 | Bank | ×2 | Bounce in off a glowing panel. It stays a swish if the ball never touches the rim |
 | High arc | ×1.5 | Climb to the top tenth of the court |
 | Fast | ×1.25 | Throw it hard and flat. Lobs never count |
@@ -88,7 +88,7 @@ The aiming error is invented. This compares rings with each other and does not p
 
 ## Balls
 
-There are 67 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
+There are 70 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
 
 **Rules**
 
@@ -98,7 +98,7 @@ There are 67 balls so far. The goal was about 60 unlockable balls, each with its
 4. No ball is sold. Appearance can be.
 5. Any ball can be tried in practice before it is unlocked. (Proposed)
 
-**Balls with a trick.** The strongest ideas change a decision, not only a number. These seven are in the prototype.
+**Balls with a trick.** The strongest ideas change a decision, not only a number. These nine are in the prototype. Comet has no trick: it is the usual arc at three times the speed, for quick play.
 
 | Ball | The rule | The decision |
 | --- | --- | --- |
@@ -109,6 +109,8 @@ There are 67 balls so far. The goal was about 60 unlockable balls, each with its
 | Goat | The streak grows only while each arc peaks higher than the last | How to ration height |
 | Piggy | Swishes are saved, not scored, and fatten the pig. Tap for the hammer, then hit the rim to be paid in full. By accident, a quarter is left. A wide miss loses it all | Save once more, or smash now |
 | Puffer | Swells and shrinks while you aim. The bigger it is when you let go, the more a swish pays and the less room it has. Off the rim it pays no size bonus | How big to go for this ring |
+| Laser | Flies dead straight and bounces off the edges of the court, up to four times. Each bounce after the first pays more, up to ×5 in 75 seconds and ×16 in 5 balls | How many bounces to risk |
+| Magpie | Two rings hang in the sky, one solid and one a ghost. A tap before the throw switches them, and the ball flies straight through the ghost. The harder ring is marked, and pays ×1.5 in 75 seconds or ×2 in 5 balls | The safe ring or the brave one |
 
 **Unlocking (proposed).** Feats, not grinding. The first ball in a family unlocks through a feat that hints at the family, such as "score off a raised edge" for Heavies. The other four unlock by doing well with that family.
 

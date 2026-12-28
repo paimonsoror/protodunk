@@ -4,8 +4,8 @@ import type { Stage } from '../render/stage.ts';
 import { THEMES } from '../render/themes.ts';
 import { BALLS } from '../sim/balls.ts';
 import { bounceOffPanel } from '../sim/panel.ts';
-import { AIM_SCALE, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
-import { bounceOffFloor, fly } from '../sim/flight.ts';
+import { BRAVE_BONUS, AIM_SCALE, EDGES, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
+import { beamOut, bounceOffFloor, fly, glance } from '../sim/flight.ts';
 import { choose, throwPlan } from '../sim/player.ts';
 import { canShare, encode, Replay, toChallenge, type Challenge } from '../sim/replay.ts';
 import { Rng } from '../sim/rng.ts';
@@ -28,12 +28,14 @@ const HINTS = {
   buzzer: 'Wait for more points, but beat the shot clock',
   climb: 'Peak above the dotted line to build your score',
   bounce: 'Aim down to bounce it in off the floor',
+  straight: 'It flies straight. More bounces pay more',
   size: 'Big pays more. Match its size to the ring',
+  pair: 'Tap to switch rings. The marked one pays more',
   hammer: 'Tap to raise the hammer, then hit the rim to get paid',
   rim: 'Hit the gold rim. A swish pays nothing',
 } as const;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'size', 'hammer', 'rim'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim'];
 const SHOWINGS = 3;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
 const newSeed = () => (Math.random() * 0xffffffff) >>> 0;
@@ -88,7 +90,7 @@ export class Game {
         this.mayTap = this.round.phase !== 'fly';
       },
       tap: () => {
-        if (this.mode === 'play' && this.mayTap && this.round.raise()) this.finishHint('hammer');
+        if (this.mode === 'play' && this.mayTap && this.round.raise()) this.finishHint(this.round.other ? 'pair' : 'hammer');
       },
       release: (p) => this.release(p),
     });
@@ -239,8 +241,8 @@ export class Game {
     const id = this.hinting;
     if (!id || !PASSING.includes(id)) return;
     this.shown[id] = (this.shown[id] ?? 0) + 1;
-    // The hammer is the whole point of the pig, so its hints stay until it has been used
-    if (this.shown[id]! >= SHOWINGS && id !== 'hammer' && id !== 'rim') return this.finishHint(id);
+    // These taps are the whole point of their balls, so the hints stay until they have been used
+    if (this.shown[id]! >= SHOWINGS && id !== 'hammer' && id !== 'rim' && id !== 'pair') return this.finishHint(id);
     this.hinting = null;
     this.ui.hint(null);
   }
@@ -276,6 +278,7 @@ export class Game {
     const over = this.mode === 'results';
     court.drawStrings(over ? [] : r.strings, still, !!pull && r.phase === 'aim', (h) => r.atRisk(h));
     court.drawRing(r.board, still, this.snapRing);
+    court.drawGhost(over ? null : r.other, still, this.snapRing);
     court.drawPanel(over ? null : r.board.panel, still);
     court.drawKnot(!over && r.knot && !r.threaded && r.phase !== 'after' ? r.knot : null, r.ball.radius + KNOT_REACH, still);
     const flying = (r.phase === 'fly' || r.phase === 'after') && !r.gone;
@@ -298,6 +301,7 @@ export class Game {
   private drawExtras(x: number, y: number): void {
     const r = this.round, { court } = this.stage, live = this.mode === 'play';
     if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
+    if (r.ball.straight) court.drawEdges(EDGES, 0.5);
     if (r.ball.climbs && r.flag && !r.summit) court.drawLine(r.flag, 0.5);
     const { buzzer } = r.ball;
     const clock = !!buzzer && live && r.phase === 'aim';
@@ -310,18 +314,23 @@ export class Game {
     if (clock) this.ui.tag(`×${r.buzzerPay.toFixed(1)}`, this.stage.toScreen(x, y + 1.2), 0.8 + r.buzzerPay * 0.14);
     else if (r.ball.puffs && live && r.phase === 'aim') this.ui.tag(`×${r.puffPay.toFixed(1)}`, this.stage.toScreen(x, y + r.ball.puffs[0] + 0.6), 0.85 + r.swollen * 0.6);
     else if (r.pot && live && r.phase === 'aim') this.ui.tag(`${r.hammer ? 'Rim pays' : 'Saved'} ${r.pot.toLocaleString('en')}`, this.stage.toScreen(x, y - r.ball.radius - 0.5), r.hammer ? 1.15 : 1);
-    else this.ui.tag('', null);
+    else if (r.other && live && r.phase === 'aim') {
+      const { tx, ty } = r.board.brave ? r.board : r.other;
+      this.ui.tag(`×${BRAVE_BONUS[r.mode]}`, this.stage.toScreen(tx, ty + 1.25), 1.15);
+    } else this.ui.tag('', null);
   }
 
   private drawGuide(p: Pull): void {
     const r = this.round, s = { x: r.board.ox, y: r.board.oy, vx: p.x / AIM_SCALE, vy: p.y / AIM_SCALE };
     this.guide.length = 0;
+    if (r.ball.straight) Object.assign(s, beamOut(s.vx, s.vy));
     let floor = 0;
     for (let i = 0; i < Math.round(r.ball.guide * tuning.guide); i++) {
       for (let j = 0; j < 7; j++) {
         fly(s, r.ball, r.board, STEP);
         if (r.board.panel) bounceOffPanel(s, r.ball.radius, r.board.panel);
         if (bounceOffFloor(s, r.ball, floor)) floor++;
+        if (r.ball.straight) glance(s, r.ball.radius);
       }
       this.guide.push(s.x, s.y);
     }
@@ -363,10 +372,12 @@ export class Game {
         this.passHint();
         this.shownPay = 0;
         if (round.pot) this.hint(round.hammer ? 'rim' : 'hammer');
+        else if (round.other) this.hint('pair');
         else if (round.ball.buzzer) this.hint('buzzer');
         else if (round.ball.puffs) this.hint('size');
         else if (round.ball.climbs && round.flag && !round.summit) this.hint('climb');
         else if (round.ball.dribble) this.hint('bounce');
+        else if (round.ball.straight) this.hint('straight');
         else if (round.strings.some((h) => round.atRisk(h))) this.hint('blast');
         else if (round.board.panel) this.hint('bank');
         else if (round.board.spin) this.hint('spin');
@@ -376,8 +387,8 @@ export class Game {
         break;
       case 'launch':
         court.burst(round.body.x, round.body.y, e.fast ? 26 : 6, e.fast ? 3.6 : 1.4);
-        court.setHot(e.fast);
-        if (e.fast) {
+        court.setHot(e.fast || !!round.ball.rush);
+        if (e.fast || round.ball.rush) {
           stage.kick(-0.08, 0);
           if (live) audio.rush();
         }
@@ -402,7 +413,10 @@ export class Game {
         break;
       case 'bounce':
         court.burst(e.x, e.y, 14, 2.2);
-        if (live) audio.thud();
+        if (live && round.ball.straight) {
+          audio.glance(round.glances);
+          if (round.trick > 1) this.ui.say(`×${round.trick}`, '', stage.toScreen(Math.max(1, Math.min(15, e.x)), e.y > 4 ? e.y - 0.9 : e.y + 2));
+        } else if (live) audio.thud();
         buzz(6);
         break;
       case 'tap':
@@ -439,6 +453,15 @@ export class Game {
           if (e.up) this.hint('rim');
         }
         buzz(e.up ? [8, 20, 14] : 6);
+        break;
+      case 'swap':
+        court.burst(round.board.tx, round.board.ty, 12, 2);
+        if (live) {
+          audio.swap(round.swapped);
+          this.ui.ringName(round, stage.toScreen(round.board.tx, round.board.ty - 1.35));
+          log('swap', { ring: round.board.ring });
+        }
+        buzz(8);
         break;
       case 'smash': {
         const struck = e.how === 'planned';

@@ -10,6 +10,12 @@
     <meta property="og:title" content="Skyharp" />
     <meta property="og:description" content="Every shot leaves a string in the sky. Play them." />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/app.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Skyharp" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <script src="/turn.js"></script>
     <style>
       html, body { margin: 0; height: 100%; background: #071416; color: #fff1de; }
     </style>
@@ -36,6 +42,7 @@
       <p id="failed" role="alert"></p>
       <div class="row small"><button id="sound" aria-pressed="true">Sound on</button><button id="sky">Sky: Stardust</button></div>
       <p id="turn">Turn your phone sideways for the full view.</p>
+      <p id="install">For full screen: Share, then Add to Home Screen.</p>
     </main>
 
     <section id="paused"><h2>Paused</h2><div class="row"><button id="resume" class="main">Keep playing</button><button id="quit">End round</button></div></section>

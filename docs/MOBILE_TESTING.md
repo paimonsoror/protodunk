@@ -5,7 +5,7 @@
 | Device | Browser | Status |
 | --- | --- | --- |
 | Pixel 11 Pro Fold, folded | Chrome | Played, 5 runs named in the logs. WebGL 2, 79 to 111 fps |
-| Any iPhone | Safari | Not tested |
+| An iPhone, model not known | Safari | Opened by a tester. It did not go sideways or full screen, because Safari allows neither. The page now turns itself, which has not been tried on a real iPhone |
 | A mid-range Android phone | Chrome | Not tested |
 
 ## First session, about 10 minutes
@@ -16,6 +16,15 @@
 4. Play one round each with Basketball and Lodestone. Can you feel the difference?
 5. On the results screen, note the line at the bottom (graphics, fps). Press **Copy test log** and paste it into a message.
 6. Send yourself a challenge link and open it.
+
+## On an iPhone
+
+1. Open the link with the phone upright and the rotation lock on. The game should lie on its side. Turn the phone so the camera is on the left.
+2. Play a round. Does the ball go where you pull? Does Safari ever slide the page, or go back?
+3. Can you press Pause without hitting Safari's own bar?
+4. Turn the rotation lock off and turn the phone during a round. The picture should turn back and keep playing.
+5. From Safari's Share menu choose **Add to Home Screen**, and open it from there. The bars should be gone, with nothing under the camera.
+6. Press **Copy test log** after a round and paste it into a message.
 
 ## Watch for
 
