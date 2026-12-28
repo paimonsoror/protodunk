@@ -1,0 +1,207 @@
+import { MAX_STRINGS } from './constants.ts';
+
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band';
+export type TapAction = 'dash' | 'drop' | 'hop' | 'stop' | 'turn';
+
+/** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
+export interface BallTraits {
+  readonly gravity: number;
+  readonly fallGravity: number;
+  readonly radius: number;
+  /** How much speed it keeps after hitting the rim. */
+  readonly bounce: number;
+  readonly drag: number;
+  /** Sideways lift. Positive dips, negative floats. */
+  readonly curve: number;
+  /** Pull towards the ring from the entry side. Negative pushes away. */
+  readonly magnet: number;
+  /** Strength of a full pull. Higher also means touchier aim. */
+  readonly pull: number;
+  /** Dots in the aiming guide. */
+  readonly guide: number;
+  readonly rimQuality: number;
+  readonly perfectQuality: number;
+  readonly streakStep: number;
+  readonly maxStrings: number;
+  /** Times it can pass through the rim. */
+  readonly ghost: number;
+  readonly floorBounces: number;
+  readonly floorBounce: number;
+  readonly walls?: boolean;
+  readonly ceiling?: boolean;
+  readonly tap?: TapAction;
+  readonly pops?: boolean;
+  readonly twin?: boolean;
+  readonly cuts?: boolean;
+  readonly renews?: boolean;
+  readonly noString?: boolean;
+}
+
+export interface Ball extends BallTraits {
+  readonly id: string;
+  readonly name: string;
+  readonly family: Family;
+  readonly stage: Stage;
+  readonly makePoints: number;
+  readonly stringPoints: number;
+  readonly look: { readonly a: string; readonly b: string; readonly pattern: Pattern; readonly glow: number };
+  readonly strength: string;
+  readonly weakness: string;
+}
+
+export type Stage = 'prototype' | 'launch' | 'later';
+
+export const FAMILIES = {
+  "Earthlings": "Balls you know from home.",
+  "Heavies": "Fall fast, so you throw more often.",
+  "Floaters": "Hang in the air. Fewer throws, a gentler pull.",
+  "Draggers": "Air grabs them, so they slow down and drop steeply.",
+  "Spinners": "Curve in flight.",
+  "Shifters": "Gravity changes at the top of the arc.",
+  "Bouncers": "Get a second chance off the floor or walls.",
+  "Sizes": "Size decides how much room the ring gives you.",
+  "Magnets": "Feel a pull or a push near the ring.",
+  "Ghosts": "Pass through the rim.",
+  "Movers": "Tap once in flight to act.",
+  "Weavers": "Change the strings themselves.",
+} as const;
+export type Family = keyof typeof FAMILIES;
+
+const PLAIN: BallTraits = {
+  gravity: 1, fallGravity: 1, radius: 0.3, bounce: 0.5, drag: 0, curve: 0, magnet: 0, pull: 1, guide: 11,
+  rimQuality: 1, perfectQuality: 3, streakStep: 0.5, maxStrings: MAX_STRINGS, ghost: 0, floorBounces: 0, floorBounce: 0.8,
+};
+
+function ball(
+  name: string, family: Family, stage: Stage, [makePoints, stringPoints]: [number, number], [a, b, pattern, glow]: [string, string, Pattern, number],
+  strength: string, weakness: string, traits: Partial<BallTraits> = {},
+): Ball {
+  return {
+    ...PLAIN, fallGravity: traits.gravity ?? 1, ...traits, id: name.toLowerCase().replaceAll(' ', '-'), name, family, stage, makePoints, stringPoints,
+    look: { a, b, pattern, glow }, strength, weakness,
+  };
+}
+
+/** Points are [a make, each string]. They are tuned with tools/balance.ts so no ball outranks the others. */
+export const BALLS: readonly Ball[] = [
+  ball("Basketball", "Earthlings", "prototype", [9, 9], ["#e0702e", "#2b1309", "seams", 0.12],
+    "Swish streaks grow 50% faster", "Big, so flat shots clip the rim", { radius: 0.35, bounce: 0.7, streakStep: 0.75 }),
+  ball("Tennis ball", "Earthlings", "later", [9, 9], ["#d4ec45", "#fbfff0", "swirl", 0.12],
+    "Small, with plenty of room", "Air slows it, and it leaps off the rim", { radius: 0.22, bounce: 0.85, drag: 0.012, pull: 1.08 }),
+  ball("Golf ball", "Earthlings", "later", [11, 11], ["#ffffff", "#aab6c0", "dots", 0.12],
+    "Tiny, and backspin keeps it up", "A touchy pull", { radius: 0.18, bounce: 0.6, curve: -0.1, pull: 1.2 }),
+  ball("Beach ball", "Earthlings", "launch", [19, 19], ["#fdf3e0", "#e8412f", "swirl", 0.12],
+    "Slow to read, and every shot pays far more", "Barely fits the ring", { gravity: 0.6, radius: 0.46, bounce: 0.55, drag: 0.02, pull: 0.95 }),
+  ball("Bowling ball", "Earthlings", "later", [10, 10], ["#2c3f9e", "#0d1230", "cracks", 0.12],
+    "Dies on the rim instead of bouncing away", "Big, with a touchy pull", { gravity: 1.5, radius: 0.36, bounce: 0.04, pull: 1.22 }),
+  ball("Plumb", "Heavies", "prototype", [4, 11], ["#8d97a6", "#4a5261", "band", 0.12],
+    "Fast, and best at crossing strings", "A plain make pays little", { gravity: 1.4, pull: 1.18 }),
+  ball("Anvil", "Heavies", "later", [9, 9], ["#4d5057", "#24262b", "halves", 0.12],
+    "Very fast, and dead on the rim", "A touchy pull", { gravity: 1.7, bounce: 0.08, pull: 1.3 }),
+  ball("Cannonball", "Heavies", "launch", [19, 12], ["#3a3d42", "#c9803a", "band", 0.12],
+    "A plain make pays well", "The touchiest heavy, and big", { gravity: 1.35, radius: 0.33, pull: 1.4 }),
+  ball("Meteorite", "Heavies", "later", [9, 9], ["#6b3a24", "#ff9a3d", "cracks", 0.35],
+    "Fast and small", "Flies off the rim", { gravity: 1.5, radius: 0.26, bounce: 0.8, pull: 1.22 }),
+  ball("Neutron", "Heavies", "later", [12, 12], ["#dff3ff", "#6fb4ff", "plain", 0.8],
+    "Tiny and the fastest of all", "Holds only 3 strings", { gravity: 2, radius: 0.2, pull: 1.42, maxStrings: 3 }),
+  ball("Drift", "Floaters", "prototype", [13, 13], ["#cfe8f2", "#7fb3cc", "swirl", 0.12],
+    "A gentle pull", "Slow", { gravity: 0.6, pull: 0.78 }),
+  ball("Lantern", "Floaters", "later", [14, 14], ["#ffb35c", "#c4491d", "stripes", 0.8],
+    "The longest aiming guide", "Very slow", { gravity: 0.5, pull: 0.72, guide: 18 }),
+  ball("Soap bubble", "Floaters", "launch", [17, 17], ["#d8f4ff", "#f3b8ec", "swirl", 0.3],
+    "The softest pull of all", "Pops if it touches the rim", { gravity: 0.38, pull: 0.66, pops: true }),
+  ball("Moonlet", "Floaters", "later", [13, 13], ["#d9d5c8", "#a19b8a", "dots", 0.12],
+    "Lively rim bounces, slow enough to watch", "Big", { gravity: 0.7, radius: 0.34, bounce: 0.9, pull: 0.84 }),
+  ball("Cloudlet", "Floaters", "later", [11, 16], ["#ffffff", "#b8c8e6", "cracks", 0.12],
+    "Strings pay extra", "Holds only 4 strings", { gravity: 0.55, pull: 0.75, maxStrings: 4 }),
+  ball("Shuttle", "Draggers", "launch", [10, 10], ["#fbf6ea", "#d0402e", "halves", 0.12],
+    "Small, and falls steeply", "Needs a hard pull", { radius: 0.24, drag: 0.03, pull: 1.3 }),
+  ball("Dandelion", "Draggers", "later", [12, 12], ["#fff7da", "#cfc48a", "dots", 0.12],
+    "Floats down almost straight", "Slow, and needs a hard pull", { gravity: 0.7, radius: 0.26, drag: 0.045, pull: 1.3 }),
+  ball("Parachute", "Draggers", "launch", [15, 11], ["#e9573f", "#fff4e2", "stripes", 0.12],
+    "A plain make pays well", "Needs a huge pull", { drag: 0.045, pull: 1.65 }),
+  ball("Wool", "Draggers", "later", [10, 10], ["#b25f8a", "#e7a9c6", "swirl", 0.12],
+    "Barely bounces on the rim", "Big", { radius: 0.33, bounce: 0.1, drag: 0.025, pull: 1.2 }),
+  ball("Snowball", "Draggers", "later", [18, 13], ["#f4fbff", "#c3dcec", "cracks", 0.12],
+    "A plain make pays well", "Swish streaks grow half as fast", { drag: 0.018, pull: 1.15, streakStep: 0.25 }),
+  ball("Dipper", "Spinners", "later", [11, 11], ["#38b6a4", "#0c4f4a", "swirl", 0.12],
+    "Dives into the ring from above", "Curves short of where you point", { curve: 0.22, pull: 1.1 }),
+  ball("Riser", "Spinners", "later", [12, 12], ["#f2c14e", "#a8611a", "swirl", 0.12],
+    "Carries far on a small pull", "Arrives flat", { curve: -0.22 }),
+  ball("Corkscrew", "Spinners", "launch", [9, 12], ["#ee4d6a", "#fff0ea", "stripes", 0.12],
+    "Strings pay extra", "A fierce curve to learn", { curve: 0.42, pull: 1.3 }),
+  ball("Boomerang", "Spinners", "launch", [19, 12], ["#7a4fd0", "#f4d35e", "halves", 0.12],
+    "A plain make pays well", "Floats past a careless aim", { curve: -0.36, pull: 1.05 }),
+  ball("Slider", "Spinners", "later", [11, 11], ["#4da3ff", "#0b2c66", "band", 0.12],
+    "Small, with a soft dip", "Holds only 4 strings", { radius: 0.25, curve: 0.12, maxStrings: 4 }),
+  ball("Cinder", "Shifters", "launch", [10, 10], ["#ff7a2f", "#3a0d08", "cracks", 0.7],
+    "Falls hard and steep", "Its aim guide bends sharply", { pull: 1.05, fallGravity: 1.7 }),
+  ball("Kite", "Shifters", "launch", [12, 12], ["#26b4d8", "#ffe066", "halves", 0.12],
+    "Glides a long way", "Arrives flat", { gravity: 1.3, pull: 1.15, fallGravity: 0.65 }),
+  ball("Hailstone", "Shifters", "later", [10, 10], ["#dff6ff", "#8cc9e6", "dots", 0.12],
+    "Small, slow up and fast down", "Bends hard at the top", { gravity: 0.75, radius: 0.24, pull: 0.95, fallGravity: 1.8 }),
+  ball("Thistle", "Shifters", "later", [8, 13], ["#a070d8", "#5b9c4a", "halves", 0.12],
+    "Strings pay extra", "Slow to land, and arrives flat", { gravity: 1.1, pull: 1.02, fallGravity: 0.55 }),
+  ball("Trapdoor", "Shifters", "later", [16, 16], ["#2a2433", "#f0b429", "band", 0.12],
+    "Drops almost straight down", "Swish streaks grow half as fast", { gravity: 0.6, pull: 0.9, streakStep: 0.25, fallGravity: 2.2 }),
+  ball("Skip", "Bouncers", "prototype", [15, 15], ["#7fc8a9", "#2f6f63", "stripes", 0.12],
+    "Bounces once off the floor", "Swish streaks grow half as fast", { streakStep: 0.25, floorBounces: 1, floorBounce: 0.92 }),
+  ball("Superball", "Bouncers", "later", [11, 11], ["#ff4fa3", "#37e0ff", "swirl", 0.12],
+    "Three floor bounces", "Wild on the rim", { bounce: 0.95, floorBounces: 3, floorBounce: 0.96 }),
+  ball("Spring", "Bouncers", "later", [10, 10], ["#c7f04a", "#4d7a12", "stripes", 0.12],
+    "Bounces higher than it fell", "A touchy pull", { gravity: 1.2, pull: 1.1, floorBounces: 1, floorBounce: 1.12 }),
+  ball("Banker", "Bouncers", "launch", [8, 11], ["#1f7a4d", "#f3e6c0", "band", 0.12],
+    "Bounces off the side walls", "A plain make pays less", { walls: true }),
+  ball("Squash ball", "Bouncers", "later", [10, 10], ["#23262b", "#ffd23f", "dots", 0.12],
+    "Floor, walls and ceiling all help", "Very high arcs hit the ceiling", { radius: 0.24, floorBounces: 1, walls: true, ceiling: true }),
+  ball("Pea", "Sizes", "launch", [7, 9], ["#8fd14f", "#4c8a1f", "plain", 0.12],
+    "The most room in any ring", "Every shot pays less", { radius: 0.13 }),
+  ball("Marble", "Sizes", "later", [9, 9], ["#5fd3e8", "#f7a072", "swirl", 0.12],
+    "Small", "Skitters off the rim", { radius: 0.2, bounce: 0.88 }),
+  ball("Pearl", "Sizes", "later", [8, 8], ["#fff2ec", "#e8cfe0", "plain", 0.25],
+    "Perfect swishes score half as much again", "Rim shots score half", { radius: 0.25, rimQuality: 0.5, perfectQuality: 4.5 }),
+  ball("Boulder", "Sizes", "later", [21, 11], ["#8b7a68", "#5a4c3f", "cracks", 0.12],
+    "A plain make pays well", "Very little room in the ring", { gravity: 1.1, radius: 0.42, bounce: 0.2, pull: 1.05 }),
+  ball("Planetoid", "Sizes", "launch", [24, 19], ["#d8925a", "#8a4a35", "stripes", 0.12],
+    "Every shot pays far more", "Needs a near-perfect entry", { gravity: 0.8, radius: 0.5, pull: 0.9 }),
+  ball("Lodestone", "Magnets", "prototype", [7, 7], ["#c8323c", "#dfe3e8", "halves", 0.12],
+    "The ring pulls it in", "Every shot pays less", { magnet: 60 }),
+  ball("Compass", "Magnets", "later", [12, 12], ["#f5efe0", "#c8323c", "band", 0.12],
+    "A light pull to the ring", "Swish streaks grow half as fast", { magnet: 32, streakStep: 0.25 }),
+  ball("Ferrite", "Magnets", "later", [7, 7], ["#3b3f4a", "#8fa1b8", "cracks", 0.12],
+    "The strongest pull to the ring", "Every shot pays less", { gravity: 1.3, magnet: 105, pull: 1.15 }),
+  ball("Contrary", "Magnets", "launch", [16, 16], ["#2757d6", "#dfe3e8", "halves", 0.12],
+    "Every shot pays more", "The ring pushes it away", { magnet: -16 }),
+  ball("Tide", "Magnets", "later", [8, 8], ["#2b8fa8", "#d6fbff", "swirl", 0.12],
+    "The ring pulls it in", "Big, and slowed by air", { radius: 0.36, drag: 0.015, magnet: 48, pull: 1.15 }),
+  ball("Ghost", "Ghosts", "launch", [5, 7], ["#eaf6ff", "#9fc3e0", "plain", 0.45],
+    "Slips through the rim once", "Every shot pays less", { ghost: 1 }),
+  ball("Mist", "Ghosts", "launch", [8, 8], ["#c4d8dc", "#eef8f8", "cracks", 0.3],
+    "Never touches the rim", "Slow, and every shot pays less", { gravity: 0.6, pull: 0.78, ghost: 9 }),
+  ball("Phantom", "Ghosts", "later", [7, 7], ["#5a4b8a", "#b9a6ff", "swirl", 0.3],
+    "Slips through the rim once, and falls fast", "Very big, and every shot pays less", { gravity: 1.2, radius: 0.4, pull: 1.1, ghost: 1 }),
+  ball("Glimpse", "Ghosts", "later", [7, 7], ["#fff9c9", "#f2d64b", "stripes", 0.4],
+    "Never touches the rim", "Short aiming guide, and pays less", { guide: 4, ghost: 9 }),
+  ball("Veil", "Ghosts", "later", [8, 11], ["#f3c6d8", "#8c3f66", "halves", 0.3],
+    "Slips through once. Best at crossing strings", "Holds only 3 strings", { maxStrings: 3, ghost: 1 }),
+  ball("Rocket", "Movers", "later", [9, 9], ["#e8ecf0", "#e23b2e", "band", 0.12],
+    "Tap to surge forward", "Every shot pays a little less", { tap: "dash" }),
+  ball("Plummet", "Movers", "launch", [9, 9], ["#59636f", "#ffb02e", "band", 0.12],
+    "Tap to drop straight down", "Every shot pays a little less", { tap: "drop" }),
+  ball("Frog", "Movers", "launch", [9, 9], ["#5fbf4a", "#e9f7b0", "dots", 0.12],
+    "Tap to jump again in mid-air", "Every shot pays a little less", { tap: "hop" }),
+  ball("Halt", "Movers", "later", [9, 9], ["#d8342b", "#ffffff", "band", 0.12],
+    "Tap to stop dead, then fall", "Every shot pays a little less", { tap: "stop" }),
+  ball("Swerve", "Movers", "later", [9, 9], ["#ff8f1f", "#1f2a44", "swirl", 0.12],
+    "Tap to turn back", "Every shot pays a little less", { tap: "turn" }),
+  ball("Reed", "Weavers", "prototype", [10, 10], ["#ffe2ae", "#ffc46b", "plain", 0.45],
+    "No weakness. Everyone starts here", "No special strength"),
+  ball("Twin", "Weavers", "launch", [14, 10], ["#ff9ecb", "#7de0ff", "halves", 0.12],
+    "Leaves two strings per make", "Old strings vanish twice as fast", { twin: true }),
+  ball("Reaper", "Weavers", "later", [17, 84], ["#2a2d3a", "#9dff6e", "swirl", 0.2],
+    "Strings pay a fortune", "Cuts every string it crosses", { cuts: true }),
+  ball("Keeper", "Weavers", "later", [8, 11], ["#d9b45a", "#6b4a12", "stripes", 0.12],
+    "Strings it crosses become new again", "A plain make pays less", { renews: true }),
+  ball("Soloist", "Weavers", "later", [92, 0], ["#ffffff", "#101018", "halves", 0.12],
+    "A plain make pays a fortune", "Leaves no strings and earns none", { noString: true }),
+];

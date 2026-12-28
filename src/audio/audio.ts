@@ -1,0 +1,121 @@
+/** All sound is made here from simple waves, so there is nothing to download. */
+const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
+const LOWEST = 196;
+const pitch = (note: number) => LOWEST * 2 ** (SCALE[Math.max(0, Math.min(9, note))]! / 12);
+
+export class Audio {
+  private ctx: AudioContext | null = null;
+  private out: AudioNode | null = null;
+  private hiss: AudioBuffer | null = null;
+  on = true;
+
+  /** Browsers only allow sound after a touch, so call this from one. */
+  wake(): void {
+    if (!this.on) return;
+    try {
+      if (!this.ctx) this.build();
+      if (this.ctx!.state !== 'running') void this.ctx!.resume();
+    } catch {
+      this.on = false;
+    }
+  }
+  sleep(): void {
+    void this.ctx?.suspend();
+  }
+
+  private build(): void {
+    const ctx = (this.ctx = new AudioContext({ latencyHint: 'interactive' }));
+    // If the phone's sound output fails, start again on the next touch
+    ctx.addEventListener('error', () => {
+      if (this.ctx === ctx) this.ctx = null;
+    });
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -14;
+    limit.ratio.value = 6;
+    limit.connect(ctx.destination);
+    const dry = ctx.createGain();
+    dry.gain.value = 0.8;
+    dry.connect(limit);
+    // A long, soft echo gives the strings a sky to ring in
+    const length = Math.floor(ctx.sampleRate * 2.2);
+    const room = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = room.getChannelData(c);
+      for (let i = 0; i < length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3.2;
+    }
+    const echo = ctx.createConvolver();
+    echo.buffer = room;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.22;
+    dry.connect(echo).connect(wet).connect(limit);
+    this.out = dry;
+    this.hiss = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.4), ctx.sampleRate);
+    const h = this.hiss.getChannelData(0);
+    for (let i = 0; i < h.length; i++) h[i] = Math.random() * 2 - 1;
+  }
+  private get ready(): boolean {
+    return this.on && this.ctx?.state === 'running';
+  }
+
+  private ring(freq: number, seconds: number, volume: number, partials: readonly (readonly [number, number])[], delay = 0): void {
+    if (!this.ready) return;
+    const ctx = this.ctx!, t = ctx.currentTime + delay;
+    for (const [multiple, share] of partials) {
+      const wave = ctx.createOscillator(), level = ctx.createGain();
+      const life = seconds / Math.sqrt(multiple);
+      wave.frequency.value = freq * multiple;
+      level.gain.setValueAtTime(0, t);
+      level.gain.linearRampToValueAtTime(volume * share, t + 0.004);
+      level.gain.exponentialRampToValueAtTime(0.0001, t + life);
+      wave.connect(level).connect(this.out!);
+      wave.start(t);
+      wave.stop(t + life + 0.02);
+    }
+  }
+  private air(from: number, to: number, seconds: number, volume: number): void {
+    if (!this.ready) return;
+    const ctx = this.ctx!, t = ctx.currentTime;
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = this.hiss;
+    f.type = 'bandpass';
+    f.Q.value = 0.9;
+    f.frequency.setValueAtTime(from, t);
+    f.frequency.exponentialRampToValueAtTime(to, t + seconds);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(volume, t + seconds * 0.3);
+    g.gain.linearRampToValueAtTime(0, t + seconds);
+    s.connect(f).connect(g).connect(this.out!);
+    s.start(t);
+    s.stop(t + seconds);
+  }
+
+  pluck(note: number, volume = 0.2, delay = 0): void {
+    this.ring(pitch(note), 1.9, volume, [[1, 1], [2.002, 0.45], [3.006, 0.22], [4.01, 0.1], [5.02, 0.05]], delay);
+  }
+  chord(a: number, b: number): void {
+    [a, b].forEach((n, i) => {
+      this.pluck(n, 0.2, i * 0.03);
+      this.ring(pitch(n) * 2, 2.6, 0.09, [[1, 1], [1.5, 0.5], [2.005, 0.3]], 0.06 + i * 0.05);
+    });
+  }
+  throwBall(power: number): void {
+    this.air(300, 900, 0.16, 0.05 + power * 0.1);
+  }
+  swish(note: number, perfect: boolean): void {
+    this.air(1500, 4200, 0.3, 0.3);
+    this.pluck(note, 0.22);
+    if (perfect) this.ring(pitch(note) * 1.5, 1.8, 0.1, [[1, 1], [2.003, 0.4]], 0.05);
+  }
+  rim(speed: number): void {
+    this.ring(610, 0.45, Math.min(0.2, 0.03 + speed * 0.02), [[1, 1], [1.51, 0.7], [2.33, 0.5], [3.71, 0.25]]);
+  }
+  thud(): void {
+    this.ring(150, 0.22, 0.2, [[1, 1], [1.6, 0.3]]);
+  }
+  miss(): void {
+    this.ring(98, 0.35, 0.16, [[1, 1], [1.19, 0.4]]);
+  }
+  tick(last: boolean): void {
+    this.ring(last ? 880 : 587, 0.16, 0.1, [[1, 1], [2, 0.2]]);
+  }
+}

@@ -1,0 +1,376 @@
+import {
+  AIM_SCALE, HZ, MAX_SPEED, MAX_STREAK_STEPS, MIN_THROW, PERFECT_WIDTH, RIM_THICKNESS, RING_RADIUS, ROUND_SECONDS, STEP, KNOT_BONUS, KNOT_REACH,
+} from './constants.ts';
+import { BALLS, type Ball } from './balls.ts';
+import { makeBoard, type Board } from './board.ts';
+import { fly, type Body } from './flight.ts';
+import { findKnot, type Knot } from './knot.ts';
+import { RINGS } from './rings.ts';
+import { crosses, resample, type HarpString } from './strings.ts';
+
+export type Grade = 'miss' | 'rim' | 'swish' | 'perfect';
+export type Phase = 'aim' | 'fly' | 'after' | 'over';
+
+export type SimEvent =
+  | { type: 'board' }
+  | { type: 'launch' }
+  | { type: 'rim'; x: number; y: number; speed: number }
+  | { type: 'bounce'; x: number; y: number }
+  | { type: 'tap'; x: number; y: number }
+  | { type: 'pop'; x: number; y: number }
+  | { type: 'cross'; x: number; y: number; id: number; note: number; count: number }
+  | { type: 'score'; x: number; y: number; grade: Grade; points: number; crossed: number; streak: number; threaded: boolean; buzzer: boolean; note: number }
+  | { type: 'knot'; x: number; y: number; notes: [number, number] }
+  | { type: 'miss' }
+  | { type: 'over' };
+
+/** One throw, as recorded for replays. tap is the number of steps after launch, or -1. */
+export interface Throw {
+  tick: number;
+  x: number;
+  y: number;
+  tap: number;
+}
+
+export interface RoundStats {
+  throws: number;
+  makes: number;
+  swishes: number;
+  perfects: number;
+  bestStreak: number;
+  mostCrossed: number;
+  crossed: number;
+  knots: number;
+}
+
+export interface RoundOptions {
+  /** Practice and the title screen have no clock. */
+  endless?: boolean;
+}
+
+export const ROUND_TICKS = ROUND_SECONDS * HZ;
+const FLOOR = 0.35;
+const AFTER_SCORE = 0.42;
+const AFTER_MISS = 0.12;
+
+/** One round of Skyharp. No browser code, no clock of its own and no hidden randomness: same inputs, same result. */
+export class Round {
+  readonly ball: Ball;
+  tick = 0;
+  score = 0;
+  streak = 0;
+  phase: Phase = 'aim';
+  board: Board;
+  boardIndex = 0;
+  body: Body;
+  /** Position one step ago, for smooth drawing between steps. */
+  prev = { x: 0, y: 0 };
+  strings: HarpString[] = [];
+  /** Every string made this round, for the picture at the end. */
+  readonly drawing: HarpString[] = [];
+  readonly throws: Throw[] = [];
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0 };
+  events: SimEvent[] = [];
+  flightTicks = 0;
+  readonly seed: number;
+  readonly ballId: string;
+  private readonly options: RoundOptions;
+  private wait = 0;
+  private touched = false;
+  private tapped = false;
+  private ghosts = 0;
+  private inRim = false;
+  private floorBounces = 0;
+  private path: number[] = [];
+  private lastX = 0;
+  private lastY = 0;
+  private crossedNow: HarpString[] = [];
+  private nextId = 1;
+  private buzzer = false;
+  knot: Knot | null = null;
+  threaded = false;
+
+  constructor(seed: number, ballId: string, options: RoundOptions = {}) {
+    const ball = BALLS.find((b) => b.id === ballId);
+    if (!ball) throw new Error(`Unknown ball: ${ballId}`);
+    this.seed = seed;
+    this.ballId = ballId;
+    this.ball = ball;
+    this.options = options;
+    this.board = makeBoard(seed, 0);
+    this.body = { x: 0, y: 0, vx: 0, vy: 0 };
+    this.place();
+  }
+
+  get secondsLeft(): number {
+    return this.options.endless ? ROUND_SECONDS : Math.max(0, ROUND_TICKS - this.tick) / HZ;
+  }
+  get multiplier(): number {
+    return 1 + this.ball.streakStep * Math.min(this.streak, MAX_STREAK_STEPS);
+  }
+  get maxSpeed(): number {
+    return MAX_SPEED * this.ball.pull;
+  }
+
+  /** Throws the ball. x and y are velocity in whole 1/64ths, so replays are exact. */
+  launch(x: number, y: number): boolean {
+    if (this.phase !== 'aim' || (x | 0) !== x || (y | 0) !== y) return false;
+    let vx = x / AIM_SCALE;
+    let vy = y / AIM_SCALE;
+    const speed = Math.sqrt(vx * vx + vy * vy);
+    if (speed < MIN_THROW) return false;
+    if (speed > this.maxSpeed) {
+      vx *= this.maxSpeed / speed;
+      vy *= this.maxSpeed / speed;
+    }
+    this.throws.push({ tick: this.tick, x, y, tap: -1 });
+    this.body.vx = vx;
+    this.body.vy = vy;
+    this.phase = 'fly';
+    this.flightTicks = 0;
+    this.touched = this.tapped = this.inRim = this.buzzer = false;
+    this.ghosts = this.ball.ghost;
+    this.floorBounces = 0;
+    this.path = [this.body.x, this.body.y];
+    this.lastX = this.body.x;
+    this.lastY = this.body.y;
+    this.crossedNow = [];
+    this.stats.throws++;
+    this.events.push({ type: 'launch' });
+    return true;
+  }
+
+  /** The one action a Mover can take in flight. */
+  tap(): boolean {
+    const action = this.ball.tap;
+    if (this.phase !== 'fly' || !action || this.tapped) return false;
+    this.tapped = true;
+    this.throws[this.throws.length - 1]!.tap = this.flightTicks;
+    const s = this.body;
+    if (action === 'dash') {
+      s.vx *= 1.5;
+      s.vy = s.vy * 1.2 + 1;
+    } else if (action === 'drop') {
+      s.vx *= 0.1;
+      s.vy = -9;
+    } else if (action === 'hop') s.vy = 6.5;
+    else if (action === 'stop') s.vx = s.vy = 0;
+    else s.vx *= -0.9;
+    this.events.push({ type: 'tap', x: s.x, y: s.y });
+    return true;
+  }
+
+  step(): void {
+    if (this.phase === 'over') return;
+    this.prev.x = this.body.x;
+    this.prev.y = this.body.y;
+    this.tick++;
+    if (this.phase === 'fly') this.stepFlight();
+    else if (this.phase === 'after') {
+      fly(this.body, this.ball, this.board, STEP);
+      if ((this.wait -= STEP) <= 0) this.nextBoard();
+    }
+    // A ball already in the air when the clock stops still counts.
+    if (!this.options.endless && this.tick >= ROUND_TICKS) {
+      if (this.phase === 'fly') this.buzzer = true;
+      else if (this.phase === 'aim' || this.wait <= AFTER_SCORE / 2) {
+        this.phase = 'over';
+        this.events.push({ type: 'over' });
+      }
+    }
+  }
+
+  takeEvents(): SimEvent[] {
+    const e = this.events;
+    if (e.length) this.events = [];
+    return e;
+  }
+
+  private place(): void {
+    this.body = { x: this.board.ox, y: this.board.oy, vx: 0, vy: 0 };
+    this.prev = { x: this.body.x, y: this.body.y };
+    this.phase = 'aim';
+    this.crossedNow = [];
+    this.threaded = false;
+    this.knot = findKnot(this.board, this.strings, this.seed, this.boardIndex);
+    this.events.push({ type: 'board' });
+  }
+
+  private nextBoard(): void {
+    this.board = makeBoard(this.seed, ++this.boardIndex);
+    this.place();
+  }
+
+  private stepFlight(): void {
+    const s = this.body;
+    const b = this.board;
+    const px = s.x;
+    const py = s.y;
+    this.flightTicks++;
+    fly(s, this.ball, b, STEP);
+    this.bounceOffCourt();
+    if (!this.hitRim()) return;
+    if (!this.touched) this.path.push(s.x, s.y);
+    this.touchKnot();
+    if (this.flightTicks % 4 === 0) this.touchStrings();
+    const before = (px - b.tx) * b.nx + (py - b.ty) * b.ny;
+    const after = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+    if (before > 0 && after <= 0) {
+      const k = before / (before - after);
+      const hx = px + (s.x - px) * k;
+      const hy = py + (s.y - py) * k;
+      const off = Math.abs((hx - b.tx) * b.ny - (hy - b.ty) * b.nx);
+      if (off < RING_RADIUS * RINGS[b.ring].size) return this.made(hx, hy, off);
+    }
+    if (s.y < -1.4 || s.x < -2.5 || s.x > 18.5 || this.flightTicks > 7 * HZ) this.missed();
+  }
+
+  private bounceOffCourt(): void {
+    const s = this.body;
+    const { radius: r, floorBounces, floorBounce, walls, ceiling } = this.ball;
+    let hit = false;
+    if (this.floorBounces < floorBounces && s.y < FLOOR + r && s.vy < 0) {
+      this.floorBounces++;
+      s.y = FLOOR + r;
+      s.vy *= -floorBounce;
+      hit = true;
+    }
+    if (walls && ((s.x < 0.25 + r && s.vx < 0) || (s.x > 15.75 - r && s.vx > 0))) {
+      s.vx *= -0.82;
+      hit = true;
+    }
+    if (ceiling && s.y > 7.8 - r && s.vy > 0) {
+      s.vy *= -0.85;
+      hit = true;
+    }
+    if (hit) this.events.push({ type: 'bounce', x: s.x, y: s.y });
+  }
+
+  /** Seen side on, the ring is two edges. A raised edge or a funnel turns each edge into a short wall. False ends the throw. */
+  private hitRim(): boolean {
+    const s = this.body;
+    const b = this.board;
+    const ring = RINGS[b.ring];
+    const ball = this.ball;
+    const reach = RING_RADIUS * ring.size + 0.07;
+    const height = ring.wall ?? ring.flare ?? 0;
+    const lean = ring.flare ? 0.38 : 0;
+    let near = false;
+    for (let side = -1; side <= 1; side += 2) {
+      const ex = b.ny * side;
+      const ey = -b.nx * side;
+      const ax = b.tx + ex * reach;
+      const ay = b.ty + ey * reach;
+      const wx = b.nx * height + ex * lean;
+      const wy = b.ny * height + ey * lean;
+      const length2 = wx * wx + wy * wy;
+      const k = length2 ? Math.max(0, Math.min(1, ((s.x - ax) * wx + (s.y - ay) * wy) / length2)) : 0;
+      let dx = s.x - ax - wx * k;
+      let dy = s.y - ay - wy * k;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1e-6;
+      const gap = ball.radius + RIM_THICKNESS;
+      if (d >= gap) continue;
+      near = true;
+      if (this.ghosts > 0) continue;
+      if (ball.pops) {
+        this.events.push({ type: 'pop', x: s.x, y: s.y });
+        this.missed();
+        return false;
+      }
+      dx /= d;
+      dy /= d;
+      s.x += dx * (gap - d);
+      s.y += dy * (gap - d);
+      const v = s.vx * dx + s.vy * dy;
+      if (v < 0) {
+        const bounce = ring.kicks ? 0.92 : ring.flare ? 0.2 : ball.bounce;
+        s.vx -= (1 + bounce) * v * dx;
+        s.vy -= (1 + bounce) * v * dy;
+        if (ring.kicks && (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny > -0.08) {
+          s.vx = b.nx * 3.6 + ex * 3.2;
+          s.vy = b.ny * 3.6 + ey * 3.2;
+        }
+        if (v < -0.8) this.events.push({ type: 'rim', x: s.x - dx * ball.radius, y: s.y - dy * ball.radius, speed: -v });
+      }
+      this.touched = true;
+    }
+    if (this.ghosts > 0 && this.inRim && !near) this.ghosts--;
+    this.inRim = near;
+    return true;
+  }
+
+  private touchStrings(): void {
+    const s = this.body;
+    for (const h of this.strings) {
+      if (this.crossedNow.includes(h) || !crosses(this.lastX, this.lastY, s.x, s.y, h.points)) continue;
+      this.crossedNow.push(h);
+      this.events.push({ type: 'cross', x: s.x, y: s.y, id: h.id, note: h.note, count: this.crossedNow.length });
+    }
+    this.lastX = s.x;
+    this.lastY = s.y;
+  }
+
+  private touchKnot(): void {
+    const k = this.knot;
+    if (!k || this.threaded || this.touched) return;
+    const dx = this.body.x - k.x;
+    const dy = this.body.y - k.y;
+    const reach = this.ball.radius + KNOT_REACH;
+    if (dx * dx + dy * dy > reach * reach) return;
+    this.threaded = true;
+    this.events.push({ type: 'knot', x: k.x, y: k.y, notes: [k.a.note, k.b.note] });
+  }
+
+  private addString(lift: number): number {
+    const b = this.board;
+    const dx = b.ox - b.tx;
+    const dy = b.oy - b.ty;
+    // Longer throws make lower notes, like a real harp.
+    const note = Math.max(0, Math.min(9, Math.round((12.3 - Math.sqrt(dx * dx + dy * dy)) * 1.05) + (lift ? 2 : 0)));
+    const h: HarpString = { id: this.nextId++, points: resample(this.path, lift), note };
+    this.strings.push(h);
+    this.drawing.push(h);
+    return note;
+  }
+
+  private made(x: number, y: number, off: number): void {
+    this.touchStrings();
+    const ball = this.ball;
+    const ring = RINGS[this.board.ring];
+    const clean = !this.touched;
+    const grade: Grade = clean ? (off < PERFECT_WIDTH ? 'perfect' : 'swish') : 'rim';
+    const quality = grade === 'perfect' ? ball.perfectQuality : grade === 'swish' ? 2 : ball.rimQuality;
+    const crossed = this.crossedNow.length;
+    const points = Math.round(quality * (ball.makePoints + ball.stringPoints * crossed) * ring.bonus * this.multiplier * (this.threaded ? KNOT_BONUS : 1));
+    this.score += points;
+    this.streak = clean ? this.streak + 1 : ring.flare ? this.streak : 0;
+    for (const h of this.crossedNow) {
+      if (ball.cuts || ball.renews) this.strings.splice(this.strings.indexOf(h), 1);
+      if (ball.renews) this.strings.push(h);
+    }
+    let note = 4;
+    if (!ball.noString) {
+      note = this.addString(0);
+      if (ball.twin) this.addString(0.55);
+    }
+    while (this.strings.length > ball.maxStrings) this.strings.shift();
+    const st = this.stats;
+    st.makes++;
+    if (clean) st.swishes++;
+    if (grade === 'perfect') st.perfects++;
+    st.bestStreak = Math.max(st.bestStreak, this.streak);
+    st.mostCrossed = Math.max(st.mostCrossed, crossed);
+    st.crossed += crossed;
+    if (this.threaded) st.knots++;
+    this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, buzzer: this.buzzer, note });
+    this.phase = 'after';
+    this.wait = AFTER_SCORE;
+  }
+
+  private missed(): void {
+    this.streak = 0;
+    this.phase = 'after';
+    this.wait = AFTER_MISS;
+    this.events.push({ type: 'miss' });
+  }
+}

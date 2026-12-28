@@ -1,0 +1,378 @@
+import * as THREE from 'three/webgpu';
+import type { Ball, Pattern } from '../sim/balls.ts';
+import type { Board } from '../sim/board.ts';
+import { MAX_STRINGS, RIM_THICKNESS, RING_RADIUS, STRING_PIECES } from '../sim/constants.ts';
+import { RINGS } from '../sim/rings.ts';
+import type { HarpString } from '../sim/strings.ts';
+import { ADD, colour, lit, material, noise, quads, solid, time } from './shade.ts';
+import { THEMES, type Theme, type Tint } from './themes.ts';
+import { tsl } from './tsl.ts';
+
+const { Fn, abs, atan, attribute, clamp, cos, dot, exp, floor, fract, length, max, min, mix, normalize, normalView, positionLocal, pow, sin, smoothstep, step, uniform, uniformArray, uv, vec2, vec3 } = tsl;
+
+const GRAINS = 2400;
+const SPRITES = 520;
+const COARSE = 36;
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band'];
+
+interface Shake { amp: number; age: number; x: number; y: number; fade: number }
+interface Spark { x: number; y: number; vx: number; vy: number; life: number; size: number }
+
+const random = (a: number, b: number) => a + (b - a) * Math.random();
+const vectors = (n: number) => Array.from({ length: n }, () => new THREE.Vector4());
+
+/** Everything on the court: strings, ball, ring, knot, guide and sparks. Built once and recoloured by the theme. */
+export class Court {
+  readonly scene = new THREE.Scene();
+  private readonly tints = Object.fromEntries(Object.entries(THEMES[0]!.colours).map(([k, v]) => [k, colour(v)])) as Record<Tint, any>;
+  private readonly skies = new Map<string, THREE.MeshBasicNodeMaterial>();
+  private readonly sky: THREE.Mesh;
+
+  // strings
+  private readonly points = uniformArray(vectors(MAX_STRINGS * (COARSE + 1)), 'vec4');
+  private readonly fades = uniformArray(vectors(MAX_STRINGS), 'vec4');
+  private readonly knocks = uniformArray(vectors(MAX_STRINGS), 'vec4');
+  private readonly ribbon = new THREE.BufferGeometry();
+  private readonly grains: THREE.InstancedBufferGeometry;
+  private readonly shakes = new Map<number, Shake>();
+  private dim = 1;
+
+  // ball
+  private readonly orb: THREE.Mesh;
+  private readonly ballA = uniform(new THREE.Vector3(1, 1, 1));
+  private readonly ballB = uniform(new THREE.Vector3(1, 1, 1));
+  private readonly ballPattern = uniform(0);
+  private readonly ballGlow = uniform(0.1);
+  private spin = 0.4;
+  private ballSize = 1;
+  private born = 0;
+
+  // ring
+  private readonly ring: THREE.Mesh;
+  private readonly ripple: THREE.Mesh;
+  private readonly walls: Record<'lip' | 'soft' | 'hard', THREE.Mesh>;
+  private readonly changedColour = uniform(new THREE.Vector3(1, 1, 1));
+  private readonly changed = uniform(0);
+  private readonly rippleFade = uniform(0);
+  private ringAge = 9;
+  private ringForce = 0;
+  private ringAt = { x: 0, y: 0, nx: 0, ny: 1 };
+  private readonly facing = new THREE.Vector3();
+
+  // knot
+  private readonly star: THREE.Mesh;
+  private readonly starFade = uniform(0);
+  private starAge = 0;
+
+  // guide, trail and sparks
+  private readonly spriteAt: THREE.InstancedBufferAttribute;
+  private readonly spriteKind: THREE.InstancedBufferAttribute;
+  private readonly sprites: THREE.InstancedBufferGeometry;
+  private readonly sparks: Spark[] = [];
+  private readonly trail: { x: number; y: number }[] = [];
+  private used = 0;
+
+  constructor() {
+    const { scene, tints } = this;
+    const mesh = (g: THREE.BufferGeometry, m: THREE.Material, order: number) => {
+      const x = new THREE.Mesh(g, m);
+      x.frustumCulled = false;
+      x.renderOrder = order;
+      scene.add(x);
+      return x;
+    };
+    this.sky = mesh(new THREE.PlaneGeometry(2, 2), this.skyFor(THEMES[0]!), -10);
+
+    // A thin thread of light, with thousands of grains drifting around it
+    const pieces = STRING_PIECES + 1;
+    for (const [name, size] of [['position', 3], ['across', 1], ['shine', 1], ['fade', 1]] as const) {
+      this.ribbon.setAttribute(name, new THREE.BufferAttribute(new Float32Array(MAX_STRINGS * pieces * 2 * size), size).setUsage(THREE.DynamicDrawUsage));
+    }
+    const index: number[] = [];
+    for (let s = 0; s < MAX_STRINGS; s++) for (let i = 0; i < STRING_PIECES; i++) {
+      const b = (s * pieces + i) * 2;
+      index.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+    }
+    this.ribbon.setIndex(index);
+    const across = abs(attribute('across', 'float')), shine = attribute('shine', 'float');
+    const core = smoothstep(0.12, 0.042, across);
+    mesh(this.ribbon, material({
+      colorNode: mix(tints.threadGlow, tints.thread, core).mul(shine.mul(3).add(1)),
+      opacityNode: core.add(pow(across.oneMinus(), 3).mul(shine.mul(0.9).add(0.3))).mul(attribute('fade', 'float')).clamp(0, 1).mul(0.3),
+    }, ADD), 0);
+
+    const total = GRAINS * MAX_STRINGS;
+    this.grains = quads(total, {
+      grain: new THREE.InstancedBufferAttribute(new Float32Array(total * 4).map(Math.random), 4),
+      owner: new THREE.InstancedBufferAttribute(new Float32Array(total).map((_, i) => i % MAX_STRINGS), 1),
+    });
+    {
+      const s = attribute('owner', 'float').toInt(), r = attribute('grain', 'vec4'), knock = this.knocks.element(s);
+      const at = r.x.mul(COARSE), first = s.mul(COARSE + 1).add(floor(at).toInt());
+      const base = mix(this.points.element(first).xy, this.points.element(first.add(1)).xy, fract(at));
+      const turn = r.y.mul(6.283).add(time.mul(r.z.sub(0.5)).mul(1.4));
+      const off = vec2(cos(turn), sin(turn)).mul(pow(r.w, 2.4).mul(0.3).add(0.012));
+      const from = base.add(off).sub(knock.xy);
+      const push = exp(dot(from, from).mul(-0.55)).mul(knock.z).mul(exp(knock.z.mul(-1.9))).mul(r.z.mul(2.6).add(0.7));
+      const place = base.add(off).add(normalize(from.add(off.mul(3))).mul(push));
+      const edge = uv().sub(0.5).length().mul(2);
+      mesh(this.grains, material({
+        positionNode: vec3(positionLocal.xy.mul(r.z.mul(r.z).mul(0.05).add(0.022)).add(place), 0.01),
+        colorNode: mix(mix(tints.grain, tints.grainAlt, step(0.72, r.y)), tints.grainHot, clamp(push.mul(1.4), 0, 1)),
+        opacityNode: pow(clamp(edge.oneMinus(), 0, 1), 1.3).mul(this.fades.element(s).x).mul(0.85),
+      }, ADD), 0);
+    }
+
+    // One shader draws every ball: two colours, one of eight patterns, and a glow
+    const skin = Fn(() => {
+      const P = normalize(positionLocal), around = atan(P.z, P.x);
+      const is = (k: number) => smoothstep(0.5, 0.4, abs(this.ballPattern.sub(k)));
+      const curve = (x: number) => abs(length(vec2(P.x.add(x), P.z)).sub(0.92));
+      const marks = smoothstep(0.06, 0.028, min(min(abs(P.y), abs(P.x)), min(curve(1.3), curve(-1.3)))).mul(is(1))
+        .add(smoothstep(-0.12, 0.12, sin(P.y.mul(11))).mul(is(2)))
+        .add(smoothstep(0.36, 0.26, length(vec2(fract(around.mul(1.2732)), fract(P.y.mul(3.5))).sub(0.5))).mul(is(3)))
+        .add(smoothstep(-0.03, 0.03, P.y).mul(is(4)))
+        .add(smoothstep(-0.12, 0.12, sin(around.mul(3).add(P.y.mul(6)))).mul(is(5)))
+        .add(smoothstep(0.55, 0.7, noise(P.xy.mul(0.3).add(P.z.mul(0.21))).b).mul(is(6)))
+        .add(smoothstep(0.24, 0.2, abs(P.y)).mul(is(7)));
+      return mix(this.ballA, this.ballB, marks);
+    });
+    this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
+      const c = skin().toVar();
+      return lit(c.mul(1.25), c.mul(0.16).add(tints.ballDark), tints.ballEdge, tints.light, 0.7, 60).add(c.mul(this.ballGlow));
+    })()), 1);
+
+    // The ring. Changed rings differ in shape as well as colour.
+    const r = RING_RADIUS + 0.07;
+    const plain = lit(tints.ring, tints.ringDark, tints.ringEdge, tints.light, 2, 40);
+    this.ring = mesh(new THREE.TorusGeometry(r, RIM_THICKNESS, 14, 80), solid(mix(plain, this.changedColour.mul(dot(plain, vec3(0.33)).mul(0.9).add(0.2)), this.changed)), 1);
+    this.ripple = mesh(new THREE.TorusGeometry(r, 0.03, 8, 80), material({ colorNode: tints.ripple, opacityNode: this.rippleFade }), 2);
+    const glass = material({ colorNode: this.changedColour.mul(1.15), opacityNode: pow(abs(normalize(normalView).z).oneMinus(), 1.4).mul(0.75).add(0.2) });
+    const wall = (lean: number, height: number) => {
+      const g = new THREE.CylinderGeometry(r + lean, r, height, 80, 1, true);
+      g.rotateX(Math.PI / 2);
+      g.translate(0, 0, height / 2);
+      return mesh(g, glass, 2);
+    };
+    const teeth = new THREE.BufferGeometry();
+    const p: number[] = [];
+    for (let i = 0, n = 30; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, b = ((i + 1) / n) * Math.PI * 2, c = (a + b) / 2;
+      p.push(r * Math.cos(a), r * Math.sin(a), 0, r * Math.cos(b), r * Math.sin(b), 0, (r + 0.1) * Math.cos(c), (r + 0.1) * Math.sin(c), 0.27);
+    }
+    teeth.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    teeth.computeVertexNormals();
+    this.walls = { lip: wall(0, 0.5), soft: wall(0.38, 0.4), hard: mesh(teeth, material({ colorNode: this.changedColour.mul(1.1) }, { transparent: false, depthWrite: true }), 2) };
+
+    // The lit knot: a slow four-pointed star inside a breathing circle that shows how close is close enough
+    {
+      const q = uv().sub(0.5).mul(2), d = length(q);
+      const turn = time.mul(0.35), c = cos(turn), s = sin(turn);
+      const w = abs(vec2(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c))));
+      const rays = pow(clamp(d.oneMinus(), 0, 1), 2).mul(exp(min(w.x, w.y).mul(-26)));
+      const circle = smoothstep(0.05, 0, abs(d.sub(sin(time.mul(3.2)).mul(0.035).add(0.55)))).mul(0.8);
+      this.star = mesh(new THREE.PlaneGeometry(1, 1), material({ colorNode: tints.knot, opacityNode: rays.mul(1.5).add(circle).add(exp(d.mul(d).mul(-26))).mul(this.starFade).clamp(0, 1) }, ADD), 2);
+    }
+
+    this.spriteAt = new THREE.InstancedBufferAttribute(new Float32Array(SPRITES * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
+    this.spriteKind = new THREE.InstancedBufferAttribute(new Float32Array(SPRITES), 1).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
+    this.sprites = quads(SPRITES, { place: this.spriteAt, kind: this.spriteKind });
+    const place = attribute('place', 'vec4'), kind = attribute('kind', 'float');
+    mesh(this.sprites, material({
+      positionNode: vec3(positionLocal.xy.mul(place.z).add(place.xy), 0.02),
+      colorNode: mix(tints.spark, mix(tints.guide, tints.trail, step(1.5, kind)), step(0.5, kind)),
+      opacityNode: pow(clamp(uv().sub(0.5).length().mul(2).oneMinus(), 0, 1), 1.6).mul(place.w),
+    }, ADD), 3);
+    void max;
+  }
+
+  private skyFor(t: Theme): THREE.MeshBasicNodeMaterial {
+    let m = this.skies.get(t.id);
+    if (!m) {
+      m = material({ vertexNode: tsl.vec4(tsl.positionGeometry.xy, 0, 1), colorNode: t.sky() }, { transparent: false, depthTest: false });
+      this.skies.set(t.id, m);
+    }
+    return m;
+  }
+  setTheme(t: Theme): void {
+    this.sky.material = this.skyFor(t);
+    for (const [k, v] of Object.entries(t.colours)) this.tints[k as Tint].value.set(...v);
+  }
+  /** Fewer grains on slower phones. They are shared evenly between strings, so no string disappears. */
+  setGrains(share: number): void {
+    this.grains.instanceCount = Math.floor(GRAINS * share) * MAX_STRINGS;
+  }
+  setBall(b: Ball): void {
+    const c = new THREE.Color(b.look.a), d = new THREE.Color(b.look.b);
+    this.ballA.value.set(c.r, c.g, c.b);
+    this.ballB.value.set(d.r, d.g, d.b);
+    this.ballPattern.value = PATTERNS.indexOf(b.look.pattern);
+    this.ballGlow.value = b.look.glow;
+    this.ballSize = b.radius;
+  }
+
+  // ---- things that happen
+  newBoard(): void {
+    this.born = 0;
+    this.starAge = 0;
+    this.trail.length = 0;
+  }
+  clear(): void {
+    this.shakes.clear();
+    this.sparks.length = this.trail.length = 0;
+    this.ringAge = 9;
+  }
+  knock(id: number, x: number, y: number): void {
+    const s = this.shakes.get(id);
+    if (s) Object.assign(s, { amp: 0.3, age: 0, x, y });
+  }
+  ringOut(force: number): void {
+    this.ringAge = 0;
+    this.ringForce = force;
+  }
+  burst(x: number, y: number, count: number, power: number): void {
+    for (let i = 0; i < count && this.sparks.length < 420; i++) {
+      const a = random(0, 6.283), v = random(0.2, 1) * power;
+      this.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + power * 0.2, life: 1, size: random(0.05, 0.13) });
+    }
+  }
+
+  /** At the end of a round only the sky stays, behind the picture. */
+  setEmpty(empty: boolean): void {
+    this.orb.visible = this.ring.visible = !empty;
+    if (empty) for (const w of Object.values(this.walls)) w.visible = false;
+  }
+
+  // ---- drawing
+  private sprite(x: number, y: number, size: number, alpha: number, kind: 0 | 1 | 2): void {
+    if (this.used >= SPRITES) return;
+    this.spriteAt.setXYZW(this.used, x, y, size, alpha);
+    this.spriteKind.setX(this.used++, kind);
+  }
+
+  drawStrings(strings: readonly HarpString[], dt: number, aiming: boolean): void {
+    this.dim += ((aiming ? 0.42 : 1) - this.dim) * Math.min(1, dt * 11);
+    const pieces = STRING_PIECES + 1;
+    const position = this.ribbon.getAttribute('position').array as Float32Array;
+    const across = this.ribbon.getAttribute('across').array as Float32Array;
+    const shine = this.ribbon.getAttribute('shine').array as Float32Array;
+    const fade = this.ribbon.getAttribute('fade').array as Float32Array;
+    for (const id of this.shakes.keys()) if (!strings.some((h) => h.id === id)) this.shakes.delete(id);
+    for (let s = 0; s < MAX_STRINGS; s++) {
+      const h = strings[s];
+      const start = s * pieces * 2;
+      if (!h) {
+        fade.fill(0, start, start + pieces * 2);
+        this.fades.array[s].x = 0;
+        continue;
+      }
+      const p = h.points;
+      let k = this.shakes.get(h.id);
+      if (!k) this.shakes.set(h.id, (k = { amp: 0.34, age: 0, x: p[STRING_PIECES * 2]!, y: p[STRING_PIECES * 2 + 1]!, fade: 0 }));
+      k.age += dt;
+      k.amp *= Math.exp(-2.1 * dt);
+      k.fade = Math.min(1, k.fade + dt * 4);
+      // Older strings are fainter, so players can see which one goes next
+      const alpha = (0.4 + (0.6 * (s + 1)) / strings.length) * k.fade * this.dim;
+      this.fades.array[s].x = alpha;
+      this.knocks.array[s].set(k.x, k.y, k.age, 0);
+      for (let i = 0; i <= COARSE; i++) this.points.array[s * (COARSE + 1) + i].set(p[i * 4]!, p[i * 4 + 1]!, 0, 0);
+      for (let i = 0; i < pieces; i++) {
+        const u = i / STRING_PIECES, a = Math.max(0, i - 1) * 2, b = Math.min(STRING_PIECES, i + 1) * 2;
+        const dx = p[b]! - p[a]!, dy = p[b + 1]! - p[a + 1]!, m = Math.hypot(dx, dy) || 1, nx = -dy / m, ny = dx / m;
+        const wave = k.amp * Math.sin(Math.PI * 3 * u) * Math.cos(k.age * 40);
+        const x = p[i * 2]! + nx * wave, y = p[i * 2 + 1]! + ny * wave;
+        const soft = alpha * Math.min(1, u * 14, (1 - u) * 14 + 0.25);
+        for (let e = 0; e < 2; e++) {
+          const j = start + i * 2 + e, side = e * 2 - 1;
+          position[j * 3] = x + nx * side * 0.17;
+          position[j * 3 + 1] = y + ny * side * 0.17;
+          across[j] = side;
+          shine[j] = Math.min(1, k.amp * 3);
+          fade[j] = soft;
+        }
+      }
+    }
+    for (const name of ['position', 'across', 'shine', 'fade']) this.ribbon.getAttribute(name).needsUpdate = true;
+  }
+
+  drawRing(b: Board, dt: number, snap: boolean): void {
+    this.ringAge += dt;
+    const to = this.ringAt, k = snap ? 1 : Math.min(1, dt * 22);
+    to.x += (b.tx - to.x) * k;
+    to.y += (b.ty - to.y) * k;
+    to.nx += (b.nx - to.nx) * k;
+    to.ny += (b.ny - to.ny) * k;
+    const ring = RINGS[b.ring], grow = 1 - (1 - Math.min(1, this.born / 0.25)) ** 3, size = 1 + (ring.size - 1) * grow;
+    this.facing.set(to.nx * 0.93, to.ny * 0.93, 0.37).normalize();
+    this.ring.position.set(to.x, to.y, 0);
+    this.ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.facing);
+    const hum = 1 + this.ringForce * Math.exp(-5 * this.ringAge) * 0.07 * Math.sin(this.ringAge * 45);
+    this.ring.scale.set(size * hum, size * hum, 1);
+    this.changed.value = ring.name ? grow * 0.85 : 0;
+    if (ring.helps) this.changedColour.value.set(1.7, 1.02, 0.2);
+    else this.changedColour.value.set(1.8, 0.16, 0.09);
+    for (const [id, w] of Object.entries(this.walls)) {
+      w.visible = b.ring === id;
+      w.position.copy(this.ring.position);
+      w.quaternion.copy(this.ring.quaternion);
+      w.scale.set(1, 1, Math.max(0.01, grow));
+    }
+    const spread = size * (1 + this.ringAge * 1.5);
+    this.rippleFade.value = Math.max(0, 1 - this.ringAge * 1.6) * this.ringForce;
+    this.ripple.visible = this.rippleFade.value > 0;
+    this.ripple.position.copy(this.ring.position);
+    this.ripple.quaternion.copy(this.ring.quaternion);
+    this.ripple.scale.set(spread, spread, 1);
+  }
+
+  drawBall(x: number, y: number, vx: number, dt: number, flying: boolean, streak: number): void {
+    this.born += dt;
+    if (flying) {
+      this.spin += vx * dt * 0.9;
+      this.trail.push({ x, y });
+      if (this.trail.length > 18) this.trail.shift();
+    } else this.trail.shift();
+    const pop = Math.min(1, this.born / 0.16), size = this.ballSize * (flying ? 1 : pop * (1 + 0.25 * Math.sin(pop * Math.PI)));
+    this.orb.position.set(x, y, 0);
+    this.orb.scale.setScalar(Math.max(0.001, size));
+    this.orb.rotation.set(0.45, 0.5, this.spin, 'ZXY');
+    const heat = 1 + Math.min(streak, 6) * 0.35, wide = this.ballSize / 0.3;
+    this.trail.forEach((p, i) => this.sprite(p.x, p.y, (0.2 + i * 0.024) * wide, (i / 70) * heat, 2));
+  }
+
+  drawKnot(at: { x: number; y: number } | null, reach: number, dt: number): void {
+    this.starAge += dt;
+    this.starFade.value += ((at ? 1 : 0) - this.starFade.value) * Math.min(1, dt * 14);
+    this.star.visible = this.starFade.value > 0.01;
+    if (at) this.star.position.set(at.x, at.y, 0.03);
+    // The circle sits at 0.55 of the half-width, and marks the distance that counts
+    const arrive = 1 + 1.6 * Math.exp(-this.starAge * 9);
+    this.star.scale.setScalar(((reach * 2) / 0.55) * arrive);
+  }
+
+  drawGuide(points: readonly number[]): void {
+    const n = points.length / 2;
+    for (let i = 0; i < n; i++) {
+      const f = ((i + 1) * 11) / Math.max(11, n);
+      this.sprite(points[i * 2]!, points[i * 2 + 1]!, 0.34 - f * 0.012, 1 - f * 0.05, 1);
+    }
+  }
+
+  finish(dt: number): void {
+    for (let i = this.sparks.length; i--; ) {
+      const p = this.sparks[i]!;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy -= 5 * dt;
+      p.vx *= 1 - 1.4 * dt;
+      p.life -= 1.3 * dt;
+      if (p.life <= 0) this.sparks.splice(i, 1);
+      else this.sprite(p.x, p.y, p.size * 1.5, Math.min(1, p.life * 1.4), 0);
+    }
+    this.sprites.instanceCount = Math.max(1, this.used);
+    if (!this.used) this.spriteAt.setXYZW(0, 0, -99, 0, 0);
+    this.spriteAt.needsUpdate = this.spriteKind.needsUpdate = true;
+    this.used = 0;
+  }
+}

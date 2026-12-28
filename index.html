@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Skyharp</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Shoot through a floating ring. Every shot leaves a glowing string in the sky, and your next shot plays it." />
+    <meta name="theme-color" content="#071416" />
+    <meta name="robots" content="noindex" />
+    <meta property="og:title" content="Skyharp" />
+    <meta property="og:description" content="Every shot leaves a string in the sky. Play them." />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #071416; color: #fff1de; }
+    </style>
+  </head>
+  <body data-screen="title">
+    <canvas id="sky-canvas" aria-label="A ball, a floating ring, and glowing strings left by earlier shots"></canvas>
+    <svg id="pull-layer" aria-hidden="true"><g id="pull"><path id="pull-line" /><circle id="pull-from" r="10" /><circle id="pull-to" r="5" /></g></svg>
+
+    <section id="hud">
+      <div class="left"><div id="score">0</div><div id="streak"></div><div id="rival" hidden></div></div>
+      <div class="right"><div class="time"><div id="seconds">75</div><div class="bar"><div id="time-left"></div></div></div>
+      <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3" stroke-linecap="round" /></svg></button></div>
+    </section>
+    <div id="pop" aria-live="polite"></div>
+    <div id="ring-name"></div>
+    <p id="hint"></p>
+
+    <main id="title">
+      <h1>Skyharp</h1>
+      <p id="about">Every shot leaves a string in the sky. Play them.</p>
+      <div class="row"><button id="play" class="main">Play</button><button id="balls-open">Ball: Reed</button><button id="drop" hidden>Play my own round</button></div>
+      <p id="loading">Tuning the strings</p>
+      <p id="failed" role="alert"></p>
+      <div class="row small"><button id="sound" aria-pressed="true">Sound on</button><button id="sky">Sky: Stardust</button></div>
+      <p id="turn">Turn your phone sideways for the full view.</p>
+    </main>
+
+    <section id="paused"><h2>Paused</h2><div class="row"><button id="resume" class="main">Keep playing</button><button id="quit">End round</button></div></section>
+
+    <section id="results">
+      <canvas id="picture" aria-label="Every string you made this round"></canvas>
+      <div class="summary">
+        <div id="final">0</div>
+        <p id="verdict"></p>
+        <dl id="stats"></dl>
+        <div class="row"><button id="again" class="main">Again</button><button id="share">Challenge a friend</button></div>
+        <div class="row small"><button id="balls-open-2">Change ball</button><button id="home">Home</button><button id="copy-log">Copy test log</button></div>
+        <p id="frames"></p>
+      </div>
+    </section>
+
+    <section id="balls"><div class="head"><h2>Choose a ball</h2><button id="balls-close">Close</button></div><div id="ball-list"></div></section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

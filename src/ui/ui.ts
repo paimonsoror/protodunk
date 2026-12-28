@@ -1,0 +1,300 @@
+import type { Pull } from '../input/aim.ts';
+import type { Theme } from '../render/themes.ts';
+import { THEMES } from '../render/themes.ts';
+import { BALLS, type Ball } from '../sim/balls.ts';
+import { ROUND_SECONDS } from '../sim/constants.ts';
+import { RINGS } from '../sim/rings.ts';
+import { encode, type Challenge } from '../sim/replay.ts';
+import type { Round, SimEvent } from '../sim/round.ts';
+import type { FrameReport } from '../render/stage.ts';
+import type { Saved } from '../app/store.ts';
+import type { HarpString } from '../sim/strings.ts';
+
+const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
+const number = new Intl.NumberFormat('en');
+type Screen = 'title' | 'play' | 'pause' | 'results' | 'balls';
+export interface Actions {
+  play(): void;
+  pause(): void;
+  resume(): void;
+  title(): void;
+  ball(id: string): void;
+  theme(id: string): void;
+  sound(on: boolean): void;
+  dropChallenge(): void;
+  report(): FrameReport;
+  log(): string;
+}
+const GRADES = { miss: '', rim: 'Rim', swish: 'Swish', perfect: 'Perfect swish' } as const;
+
+/** A small CSS picture of a ball, using the same colours and pattern as the real one. */
+function swatch(b: Ball): string {
+  const { a, b: c, pattern } = b.look;
+  const line = (deg: number) => `linear-gradient(${deg}deg,#0000 47%,${c} 47% 53%,#0000 53%)`;
+  const fill = {
+    plain: a,
+    seams: `${line(90)},${line(0)},${a}`,
+    stripes: `repeating-linear-gradient(0deg,${a} 0 5px,${c} 5px 10px)`,
+    dots: `radial-gradient(${c} 34%,#0000 38%) 0 0/9px 9px,${a}`,
+    halves: `linear-gradient(${c} 50%,${a} 50%)`,
+    swirl: `repeating-conic-gradient(${a} 0 30deg,${c} 30deg 60deg)`,
+    cracks: `linear-gradient(115deg,#0000 44%,${c} 46% 54%,#0000 56%),linear-gradient(35deg,#0000 60%,${c} 62% 68%,#0000 70%),${a}`,
+    band: `linear-gradient(${a} 38%,${c} 38% 62%,${a} 62%)`,
+  }[pattern];
+  const size = Math.round(20 + b.radius * 60);
+  return `width:${size}px;height:${size}px;background:radial-gradient(circle at 32% 26%,#fffa,#fff0 34%,#0000 60%,#0008),${fill}`;
+}
+
+export class Ui {
+  private screen: Screen = 'title';
+  private back: Screen = 'title';
+  private readonly act: Actions;
+  private link = '';
+  private popTimer = 0;
+  private picture: { strings: readonly HarpString[]; started: number } | null = null;
+  private themeNow: Theme = THEMES[0]!;
+  private shownClock = '';
+
+  constructor(act: Actions, saved: Saved, everyBall: boolean) {
+    this.act = act;
+    const click = (id: string, run: () => void) => $(id).addEventListener('click', run);
+    click('play', () => act.play());
+    click('again', () => act.play());
+    click('pause', () => act.pause());
+    click('resume', () => act.resume());
+    click('quit', () => act.title());
+    click('home', () => act.title());
+    click('balls-open', () => this.openBalls());
+    click('balls-open-2', () => this.openBalls());
+    click('balls-close', () => this.show(this.back));
+    click('drop', () => {
+      act.dropChallenge();
+      act.title();
+    });
+    click('sky', () => act.theme(THEMES[(THEMES.indexOf(this.themeNow) + 1) % THEMES.length]!.id));
+    click('sound', () => {
+      const on = $('sound').getAttribute('aria-pressed') !== 'true';
+      this.sound(on);
+      act.sound(on);
+    });
+    click('share', () => void this.share());
+    click('copy-log', () => void this.copy(act.log(), $('copy-log')));
+    addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (this.screen === 'play') act.pause();
+      else if (this.screen === 'pause') act.resume();
+      else if (this.screen === 'balls') this.show(this.back);
+    });
+    this.sound(saved.sound);
+    $('ball-list').innerHTML = BALLS.filter((b) => everyBall || b.stage === 'prototype')
+      .sort((a, b) => Number(b.id === 'reed') - Number(a.id === 'reed'))
+      .map((b) => `<button class="ball" data-ball="${b.id}"><i style="${swatch(b)}"></i><b>${b.name}</b><span class="plus">${b.strength}</span><span class="minus">${b.weakness}</span><span class="best" data-best="${b.id}"></span></button>`)
+      .join('');
+    $('ball-list').addEventListener('click', (e) => {
+      const id = (e.target as Element).closest<HTMLElement>('[data-ball]')?.dataset.ball;
+      if (!id) return;
+      act.dropChallenge();
+      act.ball(id);
+      act.title();
+    });
+  }
+
+  private show(s: Screen): void {
+    if (s !== 'balls') this.back = s;
+    this.screen = s;
+    document.body.dataset.screen = s;
+    if (s !== 'results') this.picture = null;
+  }
+  private openBalls(): void {
+    this.back = this.screen;
+    this.show('balls');
+  }
+  private sound(on: boolean): void {
+    $('sound').setAttribute('aria-pressed', String(on));
+    $('sound').textContent = on ? 'Sound on' : 'Sound off';
+  }
+  theme(t: Theme): void {
+    this.themeNow = t;
+    document.documentElement.style.setProperty('--ink', t.ink);
+    document.documentElement.style.setProperty('--deep', t.deep);
+    $('sky').textContent = `Sky: ${t.name}`;
+  }
+
+  title(ball: Ball, saved: Saved, c: Challenge | null): void {
+    $('balls-open').textContent = `Ball: ${ball.name}`;
+    $('about').textContent = c
+      ? `A friend scored ${number.format(c.score)} with ${ball.name}. Same rings, same ball. Can you beat it?`
+      : saved.best[ball.id]
+        ? `Your best with ${ball.name}: ${number.format(saved.best[ball.id]!)}`
+        : 'Every shot leaves a string in the sky. Play them.';
+    $('play').textContent = c ? 'Take the challenge' : 'Play';
+    $('drop').hidden = !c;
+    $('balls-open').hidden = !!c;
+    for (const b of document.querySelectorAll<HTMLElement>('[data-ball]')) b.setAttribute('aria-pressed', String(b.dataset.ball === ball.id));
+    for (const b of document.querySelectorAll<HTMLElement>('[data-best]')) {
+      const best = saved.best[b.dataset.best!];
+      b.textContent = best ? `Best ${number.format(best)}` : '';
+    }
+    this.show('title');
+  }
+  playing(r: Round, rival: number | null): void {
+    $('score').textContent = number.format(r.score);
+    this.streak(r);
+    $('rival').hidden = rival === null;
+    if (rival !== null) this.rival(rival);
+    this.show('play');
+  }
+  paused(): void {
+    this.show('pause');
+  }
+  rival(score: number): void {
+    $('rival').textContent = `Friend ${number.format(score)}`;
+  }
+  hint(text: string | null): void {
+    $('hint').textContent = text ?? '';
+    $('hint').classList.toggle('on', !!text);
+  }
+  clock(seconds: number): void {
+    const text = String(Math.ceil(seconds));
+    if (text !== this.shownClock) {
+      this.shownClock = text;
+      $('seconds').textContent = text;
+      document.body.classList.toggle('ending', seconds <= 10);
+    }
+    $('time-left').style.transform = `scaleX(${seconds / ROUND_SECONDS})`;
+  }
+  private streak(r: Round): void {
+    $('streak').textContent = r.streak ? `${r.streak} in a row, next ×${r.multiplier}` : '';
+  }
+  score(r: Round, e: Extract<SimEvent, { type: 'score' }>, at: { x: number; y: number }): void {
+    $('score').textContent = number.format(r.score);
+    this.streak(r);
+    const pop = $('pop');
+    const ring = RINGS[r.board.ring];
+    const extra = [e.threaded ? 'knot ×2' : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
+    pop.innerHTML = `<b>${e.buzzer ? 'Buzzer beater' : GRADES[e.grade]} ${number.format(e.points)}</b>${extra ? `<span>${extra}</span>` : ''}`;
+    pop.style.left = `${Math.max(130, Math.min(innerWidth - 130, at.x))}px`;
+    // Near the left edge, stay below the score and streak
+    pop.style.top = `${Math.max(at.x < 330 ? 128 : 64, at.y)}px`;
+    pop.classList.remove('on');
+    void pop.offsetWidth;
+    pop.classList.add('on');
+    clearTimeout(this.popTimer);
+    this.popTimer = window.setTimeout(() => pop.classList.remove('on'), 1200);
+  }
+  /** Names a changed ring as it arrives, just below it. */
+  ringName(r: Round, at: { x: number; y: number }): void {
+    const e = $('ring-name'), ring = RINGS[r.board.ring];
+    e.classList.remove('on');
+    if (!ring.name) return;
+    e.textContent = ring.bonus > 1 ? `${ring.name} ×${ring.bonus}` : ring.name;
+    e.style.left = `${Math.max(80, Math.min(innerWidth - 80, at.x))}px`;
+    e.style.top = `${at.y}px`;
+    void e.offsetWidth;
+    e.classList.add('on');
+  }
+  missed(r: Round): void {
+    this.streak(r);
+  }
+  pull(p: Pull | null): void {
+    const g = $<SVGGElement>('pull');
+    g.style.opacity = p?.live ? '1' : '0';
+    if (!p) return;
+    $('pull-line').setAttribute('d', `M${p.fromX} ${p.fromY}L${p.toX} ${p.toY}`);
+    for (const [id, x, y] of [['pull-from', p.fromX, p.fromY], ['pull-to', p.toX, p.toY]] as const) {
+      $(id).setAttribute('cx', String(x));
+      $(id).setAttribute('cy', String(y));
+    }
+    $('pull-from').setAttribute('r', String(8 + p.power * 10));
+  }
+
+  results(r: Round, before: number, best: boolean, c: Challenge | null, mine: Challenge): void {
+    const s = r.stats;
+    $('final').textContent = number.format(r.score);
+    $('verdict').textContent = c
+      ? r.score > c.score ? `You beat your friend by ${number.format(r.score - c.score)}` : r.score === c.score ? 'A dead heat with your friend' : `${number.format(c.score - r.score)} short of your friend`
+      : !r.score ? 'No makes this time' : best ? (before ? `New best with ${r.ball.name}, up from ${number.format(before)}` : `First score with ${r.ball.name}`) : `Best with ${r.ball.name}: ${number.format(before)}`;
+    const rows: [string, string][] = [
+      ['Made', `${s.makes} of ${s.throws}`],
+      ['Swishes', String(s.swishes)],
+      ['Best streak', String(s.bestStreak)],
+      ['Knots', String(s.knots)],
+      ['Most strings in a shot', String(s.mostCrossed)],
+    ];
+    $('stats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+    const f = this.act.report();
+    $('frames').textContent = `${f.engine}, ${f.fps} fps, slowest 5% at ${f.p95} ms, quality ${f.quality}`;
+    this.link = `${location.origin}${location.pathname}#c=${encode(mine)}`;
+    $('share').textContent = 'Challenge a friend';
+    this.picture = { strings: [...r.drawing], started: performance.now() };
+    this.show('results');
+    this.drawPicture();
+  }
+
+  /** Draws the strings of the whole round, one after another. */
+  private drawPicture(): void {
+    const p = this.picture;
+    if (!p) return;
+    const canvas = $<HTMLCanvasElement>('picture'), box = canvas.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+    const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr);
+    if (w && h && (canvas.width !== w || canvas.height !== h)) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const g = canvas.getContext('2d');
+    if (!g || !w) return;
+    // Fit the strings to the frame, whatever shape the round made
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const { points } of p.strings) for (let i = 0; i < points.length; i += 2) {
+      x0 = Math.min(x0, points[i]!); x1 = Math.max(x1, points[i]!);
+      y0 = Math.min(y0, points[i + 1]!); y1 = Math.max(y1, points[i + 1]!);
+    }
+    const k = Math.min((w * 0.94) / (x1 - x0), (h * 0.8) / (y1 - y0));
+    const left = (w - (x0 + x1) * k) / 2, base = (h + (y0 + y1) * k) / 2;
+    const age = (performance.now() - p.started) / 1000, each = Math.min(0.12, 2.4 / Math.max(1, p.strings.length));
+    g.clearRect(0, 0, w, h);
+    g.globalCompositeOperation = 'lighter';
+    g.lineCap = g.lineJoin = 'round';
+    const [r1, g1, b1] = this.themeNow.colours.grain, [r2, g2, b2] = this.themeNow.colours.grainAlt;
+    p.strings.forEach((s, i) => {
+      const shown = Math.max(0, Math.min(1, (age - i * each) / 0.5));
+      if (!shown) return;
+      const n = Math.max(2, Math.round((s.points.length / 2) * shown)), t = s.note / 9;
+      const tint = [r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t].map((v) => Math.round(Math.min(1, v) ** 0.4545 * 255)).join(' ');
+      g.beginPath();
+      for (let j = 0; j < n; j++) g.lineTo(left + s.points[j * 2]! * k, base - s.points[j * 2 + 1]! * k);
+      for (const [width, alpha] of [[10, 0.05], [4, 0.13], [1.3, 0.55]] as const) {
+        g.strokeStyle = `rgb(${tint} / ${alpha})`;
+        g.lineWidth = width * dpr;
+        g.stroke();
+      }
+    });
+    if (age < p.strings.length * each + 0.6) requestAnimationFrame(() => this.drawPicture());
+  }
+  redraw(): void {
+    this.drawPicture();
+  }
+
+  private async share(): Promise<void> {
+    const text = `I scored ${$('final').textContent} in Skyharp. Same rings, same ball. Beat me.`;
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try {
+        await navigator.share({ title: 'Skyharp', text, url: this.link });
+        return;
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return;
+      }
+    }
+    await this.copy(this.link, $('share'));
+  }
+  private async copy(text: string, button: HTMLElement): Promise<void> {
+    const was = button.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = 'Copied';
+    } catch {
+      button.textContent = 'Could not copy';
+    }
+    setTimeout(() => (button.textContent = was), 1600);
+  }
+}

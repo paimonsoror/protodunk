@@ -1,0 +1,50 @@
+# Art direction
+
+27 December 2026. **Stardust is chosen as the main look.**
+
+Six looks were tried on the same court. The study is kept outside this repository.
+
+## The looks
+
+| Look | Idea | Strength | Weakness |
+| --- | --- | --- | --- |
+| **Stardust** (chosen) | Strings made of glowing grains in a nebula | The best reaction to the ball | The busiest background |
+| Ember Dust | Afterglow's sky, Stardust's strings | Quiet to aim against, alive when touched | Warm strings on a warm sky need careful contrast |
+| Afterglow | The minute after sunset, from orbit | Cinematic, very readable | Strings are plain lines of light |
+| High Morning | Bright cloudscape | Stands apart from dark space games | Glow, our best reward effect, is weak in daylight |
+| Polar Night | Aurora over a frozen lake | The most beautiful still image | Moving aurora competes with the strings |
+| Space Poster | Printed matchbox label | Unmistakable at thumbnail size | Loses light and depth, so impacts feel flatter |
+
+## Themes
+
+**A theme is a sky and a set of colours. Nothing else.** Strings, ring, balls and effects are shared, so each is built once and works everywhere. No theme changes a score.
+
+| Theme | Plan | Why |
+| --- | --- | --- |
+| Stardust | Launch | The main look |
+| Ember Dust | Launch | Shares everything with Stardust except sky and colours. Having two from the start keeps the system honest |
+| Polar Night | First update | Rebuilt from the shared parts and it holds up. It lost its mirrored strings, which needed separate work |
+| Afterglow | Dropped | Ember Dust is the same sky with better strings |
+| High Morning | Parked | Daylight hides our glow, so it needs its own strings and ball outline |
+| Space Poster | Parked | Needs its own strings, ball drawing and output |
+
+A theme adds about 1 KB or less to the download. The real cost is checking: every theme needs its contrast checked with every ring and every ball, on a phone.
+
+## Rules for every look
+
+1. **The guide, the ring and the ball are always the clearest things on screen.** The sky never moves quickly while the player aims.
+2. **The ring is a ring, not a basketball hoop.** No net and no backboard. A swish sends a ripple of light out from it. Basketball fans are served by the swish, the streak and the Basketball itself.
+3. **Changed rings differ in shape, colour and label.** Gold helps you, red is harder. Colour is never the only clue.
+4. **Brightness is a reward.** Save the brightest light for crossings and made shots.
+5. **Older strings fade,** and all strings dim while the player aims.
+6. **The ring's tilt must be readable instantly,** because it decides which arcs work.
+7. **It works muted.** Each string visibly shakes when crossed.
+8. **Interface text sits at the edges** and steps back while aiming.
+
+## Technology
+
+- Three.js on WebGPU, falling back to WebGL 2 on phones without it. One set of shaders serves both.
+- One shader draws all 60 balls from two colours, one of eight patterns and a glow. A ball's size on screen is its real size in play.
+- One small noise texture, generated at start, feeds every sky. The game downloads no image files.
+- Resolution drops automatically if the phone falls behind.
+- Three.js is pinned to 0.187.
