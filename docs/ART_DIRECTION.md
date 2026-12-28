@@ -34,7 +34,7 @@ A theme adds about 1 KB or less to the download. The real cost is checking: ever
 
 1. **The guide, the ring and the ball are always the clearest things on screen.** The sky never moves quickly while the player aims.
 2. **The ring is a ring, not a basketball hoop.** No net and no backboard. A swish sends a ripple of light out from it. Basketball fans are served by the swish, the streak and the Basketball itself.
-3. **Changed rings differ in shape, colour and label.** Gold helps you, red is harder. Colour is never the only clue.
+3. **Changed rings differ in shape, colour and label.** Gold helps you, red is harder. Colour is never the only clue. The bright blue-white of knots and panels always means double points.
 4. **Brightness is a reward.** Save the brightest light for crossings and made shots.
 5. **Older strings fade,** and all strings dim while the player aims.
 6. **The ring's tilt must be readable instantly,** because it decides which arcs work.

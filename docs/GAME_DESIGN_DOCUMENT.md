@@ -8,13 +8,22 @@
 2. A make leaves its arc in the sky as a glowing string. The newest 5 stay.
 3. Later shots pluck every string they cross, and each one adds points.
 4. Where two strings cross, a bright **knot** may light up. Pass through it to double the shot.
-5. The ring moves after every throw. A round lasts 75 seconds, and a ball in the air at the end still counts.
+5. The ring moves after every throw.
 
-Misses cost time and the streak, never strings.
+Misses never remove strings. They end the streak.
+
+## Modes
+
+| Mode | Ends | A miss costs |
+| --- | --- | --- |
+| 75 seconds | When time is up. A ball in the air still counts | Time |
+| 5 balls | On the fifth miss. There is no clock | One of your five balls |
+
+In 5 balls the rings get tougher: more are changed, only hard ones appear from the 21st throw, and spinning rings speed up. Best scores are kept separately. Ball values are tuned for 75 seconds, so slow balls are stronger here.
 
 ## Scoring
 
-**Points = quality × (make points + string points for each string crossed) × ring bonus × streak × 2 for the knot**
+**Points = quality × (make points + string points for each string crossed) × ring bonus × streak × special shots**
 
 Reed, the starting ball, pays 10 a make and 10 a string. Other balls differ: see [BALLS.md](BALLS.md).
 
@@ -28,6 +37,21 @@ Reed, the starting ball, pays 10 a make and 10 a string. Other balls differ: see
 
 Example: a perfect swish across two strings, on a normal ring, after two swishes: 3 × 30 × 1 × 2 = 180.
 
+## Special shots
+
+These multiply each other, and only pay if the ball goes in.
+
+| Shot | Pays | How |
+| --- | --- | --- |
+| Knot | ×2 | Pass through the bright point where two strings cross |
+| Bank | ×2 | Bounce in off a glowing panel. It stays a swish if the ball never touches the rim |
+| High arc | ×1.5 | Climb to the top tenth of the court |
+| Fast | ×1.25 | Throw it hard and flat. Lobs never count |
+
+**High arcs pay more than fast shots because they are harder.** In simulation, a player who lobs everything makes 49% and one who fires everything flat makes 61%. Neither beats a player who reads each ring.
+
+**Panels** appear on about one throw in five, from the fifth throw on, beside plain and wide rings. Each is placed by working backwards from a rebound that drops in, and never where it would block every direct shot. A banked shot leaves a bent string, which later shots can cross in new places.
+
 ## Changing rings
 
 About half of all throws use a changed ring.
@@ -39,6 +63,7 @@ About half of all throws use a changed ring.
 | Tight ring | 24% narrower | ×1.5 |
 | Raised edge | A wall that turns away flat shots | ×1.25 |
 | Hard edge | Any touch kicks the ball out. No gentle roll | ×1.25 |
+| Spinning ring | Turns end over end. Time the throw so it is open when the ball arrives | ×1.5 |
 
 **Harder rings pay more,** so bad luck is also an opportunity.
 
@@ -85,7 +110,6 @@ The goal is about 60 unlockable balls, each with its own physics, a strength and
 
 ## Ideas to test later
 
-- A backboard ring that rewards bank shots.
 - A moving ring.
 - Ring changes you choose, by shooting through a floating token.
 - A warning one throw ahead, so players can plan for the next ring.
@@ -94,6 +118,8 @@ The goal is about 60 unlockable balls, each with its own physics, a strength and
 
 - Does the knot give each throw a goal, or does it feel like an order?
 - Greed still has almost no cost in the simulation: chasing the most strings scores about the same as reading the sky. Do real players feel a choice?
+- Is the spinning ring fair? The simulated player times it perfectly, so only people can answer this.
+- Are there now too many bonuses to notice in one round?
 - Is half of all throws too many changed rings?
 - Does losing a long streak to a rim shot feel fair or cruel?
 - Are the raised and hard edges easy to tell apart at a glance?

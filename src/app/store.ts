@@ -1,20 +1,27 @@
+import type { Mode } from '../sim/round.ts';
+
 /** Small things remembered on this device. Everything still works if the browser refuses to store them. */
 export interface Saved {
+  /** Best scores, by bestKey. */
   best: Record<string, number>;
+  mode: Mode;
   ball: string;
   theme: string;
   sound: boolean;
   hints: string[];
   rounds: number;
 }
-const KEY = 'skyharp-1';
-const FRESH: Saved = { best: {}, ball: 'reed', theme: 'stardust', sound: true, hints: [], rounds: 0 };
+export const bestKey = (ballId: string, mode: Mode): string => (mode === 'time' ? ballId : `${mode}:${ballId}`);
+// A new number starts fresh. Raise it when the scoring changes, because old bests could never be compared.
+const KEY = 'skyharp-2';
+const FRESH: Saved = { best: {}, mode: 'time', ball: 'reed', theme: 'stardust', sound: true, hints: [], rounds: 0 };
 
 export function load(): Saved {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Saved>;
     return {
       best: v.best && typeof v.best === 'object' ? v.best : {},
+      mode: v.mode === 'balls' ? 'balls' : 'time',
       ball: typeof v.ball === 'string' ? v.ball : FRESH.ball,
       theme: typeof v.theme === 'string' ? v.theme : FRESH.theme,
       sound: v.sound !== false,

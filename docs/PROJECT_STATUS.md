@@ -2,11 +2,25 @@
 
 Updated 27 December 2026.
 
-**The first prototype is built and runs in desktop Chrome and in the Safari engine. Nobody has played it on a phone yet.**
+**The prototype has been played for real once, and the owner calls it "lots of fun so far". Special shots, spinning rings and a second mode were added after that round.**
+
+## The first real round
+
+Reed, 75 seconds, on WebGL 2 at 111 fps. The log did not record the device. It does now.
+
+| | Real round | Simulated newcomer |
+| --- | --- | --- |
+| Shots made | 13 of 21 (62%) | 56 to 62% |
+| First make | Sixth throw, after 20 seconds | |
+| Score | 938 | About 1,300 to 2,000 |
+
+The first five throws all missed, although those rings were no harder than usual. **Finding the right pull takes a new player about 20 seconds.** That is the first thing to improve.
 
 ## In the prototype
 
-- 75-second rounds with 6 balls, 6 ring types, strings, knots, swish streaks and a saved best per ball
+- Two modes: 75 seconds, and 5 balls
+- 6 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
+- Special shots: bank, high arc, fast
 - Challenge links that carry a full round, with no server
 - Stardust and Ember Dust skies, all sound made in code, vibration on Android
 - Pause when the game loses focus, touch cancelling, safe areas, reduced motion
@@ -16,7 +30,7 @@ Updated 27 December 2026.
 
 | Check | Result |
 | --- | --- |
-| 78 rule tests | Pass |
+| 87 rule tests | Pass |
 | The same round in Node, Chrome and the Safari engine | Same score for the balls tried |
 | Touch, pause, results, saving and challenge links in Chrome with emulated touch | Pass |
 | Frame rate on a laptop | About 55 fps in headless Chrome, on WebGPU and WebGL 2 |
@@ -33,6 +47,6 @@ Updated 27 December 2026.
 
 ## Next
 
-1. Play it on the Pixel, using [MOBILE_TESTING.md](MOBILE_TESTING.md).
-2. Tune the feel from what that shows.
+1. Help new players find the pull sooner.
+2. Play more rounds on the Pixel, using [MOBILE_TESTING.md](MOBILE_TESTING.md), and tune the new bonuses.
 3. Give it to 5 to 10 people and watch whether they press Again.

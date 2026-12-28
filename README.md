@@ -1,6 +1,6 @@
 # Skyharp
 
-A browser arcade game for phones. Shoot through a floating ring. Every make leaves a glowing string in the sky, and your next shot plays it.
+A browser arcade game for phones. Shoot through a floating ring. Every make leaves a glowing string in the sky, and your next shot plays it. Race the clock, or see how far five balls take you.
 
 This is an early prototype.
 

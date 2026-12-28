@@ -20,7 +20,7 @@
 
     <section id="hud">
       <div class="left"><div id="score">0</div><div id="streak"></div><div id="rival" hidden></div></div>
-      <div class="right"><div class="time"><div id="seconds">75</div><div class="bar"><div id="time-left"></div></div></div>
+      <div class="right"><div class="time"><div id="seconds">75</div><div class="bar"><div id="time-left"></div></div></div><div id="lives" role="img"></div>
       <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3" stroke-linecap="round" /></svg></button></div>
     </section>
     <div id="pop" aria-live="polite"></div>
@@ -30,7 +30,7 @@
     <main id="title">
       <h1>Skyharp</h1>
       <p id="about">Every shot leaves a string in the sky. Play them.</p>
-      <div class="row"><button id="play" class="main">Play</button><button id="balls-open">Ball: Reed</button><button id="drop" hidden>Play my own round</button></div>
+      <div class="row"><button id="play" class="main">Play</button><button id="mode">Mode: 75 seconds</button><button id="balls-open">Ball: Reed</button><button id="drop" hidden>Play my own round</button></div>
       <p id="loading">Tuning the strings</p>
       <p id="failed" role="alert"></p>
       <div class="row small"><button id="sound" aria-pressed="true">Sound on</button><button id="sky">Sky: Stardust</button></div>

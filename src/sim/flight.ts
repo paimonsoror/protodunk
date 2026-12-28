@@ -1,6 +1,7 @@
 import { GRAVITY, STEP } from './constants.ts';
 import type { Ball } from './balls.ts';
 import type { Board } from './board.ts';
+import { bounceOffPanel } from './panel.ts';
 
 export interface Body {
   x: number;
@@ -24,7 +25,7 @@ export function fly(s: Body, ball: Ball, b: Board, h: number): void {
     const dy = b.ty - s.y;
     const d = Math.sqrt(dx * dx + dy * dy);
     // Only on the entry side, so a ball can never orbit the ring.
-    if (d < MAGNET_REACH && d > 0.05 && dx * b.nx + dy * b.ny < 0.1) {
+    if (d < MAGNET_REACH && d > 0.05 && (b.spin ? dy : dx * b.nx + dy * b.ny) < 0.1) {
       const k = (ball.magnet * (1 - d / MAGNET_REACH)) / d;
       ax += dx * k;
       ay += dy * k;
@@ -42,20 +43,23 @@ export interface Arrival {
   vx: number;
   vy: number;
   top: number;
+  banked: boolean;
 }
 
 /** Follows a throw until it falls past the height of the ring. */
 export function arrive(ball: Ball, b: Board, vx: number, vy: number, path?: number[]): Arrival | null {
   const s: Body = { x: b.ox, y: b.oy, vx, vy };
   let top = s.y;
+  let banked = false;
   for (let i = 0; i < 720; i++) {
     const { x, y } = s;
     if (path && i % 8 === 0) path.push(x, y);
     fly(s, ball, b, STEP);
+    if (b.panel && bounceOffPanel(s, ball.radius, b.panel)) banked = true;
     if (s.y > top) top = s.y;
     if (s.vy < 0 && y >= b.ty && s.y < b.ty) {
       const k = (y - b.ty) / (y - s.y);
-      return { x: x + (s.x - x) * k, time: (i + k) * STEP, vx: s.vx, vy: s.vy, top };
+      return { x: x + (s.x - x) * k, time: (i + k) * STEP, vx: s.vx, vy: s.vy, top, banked };
     }
     if (s.y < -1) return null;
   }

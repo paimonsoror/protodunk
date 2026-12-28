@@ -1,19 +1,26 @@
 import { BALLS } from './balls.ts';
-import { ROUND_TICKS, Round, type Throw } from './round.ts';
+import { HZ } from './constants.ts';
+import { ROUND_TICKS, Round, type Mode, type Throw } from './round.ts';
 
 /** A whole round small enough to fit in a link. */
 export interface Challenge {
   seed: number;
   ballId: string;
+  mode: Mode;
   score: number;
   throws: Throw[];
 }
 
-const VERSION = 1;
+/** Raise this whenever a rule or a ball changes, so links from older rules are ignored. */
+const VERSION = 2;
 const MOST_THROWS = 400;
-const LONGEST = 4096;
+const LONGEST = 8192;
+/** Checking a link replays all of it, so very long runs cannot be shared. */
+const LONGEST_TICKS = 30 * 60 * HZ;
+const longest = (mode: Mode) => (mode === 'time' ? ROUND_TICKS : LONGEST_TICKS);
+export const canShare = (c: Challenge): boolean => c.throws.length <= MOST_THROWS && (c.throws[c.throws.length - 1]?.tick ?? 0) <= longest(c.mode);
 
-export const toChallenge = (r: Round): Challenge => ({ seed: r.seed, ballId: r.ballId, score: r.score, throws: r.throws.map((t) => ({ ...t })) });
+export const toChallenge = (r: Round): Challenge => ({ seed: r.seed, ballId: r.ballId, mode: r.mode, score: r.score, throws: r.throws.map((t) => ({ ...t })) });
 
 export function encode(c: Challenge): string {
   const out: number[] = [VERSION];
@@ -28,6 +35,7 @@ export function encode(c: Challenge): string {
   put(c.seed);
   put(c.ballId.length);
   for (const ch of c.ballId) out.push(ch.charCodeAt(0));
+  put(c.mode === 'balls' ? 1 : 0);
   put(c.score);
   put(c.throws.length);
   let last = 0;
@@ -78,9 +86,11 @@ export function decode(text: string): Challenge | null {
   if (bad || length > 40 || seed > 0xffffffff) return null;
   let ballId = '';
   for (let i = 0; i < length; i++) ballId += String.fromCharCode(byte());
+  const kind = get();
+  const mode: Mode = kind ? 'balls' : 'time';
   const score = get();
   const count = get();
-  if (bad || count > MOST_THROWS || !BALLS.some((b) => b.id === ballId)) return null;
+  if (bad || kind > 1 || count > MOST_THROWS || !BALLS.some((b) => b.id === ballId)) return null;
   const throws: Throw[] = [];
   let tick = 0;
   for (let i = 0; i < count; i++) {
@@ -88,10 +98,10 @@ export function decode(text: string): Challenge | null {
     const x = signed();
     const y = signed();
     const tap = get() - 1;
-    if (bad || tick > ROUND_TICKS || Math.abs(x) > 4096 || Math.abs(y) > 4096) return null;
+    if (bad || tick > longest(mode) || Math.abs(x) > 4096 || Math.abs(y) > 4096) return null;
     throws.push({ tick, x, y, tap });
   }
-  return at === raw.length ? { seed, ballId, score, throws } : null;
+  return at === raw.length ? { seed, ballId, mode, score, throws } : null;
 }
 
 /** Plays a recorded round again, one step at a time, alongside a live one. */
@@ -100,7 +110,7 @@ export class Replay {
   private next = 0;
   private readonly throws: readonly Throw[];
   constructor(c: Challenge) {
-    this.round = new Round(c.seed, c.ballId);
+    this.round = new Round(c.seed, c.ballId, { mode: c.mode });
     this.throws = c.throws;
   }
   step(): void {
@@ -117,6 +127,6 @@ export class Replay {
 /** Replays the whole round. A score only counts if the throws really produce it. */
 export function verify(c: Challenge): boolean {
   const p = new Replay(c);
-  for (let i = 0; i < ROUND_TICKS + 1200 && p.round.phase !== 'over'; i++) p.step();
+  for (let i = 0; i < longest(c.mode) + 1200 && p.round.phase !== 'over'; i++) p.step();
   return p.round.phase === 'over' && p.round.score === c.score;
 }

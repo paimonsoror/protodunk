@@ -2,12 +2,12 @@ import type { Pull } from '../input/aim.ts';
 import type { Theme } from '../render/themes.ts';
 import { THEMES } from '../render/themes.ts';
 import { BALLS, type Ball } from '../sim/balls.ts';
-import { ROUND_SECONDS } from '../sim/constants.ts';
+import { BANK_BONUS, FAST_BONUS, FIVE_BALLS, HIGH_BONUS, ROUND_SECONDS } from '../sim/constants.ts';
 import { RINGS } from '../sim/rings.ts';
 import { encode, type Challenge } from '../sim/replay.ts';
-import type { Round, SimEvent } from '../sim/round.ts';
+import type { Mode, Round, SimEvent } from '../sim/round.ts';
 import type { FrameReport } from '../render/stage.ts';
-import type { Saved } from '../app/store.ts';
+import { bestKey, type Saved } from '../app/store.ts';
 import type { HarpString } from '../sim/strings.ts';
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -19,12 +19,14 @@ export interface Actions {
   resume(): void;
   title(): void;
   ball(id: string): void;
+  mode(m: Mode): void;
   theme(id: string): void;
   sound(on: boolean): void;
   dropChallenge(): void;
   report(): FrameReport;
   log(): string;
 }
+const MODES: Record<Mode, string> = { time: '75 seconds', balls: '5 balls' };
 const GRADES = { miss: '', rim: 'Rim', swish: 'Swish', perfect: 'Perfect swish' } as const;
 
 /** A small CSS picture of a ball, using the same colours and pattern as the real one. */
@@ -54,6 +56,7 @@ export class Ui {
   private picture: { strings: readonly HarpString[]; started: number } | null = null;
   private themeNow: Theme = THEMES[0]!;
   private shownClock = '';
+  private modeNow: Mode = 'time';
 
   constructor(act: Actions, saved: Saved, everyBall: boolean) {
     this.act = act;
@@ -71,6 +74,7 @@ export class Ui {
       act.dropChallenge();
       act.title();
     });
+    click('mode', () => act.mode(this.modeNow === 'time' ? 'balls' : 'time'));
     click('sky', () => act.theme(THEMES[(THEMES.indexOf(this.themeNow) + 1) % THEMES.length]!.id));
     click('sound', () => {
       const on = $('sound').getAttribute('aria-pressed') !== 'true';
@@ -121,19 +125,25 @@ export class Ui {
   }
 
   title(ball: Ball, saved: Saved, c: Challenge | null): void {
+    this.modeNow = saved.mode;
+    const best = saved.best[bestKey(ball.id, saved.mode)];
     $('balls-open').textContent = `Ball: ${ball.name}`;
+    $('mode').textContent = `Mode: ${MODES[saved.mode]}`;
+    $('mode').hidden = !!c;
     $('about').textContent = c
-      ? `A friend scored ${number.format(c.score)} with ${ball.name}. Same rings, same ball. Can you beat it?`
-      : saved.best[ball.id]
-        ? `Your best with ${ball.name}: ${number.format(saved.best[ball.id]!)}`
-        : 'Every shot leaves a string in the sky. Play them.';
+      ? `A friend scored ${number.format(c.score)} with ${ball.name} in ${MODES[c.mode]}. Same rings. Can you beat it?`
+      : best
+        ? `Your best with ${ball.name} in ${MODES[saved.mode]}: ${number.format(best)}`
+        : saved.mode === 'balls'
+          ? 'No clock. Your fifth miss ends it, and the rings get tougher.'
+          : 'Every shot leaves a string in the sky. Play them.';
     $('play').textContent = c ? 'Take the challenge' : 'Play';
     $('drop').hidden = !c;
     $('balls-open').hidden = !!c;
     for (const b of document.querySelectorAll<HTMLElement>('[data-ball]')) b.setAttribute('aria-pressed', String(b.dataset.ball === ball.id));
     for (const b of document.querySelectorAll<HTMLElement>('[data-best]')) {
-      const best = saved.best[b.dataset.best!];
-      b.textContent = best ? `Best ${number.format(best)}` : '';
+      const score = saved.best[bestKey(b.dataset.best!, saved.mode)];
+      b.textContent = score ? `Best ${number.format(score)}` : '';
     }
     this.show('title');
   }
@@ -142,6 +152,8 @@ export class Ui {
     this.streak(r);
     $('rival').hidden = rival === null;
     if (rival !== null) this.rival(rival);
+    document.body.dataset.mode = r.mode;
+    this.lives(r);
     this.show('play');
   }
   paused(): void {
@@ -163,6 +175,14 @@ export class Ui {
     }
     $('time-left').style.transform = `scaleX(${seconds / ROUND_SECONDS})`;
   }
+  private lives(r: Round): void {
+    if (r.mode !== 'balls') return;
+    const left = Math.max(0, r.ballsLeft);
+    $('lives').style.setProperty('--ball', r.ball.look.a);
+    $('lives').innerHTML = Array.from({ length: FIVE_BALLS }, (_, i) => `<i class="${i < left ? '' : i === left ? 'lost now' : 'lost'}"></i>`).join('');
+    $('lives').setAttribute('aria-label', `${left} ${left === 1 ? 'ball' : 'balls'} left`);
+    document.body.classList.toggle('ending', left === 1);
+  }
   private streak(r: Round): void {
     $('streak').textContent = r.streak ? `${r.streak} in a row, next ×${r.multiplier}` : '';
   }
@@ -171,7 +191,7 @@ export class Ui {
     this.streak(r);
     const pop = $('pop');
     const ring = RINGS[r.board.ring];
-    const extra = [e.threaded ? 'knot ×2' : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
+    const extra = [e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? 'knot ×2' : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
     pop.innerHTML = `<b>${e.buzzer ? 'Buzzer beater' : GRADES[e.grade]} ${number.format(e.points)}</b>${extra ? `<span>${extra}</span>` : ''}`;
     pop.style.left = `${Math.max(130, Math.min(innerWidth - 130, at.x))}px`;
     // Near the left edge, stay below the score and streak
@@ -195,6 +215,7 @@ export class Ui {
   }
   missed(r: Round): void {
     this.streak(r);
+    this.lives(r);
   }
   pull(p: Pull | null): void {
     const g = $<SVGGElement>('pull');
@@ -208,24 +229,27 @@ export class Ui {
     $('pull-from').setAttribute('r', String(8 + p.power * 10));
   }
 
-  results(r: Round, before: number, best: boolean, c: Challenge | null, mine: Challenge): void {
+  results(r: Round, before: number, best: boolean, c: Challenge | null, mine: Challenge | null): void {
     const s = r.stats;
     $('final').textContent = number.format(r.score);
     $('verdict').textContent = c
       ? r.score > c.score ? `You beat your friend by ${number.format(r.score - c.score)}` : r.score === c.score ? 'A dead heat with your friend' : `${number.format(c.score - r.score)} short of your friend`
-      : !r.score ? 'No makes this time' : best ? (before ? `New best with ${r.ball.name}, up from ${number.format(before)}` : `First score with ${r.ball.name}`) : `Best with ${r.ball.name}: ${number.format(before)}`;
+      : !r.score ? 'No makes this time' : best ? (before ? `New best with ${r.ball.name}, up from ${number.format(before)}` : `Your first score with ${r.ball.name} in this mode`) : `Best with ${r.ball.name} in ${MODES[r.mode]}: ${number.format(before)}`;
     const rows: [string, string][] = [
       ['Made', `${s.makes} of ${s.throws}`],
       ['Swishes', String(s.swishes)],
       ['Best streak', String(s.bestStreak)],
       ['Knots', String(s.knots)],
-      ['Most strings in a shot', String(s.mostCrossed)],
+      ['Bank shots', String(s.banks)],
+      ['High arcs', String(s.highs)],
+      ['Fast shots', String(s.fasts)],
+      ['Most strings', String(s.mostCrossed)],
     ];
     $('stats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
     const f = this.act.report();
     $('frames').textContent = `${f.engine}, ${f.fps} fps, slowest 5% at ${f.p95} ms, quality ${f.quality}`;
-    this.link = `${location.origin}${location.pathname}#c=${encode(mine)}`;
-    $('share').textContent = 'Challenge a friend';
+    this.link = `${location.origin}${location.pathname}${mine ? `#c=${encode(mine)}` : ''}`;
+    $('share').textContent = mine ? 'Challenge a friend' : 'Share';
     this.picture = { strings: [...r.drawing], started: performance.now() };
     this.show('results');
     this.drawPicture();

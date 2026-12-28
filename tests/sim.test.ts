@@ -105,7 +105,7 @@ describe('scoring', () => {
     const r = new Round(3, 'reed', { endless: true });
     const s = perfectShot(r);
     expect(s.grade).toBe('perfect');
-    expect(s.points).toBe(30);
+    expect(s.points).toBe(Math.round(30 * (s.high ? 1.5 : 1) * (s.fast ? 1.25 : 1)));
     expect(r.streak).toBe(1);
     expect(r.multiplier).toBe(1.5);
   });
@@ -140,8 +140,9 @@ describe('scoring', () => {
           r.step();
           for (const e of r.takeEvents()) if (e.type === 'score' && e.threaded && e.grade !== 'rim') {
             const q = e.grade === 'perfect' ? 3 : 2;
-            const bonus = { normal: 1, wide: 1, soft: 1, tight: 1.5, lip: 1.25, hard: 1.25 }[r.board.ring];
-            expect(e.points).toBe(Math.round(q * (10 + 10 * e.crossed) * bonus * before * 2));
+            const bonus = { normal: 1, wide: 1, soft: 1, tight: 1.5, lip: 1.25, hard: 1.25, spin: 1.5 }[r.board.ring];
+            const extra = (e.high ? 1.5 : 1) * (e.fast ? 1.25 : 1) * (e.banked ? 2 : 1);
+            expect(e.points).toBe(Math.round(q * (10 + 10 * e.crossed) * bonus * before * 2 * extra));
             seen++;
           }
         } while (r.phase !== 'aim');
@@ -192,6 +193,177 @@ describe('round', () => {
   });
 });
 
+describe('high arcs and fast shots', () => {
+  /** One throw on a fresh board, returning its score event. */
+  const shoot = (seed: number, want: (p: Plan) => boolean) => {
+    const r = new Round(seed, 'reed', { endless: true });
+    const p = options(r, 30).find(want);
+    if (!p) return null;
+    r.launch(Math.round(p.vx * 64), Math.round(p.vy * 64));
+    while (r.phase === 'fly') r.step();
+    const e = r.takeEvents().find((x) => x.type === 'score');
+    return e?.type === 'score' ? { e, r } : null;
+  };
+  const QUALITY = { miss: 0, rim: 1, swish: 2, perfect: 3 };
+  const seeds = Array.from({ length: 60 }, (_, i) => i * 97 + 3);
+
+  it('pays ×1.5 for a high arc and ×1.25 for a fast shot', () => {
+    let highs = 0, fasts = 0, plain = 0;
+    for (const s of seeds) {
+      for (const want of [(p: Plan) => p.bonus === 1.5, (p: Plan) => p.bonus === 1.25, (p: Plan) => p.bonus === 1]) {
+        const made = shoot(s, want);
+        if (!made) continue;
+        const { e, r } = made;
+        expect(e.points).toBe(Math.round(QUALITY[e.grade] * 10 * (e.high ? 1.5 : 1) * (e.fast ? 1.25 : 1)));
+        expect([r.stats.highs, r.stats.fasts]).toEqual([Number(e.high), Number(e.fast)]);
+        if (e.high) highs++;
+        else if (e.fast) fasts++;
+        else plain++;
+      }
+    }
+    expect(highs).toBeGreaterThan(20);
+    expect(fasts).toBeGreaterThan(10);
+    expect(plain).toBeGreaterThan(20);
+  });
+  it('forgets both bonuses before the next throw', () => {
+    const r = new Round(3, 'reed', { endless: true });
+    r.launch(-40, 950);
+    while (r.phase !== 'aim') r.step();
+    expect(r.high).toBe(true);
+    r.launch(-200, 300);
+    expect([r.high, r.fast]).toEqual([false, false]);
+    while (r.phase !== 'aim') r.step();
+    r.launch(-800, 200);
+    expect(r.fast).toBe(true);
+  });
+});
+
+describe('panels', () => {
+  const found: { seed: number; index: number }[] = [];
+  let boards = 0;
+  for (let seed = 1; seed <= 60; seed++) for (let index = 0; index < 20; index++) {
+    boards++;
+    if (makeBoard(seed, index).panel) found.push({ seed, index });
+  }
+  const at = ({ seed, index }: { seed: number; index: number }): Round => {
+    const r = new Round(seed, 'reed', { endless: true });
+    r.board = makeBoard(seed, index);
+    r.body = { x: r.board.ox, y: r.board.oy, vx: 0, vy: 0 };
+    return r;
+  };
+  it('appear on some throws, never on the first four', () => {
+    expect(found.length / boards).toBeGreaterThan(0.1);
+    expect(found.length / boards).toBeLessThan(0.35);
+    expect(found.every((f) => f.index >= 4)).toBe(true);
+  });
+  it('can always be used, and never block a direct shot', () => {
+    let scored = 0;
+    let bent = 0;
+    for (const f of found) {
+      const r = at(f);
+      const all = options(r);
+      expect(all.some((p) => !p.banked)).toBe(true);
+      const bank = all.filter((p) => p.banked).sort((a, b) => b.room - a.room)[0];
+      if (!bank) continue;
+      r.launch(Math.round(bank.vx * AIM_SCALE), Math.round(bank.vy * AIM_SCALE));
+      while (r.phase === 'fly') r.step();
+      const e = r.takeEvents().find((x) => x.type === 'score');
+      if (e?.type !== 'score' || !e.banked) continue;
+      scored++;
+      const q = { miss: 0, rim: 1, swish: 2, perfect: 3 }[e.grade];
+      expect(e.points).toBe(Math.round(q * 10 * 2 * (e.high ? 1.5 : 1) * (e.fast ? 1.25 : 1)));
+      // The string bends where the ball turned back
+      const s = r.strings[0]!.points;
+      let sharpest = 1;
+      for (let i = 2; i + 3 < s.length; i += 2) {
+        const ax = s[i]! - s[i - 2]!, ay = s[i + 1]! - s[i - 1]!, bx = s[i + 2]! - s[i]!, by = s[i + 3]! - s[i + 1]!;
+        sharpest = Math.min(sharpest, (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by) || 1));
+      }
+      if (sharpest < 0.96) bent++;
+    }
+    expect(scored / found.length).toBeGreaterThan(0.95);
+    expect(bent / scored).toBeGreaterThan(0.9);
+  });
+});
+
+describe('spinning ring', () => {
+  const spinning: Round[] = [];
+  for (let seed = 1; spinning.length < 40; seed++) for (let i = 3; i < 12; i++) {
+    const b = makeBoard(seed, i);
+    if (!b.spin) continue;
+    const r = new Round(seed, 'reed', { endless: true });
+    r.board = b;
+    r.body = { x: b.ox, y: b.oy, vx: 0, vy: 0 };
+    spinning.push(r);
+  }
+  it('turns while the player aims, and never changes size', () => {
+    const r = spinning[0]!;
+    const from = r.board.nx;
+    for (let i = 0; i < 60; i++) r.step();
+    expect(Math.abs(r.board.nx - from)).toBeGreaterThan(0.1);
+    for (let i = 0; i < 20000; i++) r.step();
+    expect(Math.hypot(r.board.nx, r.board.ny)).toBeCloseTo(1, 9);
+  });
+  it('can be scored through with good timing, and pays ×1.5', () => {
+    let made = 0;
+    for (const r of spinning) {
+      // Wait for a moment when a clean arc exists, as a player would
+      let p: Plan | undefined;
+      for (let i = 0; i < 400 && !p; i++) {
+        if (i % 10 === 0) p = options(r, 6).find((x) => x.room > 0.4);
+        if (!p) r.step();
+      }
+      if (!p) continue;
+      r.launch(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE));
+      while (r.phase === 'fly') r.step();
+      const e = r.takeEvents().find((x) => x.type === 'score');
+      if (e?.type !== 'score') continue;
+      made++;
+      const q = { miss: 0, rim: 1, swish: 2, perfect: 3 }[e.grade];
+      expect(e.points).toBe(Math.round(q * 10 * 1.5 * (e.high ? 1.5 : 1) * (e.fast ? 1.25 : 1)));
+    }
+    expect(made).toBeGreaterThanOrEqual(36);
+  });
+});
+
+describe('five balls', () => {
+  it('has no clock and ends on the fifth miss', () => {
+    const r = new Round(5, 'reed', { mode: 'balls' });
+    for (let i = 0; i < 200 * HZ; i++) r.step();
+    expect(r.phase).toBe('aim');
+    for (let miss = 1; miss <= 5; miss++) {
+      expect(r.launch(200, 100)).toBe(true);
+      while (r.phase === 'fly' || r.phase === 'after') r.step();
+      expect(r.ballsLeft).toBe(5 - miss);
+      expect(r.phase).toBe(miss < 5 ? 'aim' : 'over');
+    }
+  });
+  it('gets tougher, and only after a while', () => {
+    const helpful = (from: number) => {
+      let n = 0;
+      for (let s = 0; s < 60; s++) for (let i = from; i < from + 10; i++) if (['wide', 'soft'].includes(makeBoard(s, i, true).ring)) n++;
+      return n;
+    };
+    expect(helpful(5)).toBeGreaterThan(50);
+    expect(helpful(20)).toBe(0);
+  });
+  it('replays through a link', () => {
+    const r = new Round(41, 'plumb', { mode: 'balls' });
+    const rng = new Rng(2);
+    let ready = 0;
+    while (r.phase !== 'over') {
+      if (r.phase === 'aim' && ready++ > 90) {
+        throwPlan(r, options(r, 4)[0] ?? null, 0.6, rng);
+        ready = 0;
+      }
+      r.step();
+    }
+    const c = decode(encode(toChallenge(r)))!;
+    expect(c.mode).toBe('balls');
+    expect(verify(c)).toBe(true);
+  });
+});
+
 describe('replays', () => {
   it('replays every ball to exactly the same score through a link', () => {
     for (const [i, b] of BALLS.entries()) {
@@ -229,9 +401,9 @@ describe('replays', () => {
     const r = playRound(2026, 'reed', 0.2);
     expect({ score: r.score, throws: r.stats.throws, strings: r.drawing.length }).toMatchInlineSnapshot(`
       {
-        "score": 8718,
-        "strings": 29,
-        "throws": 31,
+        "score": 15856,
+        "strings": 30,
+        "throws": 32,
       }
     `);
   });

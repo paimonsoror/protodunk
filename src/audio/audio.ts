@@ -101,6 +101,18 @@ export class Audio {
   throwBall(power: number): void {
     this.air(300, 900, 0.16, 0.05 + power * 0.1);
   }
+  /** The panel is a sounding board: a low, woody boom with a bright edge. */
+  bank(): void {
+    this.ring(147, 0.7, 0.26, [[1, 1], [1.98, 0.5], [2.9, 0.3], [5.4, 0.12]]);
+  }
+  /** A fast shot tears away. */
+  rush(): void {
+    this.air(700, 3200, 0.22, 0.24);
+  }
+  /** A high arc rings as it nears the top. */
+  rise(): void {
+    this.ring(1318, 0.9, 0.06, [[1, 1], [1.5, 0.6], [2.004, 0.3]]);
+  }
   swish(note: number, perfect: boolean): void {
     this.air(1500, 4200, 0.3, 0.3);
     this.pluck(note, 0.22);

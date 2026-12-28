@@ -2,9 +2,10 @@ import * as THREE from 'three/webgpu';
 import type { Ball, Pattern } from '../sim/balls.ts';
 import type { Board } from '../sim/board.ts';
 import { MAX_STRINGS, RIM_THICKNESS, RING_RADIUS, STRING_PIECES } from '../sim/constants.ts';
+import { PANEL_HALF, type Panel } from '../sim/panel.ts';
 import { RINGS } from '../sim/rings.ts';
 import type { HarpString } from '../sim/strings.ts';
-import { ADD, colour, lit, material, noise, quads, solid, time } from './shade.ts';
+import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize } from './shade.ts';
 import { THEMES, type Theme, type Tint } from './themes.ts';
 import { tsl } from './tsl.ts';
 
@@ -59,6 +60,12 @@ export class Court {
   private ringAt = { x: 0, y: 0, nx: 0, ny: 1 };
   private readonly facing = new THREE.Vector3();
 
+  // panel
+  private readonly panel: THREE.Mesh;
+  private readonly panelFlash = uniform(0);
+  private readonly basis = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
+  private readonly turned = new THREE.Matrix4();
+
   // knot
   private readonly star: THREE.Mesh;
   private readonly starFade = uniform(0);
@@ -71,6 +78,7 @@ export class Court {
   private readonly sparks: Spark[] = [];
   private readonly trail: { x: number; y: number }[] = [];
   private used = 0;
+  private hot = false;
 
   constructor() {
     const { scene, tints } = this;
@@ -164,6 +172,19 @@ export class Court {
     teeth.computeVertexNormals();
     this.walls = { lip: wall(0, 0.5), soft: wall(0.38, 0.4), hard: mesh(teeth, material({ colorNode: this.changedColour.mul(1.1) }, { transparent: false, depthWrite: true }), 2) };
 
+    // The panel is a sounding board: a glass plate strung like a harp, which shakes when struck
+    {
+      const DEPTH = 1.3;
+      const p = positionLocal.xy.div(vec2(PANEL_HALF, DEPTH / 2)), a = abs(p);
+      const frame = smoothstep(0.84, 0.94, max(a.x, a.y));
+      const shake = sin(p.x.mul(9).add(time.mul(70))).mul(this.panelFlash).mul(0.16);
+      const wires = smoothstep(0.12, 0.04, abs(fract(p.y.mul(2.5).add(shake)).sub(0.5)));
+      this.panel = mesh(new THREE.BoxGeometry(PANEL_HALF * 2, DEPTH, 0.08), material({
+        colorNode: tints.knot.mul(this.panelFlash.mul(1.6).add(0.85)),
+        opacityNode: frame.mul(0.9).add(wires.mul(0.5)).add(this.panelFlash.mul(0.5)).add(0.13).clamp(0, 1),
+      }), 2);
+    }
+
     // The lit knot: a slow four-pointed star inside a breathing circle that shows how close is close enough
     {
       const q = uv().sub(0.5).mul(2), d = length(q);
@@ -183,7 +204,6 @@ export class Court {
       colorNode: mix(tints.spark, mix(tints.guide, tints.trail, step(1.5, kind)), step(0.5, kind)),
       opacityNode: pow(clamp(uv().sub(0.5).length().mul(2).oneMinus(), 0, 1), 1.6).mul(place.w),
     }, ADD), 3);
-    void max;
   }
 
   private skyFor(t: Theme): THREE.MeshBasicNodeMaterial {
@@ -212,6 +232,10 @@ export class Court {
   }
 
   // ---- things that happen
+  /** A fast shot burns a longer, brighter trail. */
+  setHot(hot: boolean): void {
+    this.hot = hot;
+  }
   newBoard(): void {
     this.born = 0;
     this.starAge = 0;
@@ -301,8 +325,10 @@ export class Court {
     const to = this.ringAt, k = snap ? 1 : Math.min(1, dt * 22);
     to.x += (b.tx - to.x) * k;
     to.y += (b.ty - to.y) * k;
-    to.nx += (b.nx - to.nx) * k;
-    to.ny += (b.ny - to.ny) * k;
+    // A spinning ring is drawn exactly where it is, because the player is timing it
+    const follow = b.spin && this.born > 0.2 ? 1 : k;
+    to.nx += (b.nx - to.nx) * follow;
+    to.ny += (b.ny - to.ny) * follow;
     const ring = RINGS[b.ring], grow = 1 - (1 - Math.min(1, this.born / 0.25)) ** 3, size = 1 + (ring.size - 1) * grow;
     this.facing.set(to.nx * 0.93, to.ny * 0.93, 0.37).normalize();
     this.ring.position.set(to.x, to.y, 0);
@@ -326,19 +352,43 @@ export class Court {
     this.ripple.scale.set(spread, spread, 1);
   }
 
+  hitPanel(): void {
+    this.panelFlash.value = 1;
+  }
+  drawPanel(p: Panel | null, dt: number): void {
+    this.panelFlash.value *= Math.exp(-dt * 5);
+    this.panel.visible = !!p;
+    if (!p) return;
+    const [along, up, face] = this.basis;
+    along.set(p.ny, -p.nx, 0);
+    face.set(p.nx * 0.9, p.ny * 0.9, 0.44).normalize();
+    up.crossVectors(face, along);
+    this.panel.quaternion.setFromRotationMatrix(this.turned.makeBasis(along, up, face));
+    this.panel.position.set(p.x, p.y, 0);
+    this.panel.scale.setScalar(Math.max(0.01, 1 - (1 - Math.min(1, this.born / 0.3)) ** 3));
+  }
+
   drawBall(x: number, y: number, vx: number, dt: number, flying: boolean, streak: number): void {
     this.born += dt;
     if (flying) {
       this.spin += vx * dt * 0.9;
       this.trail.push({ x, y });
-      if (this.trail.length > 18) this.trail.shift();
+      while (this.trail.length > (this.hot ? 34 : 18)) this.trail.shift();
+      // Above the screen, a light on the top edge shows where the ball will come back
+      const edge = MIDDLE.y + viewSize.value.y / 2;
+      const above = y - this.ballSize - edge;
+      if (above > 0) this.sprite(x, edge - 0.28, 0.75 / (1 + above * 0.35), 1, 1);
     } else this.trail.shift();
     const pop = Math.min(1, this.born / 0.16), size = this.ballSize * (flying ? 1 : pop * (1 + 0.25 * Math.sin(pop * Math.PI)));
     this.orb.position.set(x, y, 0);
     this.orb.scale.setScalar(Math.max(0.001, size));
     this.orb.rotation.set(0.45, 0.5, this.spin, 'ZXY');
     const heat = 1 + Math.min(streak, 6) * 0.35, wide = this.ballSize / 0.3;
-    this.trail.forEach((p, i) => this.sprite(p.x, p.y, (0.2 + i * 0.024) * wide, (i / 70) * heat, 2));
+    const n = this.trail.length;
+    this.trail.forEach((p, i) => {
+      const near = Math.max(0, 18 - (n - i) * (this.hot ? 0.53 : 1));
+      this.sprite(p.x, p.y, (0.2 + near * 0.024) * wide, (near / 70) * heat * (this.hot ? 1.8 : 1), 2);
+    });
   }
 
   drawKnot(at: { x: number; y: number } | null, reach: number, dt: number): void {

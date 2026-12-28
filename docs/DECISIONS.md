@@ -4,6 +4,11 @@ Newest first. "Proposed" means built that way for now and open to change.
 
 | # | Date | Decision | Status | Main reason | What would reverse it |
 | --- | --- | --- | --- | --- | --- |
+| 34 | 2026-12-27 | A second mode, 5 balls: no clock, and the fifth miss ends it. Rings get tougher | Accepted (mode). Proposed (five, and the ramp) | Owner's request. The ramp stops good players going on for ever: simulated runs last from under a minute to about 3 | Runs feel too short or too long |
+| 33 | 2026-12-27 | A spinning ring joins the changed rings, paying ×1.5 | Accepted (ring). Proposed (bonus and speed) | Owner's request | It feels like luck |
+| 32 | 2026-12-27 | Glowing panels beside the ring. A bank shot pays ×2 and leaves a bent string | Accepted (panels). Proposed (details) | Owner's request. The bent string ties it to the rest of the game | Panels clutter small screens |
+| 31 | 2026-12-27 | High arcs pay ×1.5 and fast shots ×1.25. Fast means driven sideways | Accepted (bonuses). Proposed (sizes) | Owner's request. Counting total speed would have rewarded lobs twice | Everyone lobs |
+| 30 | 2026-12-27 | Simulated players now aim worse and take 2 seconds a throw | Proposed | The first real round made 62% of its shots. The old "novice" was far better than that | More real rounds disagree |
 | 29 | 2026-12-27 | Code is public at github.com/paimonsoror/protodunk. Research and early studies stay out of it | Accepted (repository). Proposed (leaving research out) | The owner created a public repository. The research discusses other companies' games | Owner makes the repository private |
 | 28 | 2026-12-27 | Challenge links carry every throw, and the receiving phone replays them to check the score | Proposed | No server needed, and a changed link is ignored. A full round makes a link of about 300 characters | A leaderboard needs a server anyway |
 | 27 | 2026-12-27 | Prototype has a score, a best, and links. No unlocks, accounts or shop | Proposed | It exists to answer one question: do people want another shot? | |

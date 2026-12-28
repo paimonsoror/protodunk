@@ -29,6 +29,7 @@ export function reachable(b: Board, x: number, y: number): boolean {
   const vy = slope * vx;
   if (vx2 + vy * vy > (MAX_SPEED - 0.5) ** 2 || b.oy + (vy * vy) / (2 * GRAVITY) > 7.5) return false;
   const endVy = vy - (GRAVITY * full) / vx;
+  if (b.spin) return true;
   const steep = -(-vx * b.nx + endVy * b.ny) / Math.sqrt(vx2 + endVy * endVy);
   return steep >= (RINGS[b.ring].wall ? 0.8 : 0.66);
 }

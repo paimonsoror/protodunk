@@ -12,24 +12,28 @@ import { choose, throwPlan } from '../src/sim/player.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Round } from '../src/sim/round.ts';
 
-const LEVELS = [['Expert', 0.15], ['Middle', 0.3], ['Novice', 0.5]] as const;
-interface Result { points: number; throws: number; swish: number; rim: number; knots: number; crossed: number }
+// Matched to the first real round: 62% made with about 2 seconds of aiming, close to Novice
+const LEVELS = [['Expert', 0.25], ['Middle', 0.45], ['Novice', 0.7]] as const;
+const AIM_SECONDS = 2;
+// Bonuses multiply, so single rounds swing widely. Fewer rounds than this gave misleading averages
+const ROUNDS = 240;
+interface Result { points: number; throws: number; swish: number; rim: number; knots: number; crossed: number; high: number; fast: number }
 
 function playBall(id: string, error: number, first: number, rounds: number): Result {
-  const t: Result = { points: 0, throws: 0, swish: 0, rim: 0, knots: 0, crossed: 0 };
+  const t: Result = { points: 0, throws: 0, swish: 0, rim: 0, knots: 0, crossed: 0, high: 0, fast: 0 };
   for (let k = first; k < first + rounds; k++) {
     const r = new Round(k * 7919 + 13, id);
     const rng = new Rng(k + 1);
     let ready = 0;
     while (r.phase !== 'over') {
-      if (r.phase === 'aim' && ready++ > HZ) {
-        throwPlan(r, choose(r, 'read', rng), error, rng);
+      if (r.phase === 'aim' && ready++ > HZ * AIM_SECONDS) {
+        throwPlan(r, choose(r, 'read', rng, 7), error, rng);
         ready = 0;
       }
       r.step();
     }
     const s = r.stats;
-    t.points += r.score; t.throws += s.throws; t.swish += s.swishes; t.rim += s.makes - s.swishes; t.knots += s.knots; t.crossed += s.crossed / Math.max(1, s.makes) / rounds;
+    t.points += r.score; t.throws += s.throws; t.swish += s.swishes; t.rim += s.makes - s.swishes; t.knots += s.knots; t.high += s.highs; t.fast += s.fasts; t.crossed += s.crossed / Math.max(1, s.makes) / rounds;
   }
   return t;
 }
@@ -59,7 +63,7 @@ if (process.argv[2] === 'worker') {
   process.send!(tested.filter((_, i) => i % shards === shard).map((b) => [b.id, playBall(b.id, error, first, rounds)]));
 } else {
   const tune = process.argv.includes('--tune');
-  const all = await run(tune ? 0 : 500, 30);
+  const all = await run(tune ? 0 : 5000, ROUNDS);
   if (tune) {
     const file = fileURLToPath(new URL('../src/sim/balls.ts', import.meta.url));
     let text = readFileSync(file, 'utf8');
@@ -74,14 +78,14 @@ if (process.argv[2] === 'worker') {
     console.log('Points rewritten. Run again without --tune to check on fresh rounds.');
   } else {
     const rows = tested.map((b) => ({ b, rel: relative(all, b.id), m: all.get(b.id)![1]! }));
-    for (const { b, rel, m } of rows) console.log(`${b.name.padEnd(13)} ${String(b.makePoints).padStart(3)} ${String(b.stringPoints).padStart(3)}  ${rel.map((x) => x.toFixed(2)).join(' ')}  avg ${average(rel).toFixed(2)} | swish ${Math.round((m.swish / m.throws) * 100)}% rim ${Math.round((m.rim / m.throws) * 100)}% knots ${Math.round((m.knots / m.throws) * 100)}% crossed ${m.crossed.toFixed(1)}`);
+    for (const { b, rel, m } of rows) console.log(`${b.name.padEnd(13)} ${String(b.makePoints).padStart(3)} ${String(b.stringPoints).padStart(3)}  ${rel.map((x) => x.toFixed(2)).join(' ')}  avg ${average(rel).toFixed(2)} | swish ${Math.round((m.swish / m.throws) * 100)}% rim ${Math.round((m.rim / m.throws) * 100)}% knots ${Math.round((m.knots / m.throws) * 100)}% high ${Math.round((m.high / m.throws) * 100)}% fast ${Math.round((m.fast / m.throws) * 100)}% crossed ${m.crossed.toFixed(1)}`);
     const avg = rows.map((r) => average(r.rel));
     console.log(`Average against Reed: ${Math.min(...avg).toFixed(2)} to ${Math.max(...avg).toFixed(2)}`);
     if (process.argv.includes('--write')) {
       const when = { prototype: 'Prototype', launch: 'Launch', later: 'Later' } as const;
       const lines = ['# Balls', '', 'Written by `npm run balance -- --write`. Do not edit by hand.', '',
         'A family is one idea you can feel. A ball is one trade-off within it.', '',
-        'The last three columns compare average points with Reed, the starting ball, over 30 simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Movers are untested because the simulated player never taps.', '',
+        `The last three columns compare average points with Reed, the starting ball, over ${ROUNDS} simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Movers are untested because the simulated player never taps.`, '',
         'Launch means the first 24, which include the 6 prototype balls. Add `?all` to the game address to try all 60.'];
       for (const [family, idea] of Object.entries(FAMILIES)) {
         lines.push('', `## ${family}`, '', idea, '', '| Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- |');

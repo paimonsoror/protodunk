@@ -19,7 +19,7 @@
 
 So a challenge link only needs the seed, the ball and the throws. The receiving phone replays them and ignores the link if the score does not match.
 
-**Changing any rule or ball number breaks old challenge links.** Fine for a prototype. Before launch, links need a version.
+**Changing any rule or ball number breaks old challenge links.** Raise `VERSION` in `src/sim/replay.ts` when that happens, so old links are ignored, and `KEY` in `src/app/store.ts`, so old best scores are not compared with new ones.
 
 ## Graphics
 

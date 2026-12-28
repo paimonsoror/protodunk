@@ -1,10 +1,12 @@
 import {
   AIM_SCALE, HZ, MAX_SPEED, MAX_STREAK_STEPS, MIN_THROW, PERFECT_WIDTH, RIM_THICKNESS, RING_RADIUS, ROUND_SECONDS, STEP, KNOT_BONUS, KNOT_REACH,
+  BANK_BONUS, FAST_BONUS, FIVE_BALLS, FAST_THROW, HIGH_ARC, HIGH_BONUS,
 } from './constants.ts';
 import { BALLS, type Ball } from './balls.ts';
-import { makeBoard, type Board } from './board.ts';
+import { makeBoard, turn, type Board } from './board.ts';
 import { fly, type Body } from './flight.ts';
 import { findKnot, type Knot } from './knot.ts';
+import { bounceOffPanel } from './panel.ts';
 import { RINGS } from './rings.ts';
 import { crosses, resample, type HarpString } from './strings.ts';
 
@@ -13,13 +15,15 @@ export type Phase = 'aim' | 'fly' | 'after' | 'over';
 
 export type SimEvent =
   | { type: 'board' }
-  | { type: 'launch' }
+  | { type: 'launch'; fast: boolean }
+  | { type: 'high'; x: number; y: number }
+  | { type: 'bank'; x: number; y: number }
   | { type: 'rim'; x: number; y: number; speed: number }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'tap'; x: number; y: number }
   | { type: 'pop'; x: number; y: number }
   | { type: 'cross'; x: number; y: number; id: number; note: number; count: number }
-  | { type: 'score'; x: number; y: number; grade: Grade; points: number; crossed: number; streak: number; threaded: boolean; buzzer: boolean; note: number }
+  | { type: 'score'; x: number; y: number; grade: Grade; points: number; crossed: number; streak: number; threaded: boolean; high: boolean; fast: boolean; banked: boolean; buzzer: boolean; note: number }
   | { type: 'knot'; x: number; y: number; notes: [number, number] }
   | { type: 'miss' }
   | { type: 'over' };
@@ -41,9 +45,16 @@ export interface RoundStats {
   mostCrossed: number;
   crossed: number;
   knots: number;
+  highs: number;
+  fasts: number;
+  banks: number;
 }
 
+/** time: 75 seconds. balls: no clock, and the fifth miss ends it. */
+export type Mode = 'time' | 'balls';
+
 export interface RoundOptions {
+  mode?: Mode;
   /** Practice and the title screen have no clock. */
   endless?: boolean;
 }
@@ -69,11 +80,16 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
   readonly ballId: string;
+  readonly mode: Mode;
+  /** Misses left before the round ends. Only counts in the balls mode. */
+  ballsLeft = FIVE_BALLS;
+  private lastNx = 0;
+  private lastNy = 1;
   private readonly options: RoundOptions;
   private wait = 0;
   private touched = false;
@@ -89,6 +105,10 @@ export class Round {
   private buzzer = false;
   knot: Knot | null = null;
   threaded = false;
+  /** Bonuses this throw has earned so far. They only pay if it goes in. */
+  high = false;
+  fast = false;
+  banked = false;
 
   constructor(seed: number, ballId: string, options: RoundOptions = {}) {
     const ball = BALLS.find((b) => b.id === ballId);
@@ -97,13 +117,17 @@ export class Round {
     this.ballId = ballId;
     this.ball = ball;
     this.options = options;
-    this.board = makeBoard(seed, 0);
+    this.mode = options.mode ?? 'time';
+    this.board = makeBoard(seed, 0, this.mode === 'balls');
     this.body = { x: 0, y: 0, vx: 0, vy: 0 };
     this.place();
   }
 
+  private get clock(): boolean {
+    return !this.options.endless && this.mode === 'time';
+  }
   get secondsLeft(): number {
-    return this.options.endless ? ROUND_SECONDS : Math.max(0, ROUND_TICKS - this.tick) / HZ;
+    return !this.clock ? ROUND_SECONDS : Math.max(0, ROUND_TICKS - this.tick) / HZ;
   }
   get multiplier(): number {
     return 1 + this.ball.streakStep * Math.min(this.streak, MAX_STREAK_STEPS);
@@ -128,7 +152,8 @@ export class Round {
     this.body.vy = vy;
     this.phase = 'fly';
     this.flightTicks = 0;
-    this.touched = this.tapped = this.inRim = this.buzzer = false;
+    this.touched = this.tapped = this.inRim = this.buzzer = this.high = this.banked = false;
+    this.fast = Math.abs(vx) >= FAST_THROW;
     this.ghosts = this.ball.ghost;
     this.floorBounces = 0;
     this.path = [this.body.x, this.body.y];
@@ -136,7 +161,7 @@ export class Round {
     this.lastY = this.body.y;
     this.crossedNow = [];
     this.stats.throws++;
-    this.events.push({ type: 'launch' });
+    this.events.push({ type: 'launch', fast: this.fast });
     return true;
   }
 
@@ -165,13 +190,21 @@ export class Round {
     this.prev.x = this.body.x;
     this.prev.y = this.body.y;
     this.tick++;
+    this.lastNx = this.board.nx;
+    this.lastNy = this.board.ny;
+    if (this.board.spin) Object.assign(this.board, turn(this.board, 1));
     if (this.phase === 'fly') this.stepFlight();
     else if (this.phase === 'after') {
       fly(this.body, this.ball, this.board, STEP);
-      if ((this.wait -= STEP) <= 0) this.nextBoard();
+      if ((this.wait -= STEP) <= 0) {
+        if (this.mode === 'balls' && !this.options.endless && this.ballsLeft <= 0) {
+          this.phase = 'over';
+          this.events.push({ type: 'over' });
+        } else this.nextBoard();
+      }
     }
     // A ball already in the air when the clock stops still counts.
-    if (!this.options.endless && this.tick >= ROUND_TICKS) {
+    if (this.clock && this.tick >= ROUND_TICKS) {
       if (this.phase === 'fly') this.buzzer = true;
       else if (this.phase === 'aim' || this.wait <= AFTER_SCORE / 2) {
         this.phase = 'over';
@@ -197,7 +230,7 @@ export class Round {
   }
 
   private nextBoard(): void {
-    this.board = makeBoard(this.seed, ++this.boardIndex);
+    this.board = makeBoard(this.seed, ++this.boardIndex, this.mode === 'balls');
     this.place();
   }
 
@@ -209,13 +242,25 @@ export class Round {
     this.flightTicks++;
     fly(s, this.ball, b, STEP);
     this.bounceOffCourt();
+    // A bank is still clean. Only the rim ends a streak.
+    if (b.panel && bounceOffPanel(s, this.ball.radius, b.panel)) {
+      this.banked = true;
+      this.events.push({ type: 'bank', x: s.x - b.panel.nx * this.ball.radius, y: s.y - b.panel.ny * this.ball.radius });
+    }
     if (!this.hitRim()) return;
-    if (!this.touched) this.path.push(s.x, s.y);
+    if (!this.touched) {
+      this.path.push(s.x, s.y);
+      if (!this.high && s.y >= HIGH_ARC) {
+        this.high = true;
+        this.events.push({ type: 'high', x: s.x, y: s.y });
+      }
+    }
     this.touchKnot();
     if (this.flightTicks % 4 === 0) this.touchStrings();
-    const before = (px - b.tx) * b.nx + (py - b.ty) * b.ny;
+    // A spinning ring can sweep past the ball, so each moment uses the way the ring faced then
+    const before = (px - b.tx) * this.lastNx + (py - b.ty) * this.lastNy;
     const after = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
-    if (before > 0 && after <= 0) {
+    if (b.spin ? before * after <= 0 && before !== after && s.vy < 0 : before > 0 && after <= 0) {
       const k = before / (before - after);
       const hx = px + (s.x - px) * k;
       const hy = py + (s.y - py) * k;
@@ -281,7 +326,8 @@ export class Round {
       dy /= d;
       s.x += dx * (gap - d);
       s.y += dy * (gap - d);
-      const v = s.vx * dx + s.vy * dy;
+      // The edge of a spinning ring is moving, and flicks the ball
+      const v = (s.vx + b.spin * 2 * HZ * ey * reach) * dx + (s.vy - b.spin * 2 * HZ * ex * reach) * dy;
       if (v < 0) {
         const bounce = ring.kicks ? 0.92 : ring.flare ? 0.2 : ball.bounce;
         s.vx -= (1 + bounce) * v * dx;
@@ -341,7 +387,8 @@ export class Round {
     const grade: Grade = clean ? (off < PERFECT_WIDTH ? 'perfect' : 'swish') : 'rim';
     const quality = grade === 'perfect' ? ball.perfectQuality : grade === 'swish' ? 2 : ball.rimQuality;
     const crossed = this.crossedNow.length;
-    const points = Math.round(quality * (ball.makePoints + ball.stringPoints * crossed) * ring.bonus * this.multiplier * (this.threaded ? KNOT_BONUS : 1));
+    const bonus = ring.bonus * (this.threaded ? KNOT_BONUS : 1) * (this.high ? HIGH_BONUS : 1) * (this.fast ? FAST_BONUS : 1) * (this.banked ? BANK_BONUS : 1);
+    const points = Math.round(quality * (ball.makePoints + ball.stringPoints * crossed) * bonus * this.multiplier);
     this.score += points;
     this.streak = clean ? this.streak + 1 : ring.flare ? this.streak : 0;
     for (const h of this.crossedNow) {
@@ -362,13 +409,17 @@ export class Round {
     st.mostCrossed = Math.max(st.mostCrossed, crossed);
     st.crossed += crossed;
     if (this.threaded) st.knots++;
-    this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, buzzer: this.buzzer, note });
+    if (this.high) st.highs++;
+    if (this.fast) st.fasts++;
+    if (this.banked) st.banks++;
+    this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, high: this.high, fast: this.fast, banked: this.banked, buzzer: this.buzzer, note });
     this.phase = 'after';
     this.wait = AFTER_SCORE;
   }
 
   private missed(): void {
     this.streak = 0;
+    this.ballsLeft--;
     this.phase = 'after';
     this.wait = AFTER_MISS;
     this.events.push({ type: 'miss' });

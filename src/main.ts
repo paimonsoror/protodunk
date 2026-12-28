@@ -70,6 +70,7 @@ async function start(): Promise<void> {
     },
     title: () => game.toTitle(),
     ball: (id) => game.setBall(id),
+    mode: (m) => game.setMode(m),
     theme: (id) => game.setTheme(id),
     sound: (on) => game.setSound(on),
     dropChallenge: () => {
@@ -109,7 +110,7 @@ async function start(): Promise<void> {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
-  log('ready', { ms: Math.round(performance.now()), engine: stage.report().engine });
+  log('ready', { ms: Math.round(performance.now()), engine: stage.report().engine, webgpu: 'gpu' in navigator, secure: isSecureContext, screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, touch: navigator.maxTouchPoints });
   Object.assign(globalThis, { skyharp: { game, stage, get lastTick() { return lastTick; } } });
 }
 

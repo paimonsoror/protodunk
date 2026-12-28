@@ -1,4 +1,4 @@
-export type RingId = 'normal' | 'wide' | 'soft' | 'tight' | 'lip' | 'hard';
+export type RingId = 'normal' | 'wide' | 'soft' | 'tight' | 'lip' | 'hard' | 'spin';
 
 export interface Ring {
   readonly name: string;
@@ -11,6 +11,8 @@ export interface Ring {
   readonly flare?: number;
   /** Any touch kicks the ball away. */
   readonly kicks?: boolean;
+  /** Turns end over end, so the throw has to be timed. */
+  readonly spins?: boolean;
 }
 
 export const RINGS: Readonly<Record<RingId, Ring>> = {
@@ -20,5 +22,8 @@ export const RINGS: Readonly<Record<RingId, Ring>> = {
   tight: { name: 'Tight ring', size: 0.76, bonus: 1.5, helps: false },
   lip: { name: 'Raised edge', size: 1, bonus: 1.25, helps: false, wall: 0.5 },
   hard: { name: 'Hard edge', size: 1, bonus: 1.25, helps: false, kicks: true },
+  spin: { name: 'Spinning ring', size: 1, bonus: 1.5, helps: false, spins: true },
 };
-export const CHANGED_RINGS: readonly RingId[] = ['wide', 'soft', 'tight', 'lip', 'hard'];
+export const CHANGED_RINGS: readonly RingId[] = ['wide', 'soft', 'tight', 'lip', 'hard', 'spin'];
+/** What is left once a long run gets tough. */
+export const HARD_RINGS: readonly RingId[] = ['tight', 'lip', 'hard', 'spin'];
