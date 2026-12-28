@@ -2,9 +2,10 @@ import { AIM_SCALE, BANK_BONUS, BEAM_SPEED, BRAVE_BONUS, EDGES, FAST_BONUS, FAST
 import { turn, type Board } from './board.ts';
 import { arrive, arriveStraight, fly, MOST_BOUNCES, type Arrival } from './flight.ts';
 import { RINGS, type RingId } from './rings.ts';
+import { gapTo, trail } from './rocks.ts';
 import { crosses } from './strings.ts';
 import type { Rng } from './rng.ts';
-import { BOUNCE_PAY, type Round } from './round.ts';
+import { ALL_IN, BOUNCE_PAY, RIPPLE, type Round } from './round.ts';
 import { RUN_PAY } from './run-pay.ts';
 
 export interface Plan {
@@ -180,6 +181,18 @@ export function options(r: Round, tries = 18): Plan[] {
       found.push(p);
     }
   }
+  if (r.way) {
+    // Only what gets through the rocks counts, and the gap can be tighter than the ring
+    const secret = solve(r, r.way.vy);
+    if (secret) {
+      countCrossed(r, secret);
+      found.push(secret);
+    }
+    for (const p of found) {
+      const path = trail(ball, b, p.vx, p.vy);
+      p.room = Math.min(p.room, ...r.rocks.map((k) => gapTo(k, path) - ball.radius));
+    }
+  }
   const clean = found.filter((p) => p.room > 0.05);
   return clean.length ? clean : found;
 }
@@ -208,8 +221,10 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus;
   let best: Plan | null = null;
   let top = -Infinity;
+  // The longer a ball hangs in the wind, the more a wrong guess about it costs
+  const slip = MISREAD * 0.65 * Math.abs(r.ball.breeze ?? 0);
   for (const p of all) {
-    const chance = r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / 0.4)) * (p.bounces ? BOUNCED_CHANCE / p.time : 1);
+    const chance = r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / (0.4 + slip * p.time * p.time))) * (p.bounces ? BOUNCED_CHANCE / p.time : 1);
     const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * pays(p) * rng.range(0.95, 1.05) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0);
     if (worth > top) {
       top = worth;
@@ -219,8 +234,81 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   return best && { plan: best, worth: top };
 }
 
+/** Follows one ball of a volley down to the ring, as x and y for every step. */
+function trace(r: Round, p: Plan, index: number): number[] {
+  const s = { x: r.board.ox, y: r.board.oy, vx: p.vx, vy: p.vy }, ball = r.weigh(index), path: number[] = [];
+  for (let i = 0; i < 500 && (s.vy >= 0 || s.y >= r.board.ty); i++) {
+    fly(s, ball, r.board, STEP);
+    path.push(s.x, s.y);
+  }
+  return path;
+}
+/** The chance that two balls of a volley pass without touching. The second leaves this many steps later. A guess about people. */
+function passes(a: readonly number[], b: readonly number[], later: number, reach: number): number {
+  let closest = 9, apart = false;
+  for (let i = later * 2, j = 0; i < a.length && j < b.length; i += 2, j += 2) {
+    const dx = a[i]! - b[j]!, dy = a[i + 1]! - b[j + 1]!, gap = Math.sqrt(dx * dx + dy * dy) - reach;
+    if (gap > 0.05) apart = true;
+    if (apart && gap < closest) closest = gap;
+  }
+  return Math.max(0.12, Math.min(1, (closest + 0.1) / 0.9));
+}
+const volleys = new WeakMap<Round, { board: number; plans: readonly (Plan | null)[] }>();
+/** Plans every ball of a volley together, so that they miss each other and the best shot lands last. */
+function planVolley(r: Round, style: Style, rng: Rng, tries: number): readonly (Plan | null)[] {
+  const sets = r.ball.volley!.map((_, i) => {
+    const all = options(Object.create(r, { ball: { value: r.weigh(i) } }) as Round, Math.min(tries, 9));
+    const value = (p: Plan) => Math.min(1, Math.max(0.05, p.room / 0.4)) * (style === 'safe' ? 1 : (r.ball.makePoints + r.ball.stringPoints * p.crossed) * (p.threads ? KNOT_BONUS : 1) * p.bonus);
+    const banked = all.filter((p) => p.banked).sort((a, b) => value(b) - value(a)).slice(0, 3);
+    return [...all.filter((p) => !p.banked), ...banked].map((plan) => ({ plan, path: trace(r, plan, i), chance: Math.min(1, Math.max(0.05, plan.room / 0.4)), pays: (value(plan) / Math.min(1, Math.max(0.05, plan.room / 0.4))) * rng.range(0.95, 1.05) }));
+  });
+  if (sets.some((s) => !s.length) || style === 'casual') return sets.map((s) => (s.length ? s[Math.floor(rng.next() * s.length)]!.plan : null));
+  const [first, second, third] = sets as [(typeof sets)[0], (typeof sets)[0], (typeof sets)[0]];
+  const table = (a: typeof first, b: typeof first, later: number) => a.map((p) => b.map((q) => passes(p.path, q.path, later, r.ball.radius * 2)));
+  const ab = table(first, second, RIPPLE), bc = table(second, third, RIPPLE), ac = table(first, third, RIPPLE * 2);
+  let best: readonly Plan[] = [], top = -Infinity;
+  first.forEach((a, i) => second.forEach((b, j) => third.forEach((c, k) => {
+    const x = ab[i]![j]!, y = bc[j]![k]!, z = ac[i]![k]!;
+    const landing = [{ at: a.path.length, chance: a.chance * x * z, pays: a.pays }, { at: b.path.length + RIPPLE * 2, chance: b.chance * x * y, pays: b.pays }, { at: c.path.length + RIPPLE * 4, chance: c.chance * y * z, pays: c.pays }].sort((m, n) => m.at - n.at);
+    const times = (streak: number) => 1 + r.ball.streakStep * Math.min(6, streak);
+    let streak = r.streak, all = 1, worth = 0;
+    for (const { chance, pays } of landing) {
+      worth += chance * pays * times(streak);
+      streak = (streak + 1) * chance;
+      all *= chance;
+    }
+    worth += all * (ALL_IN - 1) * landing[2]!.pays * times(r.streak + 2);
+    // In 5 balls, a volley with a miss in it costs a ball
+    if (r.mode === 'balls') worth += all * 15;
+    if (worth > top) {
+      top = worth;
+      best = [a.plan, b.plan, c.plan];
+    }
+  })));
+  return best;
+}
+
+/** How far off people judge the wind, as a share of it. A guess about people. */
+const MISREAD = 0.25;
+/** How far off a rock seems to be from the arc a person imagines, in court units. A guess until real players have tried it. */
+const MISJUDGE = 0.2;
+
 /** Picks a throw the way a player of this style would. Used by the title screen and the balance checks. With a pair of rings, it taps to the better one. */
 export function choose(r: Round, style: Style, rng: Rng, tries = 18): Plan | null {
+  if (r.ball.volley && r.phase === 'aim') {
+    if (!r.volley.length || volleys.get(r)?.board !== r.boardIndex) volleys.set(r, { board: r.boardIndex, plans: planVolley(r, style, rng, tries) });
+    return volleys.get(r)!.plans[r.volley.length] ?? null;
+  }
+  if (r.ball.breeze) {
+    // Aims for the wind it thinks it sees
+    const seen = r.ball.breeze * (1 + MISREAD * wobble(rng));
+    return pick(Object.create(r, { ball: { value: { ...r.ball, breeze: seen } } }) as Round, style, rng, tries)?.plan ?? null;
+  }
+  if (r.rocks.length) {
+    // Looks for the gap between the rocks as it judges them, not as they are
+    const seen = r.rocks.map((k) => ({ ...k, x: k.x + MISJUDGE * wobble(rng), y: k.y + MISJUDGE * wobble(rng) }));
+    return pick(Object.create(r, { rocks: { value: seen } }) as Round, style, rng, tries)?.plan ?? null;
+  }
   const here = pick(r, style, rng, tries);
   if (!r.other || r.phase !== 'aim') return here?.plan ?? null;
   const there = pick(Object.create(r, { board: { value: r.other } }) as Round, style, rng, tries);

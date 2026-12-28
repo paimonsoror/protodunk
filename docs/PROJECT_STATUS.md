@@ -2,11 +2,11 @@
 
 Updated 28 December 2026.
 
-**The owner has played 14 runs on the test phone and keeps coming back: "lots of fun so far", then "another fun round" and "another fun one".** One person is not proof, but it is the reaction the prototype was built to look for.
+**The owner has played 19 runs on the test phone and keeps coming back: "lots of fun so far", then "another fun round" and "another fun one".** One person is not proof, but it is the reaction the prototype was built to look for.
 
 ## Real runs so far
 
-Runs 2 to 14 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but not WebGPU. The log for run 1 did not name its device. Runs 7 to 9 used the same rings, and so did runs 10 to 13.
+Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but not WebGPU. The log for run 1 did not name its device. Runs 7 to 9 used the same rings, and so did runs 10 to 13, and runs 15 to 19.
 
 | Run | Mode | Ball | Made | Best streak | Score | Frame rate |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -24,6 +24,11 @@ Runs 2 to 14 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 | 12 | 5 balls | Firecracker | 9 of 14 | 8 | 13,893 | 115 fps |
 | 13 | 5 balls | Puffer | 3 of 8 | 1 | 186 | 114 fps |
 | 14 | 5 balls | Puffer | 9 of 14 | 1 | 5,750 | 117 fps |
+| 15 | 5 balls | Magpie | 6 of 11 | 3 | 1,192 | 116 fps |
+| 16 | 5 balls | Bounce pass | 6 of 11 | 3 | 1,365 | 119 fps |
+| 17 | 5 balls | Plumb | 15 of 20 | 3 | 6,440 | 115 fps |
+| 18 | 5 balls | Piggy | 10 of 14 | 4 | 7,239 | 115 fps |
+| 19 | 5 balls | Loudmouth | 19 of 24 | 6 | 5,912 | 116 fps |
 
 **What they show**
 
@@ -35,30 +40,39 @@ Runs 2 to 14 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Piggy: with the hammer up, five swishes in a row paid nothing. The hint was unclear, and has been rewritten. The last throw went cleanly through a spinning ring but did not count. Fixed.
 - Puffer: most throws were let go near full size, where few swish. The hint pushed that way, and has been rewritten. The timing itself looks comfortable.
 - Loudmouth: 7 calls, 1 right. Calls came early, when they pay most and are hardest to judge.
+- Runs 15 to 19: 23 of 24 misses were wrong in strength, by 4 to 23%. In 19 of those the direction was within 4 degrees. 9 of 10 were too hard in runs 15 and 16, then 13 of 14 were too soft. 12 of 22 went in during the first two runs, then 44 of 58.
+- Long throws are no longer a weak spot: 22 of 31 went in.
+- Magpie: 8 of 11 throws were at the marked ring, and 4 of those went in. No throw was aimed at the ghost by mistake. No swaps after the fourth throw. One run cannot say more.
+- High arcs: 1 throw in 80, though one was open on nearly all of them. In simulation, chasing them at ×1.5 costs 7 to 22%, so the bonus is too small to tempt anyone. At ×2 it is about even in 75 seconds, so ×2 is what it now pays.
+- Loudmouth: called once in 24 throws. The same throws with every one called at once would have scored 9,314.
 - Buzzer beater: the first throw was lost while the phone was still turning. Fixed.
 
 ## In the prototype
 
 - Two modes: 75 seconds, and 5 balls
 - Rematch: the same rings with another ball
-- 16 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
+- 19 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
 - Special shots: bank, high arc, fast
+- Weather for Dandelion and rock fields for Probe
 - Challenge links that carry a full round, with no server
 - Stardust and Ember Dust skies, all sound made in code, vibration on Android
 - Pause when the game loses focus, touch cancelling, safe areas, reduced motion
-- `?tune` for feel settings and frame times, `?all` for all 70 balls, `?webgl` for the older graphics path
+- `?tune` for feel settings and frame times, `?all` for all 72 balls, `?webgl` for the older graphics path
 
 ## Checked
 
 | Check | Result |
 | --- | --- |
-| 131 rule tests | Pass |
+| 151 rule tests | Pass |
+| Old challenge links, 13 tried | All keep their scores |
+| Probe's rock fields | One clean gap in every sky tried. All 1,662 secret arcs thrown at still rings went in. A second route is very rare, and only by clipping the rim |
 | Upright phone that cannot lock the screen, in Chrome and the Safari engine: throws, scrolling, turning mid-round, layout | Pass |
 | The same round in Node, Chrome and the Safari engine | Same score for the balls tried |
 | Touch, pause, results, saving and challenge links in Chrome with emulated touch | Pass |
 | Frame rate on a laptop | About 55 fps in headless Chrome, on WebGPU and WebGL 2 |
 | Next ball ready after a miss | About 120 ms, target 250 ms |
-| Ball balance in 5 balls, simulated | Every ball averages 0.90 to 1.08 times Reed over 320 fresh runs. It was 0.47 to 2.07 |
+| Ball balance in 5 balls, simulated | Every ball averages 0.84 to 1.12 times Reed. It was 0.47 to 2.07 before 5 balls had its own pay |
+| Ball balance in 75 seconds, simulated | Every ball averages 0.87 to 1.14 times Reed |
 
 ## Not checked
 
@@ -68,11 +82,14 @@ Runs 2 to 14 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - The 5 older Movers, which the simulated player cannot use
 - Whether Magpie's ghost ring is clear on a small screen
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
+- Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
 - Whether Piggy's new hint is clear, and whether Puffer's size choices are fun once players vary them
 - Trademark availability of the name
 
 ## Next
 
-1. Play Comet, Laser and Magpie on the Pixel, then Piggy and Puffer again with the new hints.
+1. Play Triple shot, Dandelion and Probe on the Pixel, then Comet and Laser.
 2. Decide whether the spinning ring needs a timing cue.
-3. Give it to 5 to 10 people and watch whether they press Again.
+3. Choose the next ball from the five that passed their tests: Fishbowl, Aurora, Halt, Gilder and Gannet. Halt and Gannet need real tap timing measured first.
+4. Agree the unlock ladder in the design document, then build it.
+5. Give it to 5 to 10 people and watch whether they press Again.

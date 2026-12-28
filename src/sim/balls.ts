@@ -1,6 +1,6 @@
 import { MAX_STRINGS } from './constants.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff';
 export type TapAction = 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -49,6 +49,14 @@ export interface BallTraits {
   readonly straight?: boolean;
   /** Two rings hang in the sky, and a tap before the throw swaps which one is solid. */
   readonly pair?: boolean;
+  /** The wind pushes it, and the aiming guide does not show that. Stronger wind pays more. */
+  readonly windy?: boolean;
+  /** Every sky is strewn with rocks that leave one way through. */
+  readonly rocky?: boolean;
+  /** How hard the wind over this sky pushes it, set by the round. */
+  readonly breeze?: number;
+  /** Thrown as a volley: one pull for each weight, then they all leave together. */
+  readonly volley?: readonly number[];
   readonly twin?: boolean;
   readonly cuts?: boolean;
   readonly renews?: boolean;
@@ -130,16 +138,16 @@ export const BALLS: readonly Ball[] = [
     "A gentle pull", "Slow", { gravity: 0.6, pull: 0.78 }),
   ball("Lantern", "Floaters", "later", [14, 14], ["#ffb35c", "#c4491d", "stripes", 0.8],
     "The longest aiming guide", "Very slow", { gravity: 0.5, pull: 0.72, guide: 18 }),
-  ball("Soap bubble", "Floaters", "launch", [18, 18], ["#d8f4ff", "#f3b8ec", "swirl", 0.3],
+  ball("Soap bubble", "Floaters", "later", [18, 18], ["#d8f4ff", "#f3b8ec", "swirl", 0.3],
     "The softest pull of all", "Pops if it touches the rim", { gravity: 0.38, pull: 0.66, pops: true }),
   ball("Moonlet", "Floaters", "later", [14, 14], ["#d9d5c8", "#a19b8a", "dots", 0.12],
     "Lively rim bounces, slow enough to watch", "Big", { gravity: 0.7, radius: 0.34, bounce: 0.9, pull: 0.84 }),
   ball("Cloudlet", "Floaters", "later", [11, 16], ["#ffffff", "#b8c8e6", "cracks", 0.12],
     "Strings pay extra", "Holds only 4 strings", { gravity: 0.55, pull: 0.75, maxStrings: 4 }),
-  ball("Shuttle", "Draggers", "launch", [8, 8], ["#fbf6ea", "#d0402e", "halves", 0.12],
+  ball("Shuttle", "Draggers", "later", [8, 8], ["#fbf6ea", "#d0402e", "halves", 0.12],
     "Small, and falls steeply", "Needs a hard pull", { radius: 0.24, drag: 0.03, pull: 1.3 }),
-  ball("Dandelion", "Draggers", "later", [11, 11], ["#fff7da", "#cfc48a", "dots", 0.12],
-    "Floats down almost straight", "Slow, and needs a hard pull", { gravity: 0.7, radius: 0.26, drag: 0.045, pull: 1.3 }),
+  ball("Dandelion", "Draggers", "prototype", [9, 9], ["#6b5a2c", "#fff6dc", "puff", 0.04],
+    "The harder it blows, the more each shot pays", "Wind pushes it off the arc you see", { windy: true, guide: 40 }),
   ball("Parachute", "Draggers", "later", [14, 10], ["#e9573f", "#fff4e2", "stripes", 0.12],
     "A plain make pays well", "Needs a huge pull", { drag: 0.045, pull: 1.65 }),
   ball("Wool", "Draggers", "later", [8, 8], ["#b25f8a", "#e7a9c6", "swirl", 0.12],
@@ -205,7 +213,7 @@ export const BALLS: readonly Ball[] = [
     "The ring pulls it in", "Big, and slowed by air", { radius: 0.36, drag: 0.015, magnet: 48, pull: 1.15 }),
   ball("Ghost", "Ghosts", "launch", [5, 6], ["#eaf6ff", "#9fc3e0", "plain", 0.45],
     "Slips through the rim once", "Every shot pays less", { ghost: 1 }),
-  ball("Mist", "Ghosts", "launch", [7, 7], ["#c4d8dc", "#eef8f8", "cracks", 0.3],
+  ball("Mist", "Ghosts", "later", [7, 7], ["#c4d8dc", "#eef8f8", "cracks", 0.3],
     "Never touches the rim", "Slow, and every shot pays less", { gravity: 0.6, pull: 0.78, ghost: 9 }),
   ball("Phantom", "Ghosts", "later", [5, 5], ["#5a4b8a", "#b9a6ff", "swirl", 0.3],
     "Slips through the rim once, and falls fast", "Very big, and every shot pays less", { gravity: 1.2, radius: 0.4, pull: 1.1, ghost: 1 }),
@@ -233,6 +241,10 @@ export const BALLS: readonly Ball[] = [
     "Each arc that peaks higher than the last pays far more", "Peak lower, or miss, and the climb starts again", { climbs: true, streakStep: 2 }),
   ball("Magpie", "Weavers", "prototype", [7, 7], ["#12141f", "#f4f7ff", "halves", 0.22],
     "Two rings to choose from. The harder one pays more", "Each shot pays a little less", { pair: true }),
+  ball("Triple shot", "Weavers", "prototype", [2, 5], ["#ffe3b3", "#2b1a4d", "band", 0.12],
+    "Three balls fly at once. Land them all for a big bonus", "Each is heavier, and matching arcs collide", { volley: [0.8, 1, 1.2], guide: 4 }),
+  ball("Probe", "Weavers", "prototype", [20, 16], ["#c9d3e2", "#e8963a", "band", 0.08],
+    "Every shot pays far more", "One way through the rocks, and you see only the start of your arc", { rocky: true, guide: 4 }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],

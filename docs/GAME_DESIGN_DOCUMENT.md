@@ -47,7 +47,7 @@ These multiply each other, and only pay if the ball goes in.
 | --- | --- | --- |
 | Knot | ×1.5 | Pass through the bright point where two strings cross |
 | Bank | ×2 | Bounce in off a glowing panel. It stays a swish if the ball never touches the rim |
-| High arc | ×1.5 | Climb to the top tenth of the court |
+| High arc | ×2 | Climb to the top tenth of the court |
 | Fast | ×1.25 | Throw it hard and flat. Lobs never count |
 
 **High arcs pay more than fast shots because they are harder.** In simulation, a player who lobs everything makes 49% and one who fires everything flat makes 61%. Neither beats a player who reads each ring.
@@ -111,6 +111,9 @@ There are 70 balls so far. The goal was about 60 unlockable balls, each with its
 | Puffer | Swells and shrinks while you aim. The bigger it is when you let go, the more a swish pays and the less room it has. Off the rim it pays no size bonus | How big to go for this ring |
 | Laser | Flies dead straight and bounces off the edges of the court, up to four times. Each bounce after the first pays more, up to ×5 in 75 seconds and ×16 in 5 balls | How many bounces to risk |
 | Magpie | Two rings hang in the sky, one solid and one a ghost. A tap before the throw switches them, and the ball flies straight through the ghost. The harder ring is marked, and pays ×1.5 in 75 seconds or ×2 in 5 balls | The safe ring or the brave one |
+| Triple shot | Three pulls load three balls, each heavier than the last. The third pull sends them all off in a quick ripple. Matching arcs collide. All three in triples the last one. One miss keeps the streak, two break it. In 5 balls a volley costs one ball at most | Which three arcs, and which ball takes the best one |
+| Dandelion | Wind pushes it sideways, from a breeze to a gale, and the guide does not show it. Stronger wind pays more, up to ×1.75. The weather changes one step at a time | Fire low under the wind, or trust your read and lob it |
+| Probe | Rocks fill every sky and leave one gap to the ring. Only the start of the arc is shown after the first throw. Every shot pays far more | Find the gap, then trust your hand to hit it |
 
 **Unlocking (proposed).** Feats, not grinding. The first ball in a family unlocks through a feat that hints at the family, such as "score off a raised edge" for Heavies. The other four unlock by doing well with that family.
 
@@ -141,3 +144,38 @@ There are 70 balls so far. The goal was about 60 unlockable balls, each with its
 - Are the raised and hard edges easy to tell apart at a glance?
 - Do players notice the difference between two balls in the same family without being told?
 - Are Movers worth more than their slightly lower points once people learn to tap?
+
+## Unlock ladder (proposed, not built)
+
+Every ball but Reed starts locked. A score in 75 seconds with one ball unlocks the next. The order runs from balls you can throw at once to balls that need a plan.
+
+| | Ball | Unlocks at |
+| --- | --- | --- |
+| 1 | Reed | Yours from the start |
+| 2 | Basketball | 1,500 with Reed |
+| 3 | Comet | 1,600 with Basketball |
+| 4 | Skip | 1,700 with Comet |
+| 5 | Plumb | 2,000 with Skip |
+| 6 | Drift | 2,000 with Plumb |
+| 7 | Goat | 2,200 with Drift |
+| 8 | Dandelion | 2,400 with Goat |
+| 9 | Lodestone | 2,800 with Dandelion |
+| 10 | Magpie | 2,800 with Lodestone |
+| 11 | Bounce pass | 3,200 with Magpie |
+| 12 | Buzzer beater | 3,400 with Bounce pass |
+| 13 | Puffer | 3,600 with Buzzer beater |
+| 14 | Probe | 4,000 with Puffer |
+| 15 | Loudmouth | 4,000 with Probe |
+| 16 | Triple shot | 4,500 with Loudmouth |
+| 17 | Laser | 4,500 with Triple shot |
+| 18 | Piggy | 4,500 with Laser |
+| 19 | Firecracker | 5,000 with Piggy |
+
+The targets come from 120 simulated rounds per ball. A simulated newcomer reaches each of the first five about once in two to four tries. A simulated player with the owner's hand reaches each of the last five about once in one to three tries. Real players will differ, so check these against real scores first.
+
+Rules that keep it fair:
+
+- No dead ends. An equally hard score in 5 balls counts too, and a target gets easier after several tries.
+- A challenge link always works, even with a locked ball.
+- Balls someone has already played stay unlocked.
+- Nothing is sold. Unlocks are saved only in that browser, so the player should be told so.

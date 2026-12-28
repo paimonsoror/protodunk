@@ -9,7 +9,7 @@ import { beamOut, bounceOffFloor, fly, glance } from '../sim/flight.ts';
 import { choose, throwPlan } from '../sim/player.ts';
 import { canShare, encode, Replay, toChallenge, type Challenge } from '../sim/replay.ts';
 import { Rng } from '../sim/rng.ts';
-import { Round, type Mode, type SimEvent } from '../sim/round.ts';
+import { ALL_IN, RIPPLE, Round, type Mode, type SimEvent } from '../sim/round.ts';
 import type { Ui } from '../ui/ui.ts';
 import { log } from './log.ts';
 import { bestKey, save, type Saved } from './store.ts';
@@ -17,8 +17,12 @@ import { bestKey, save, type Saved } from './store.ts';
 type Screen = 'title' | 'play' | 'paused' | 'results';
 const HINTS = {
   pull: 'Pull back anywhere, then let go',
+  rocks: 'One arc gets through the rocks. Find it',
+  wind: 'The wind will push it. Aim off to allow for it',
+  volley: 'Pull once for each ball. Each one is heavier',
+  spread: 'Matching arcs collide. Mix high and low',
   cross: 'Your shot left a string. Cross it with the next one',
-  knot: 'Thread the bright knot to double your shot',
+  knot: 'Thread the bright knot for extra points',
   tap: 'Tap once while the ball is in the air',
   arc: 'Lob it high or fire it flat for extra points',
   bank: 'Bank off the glowing panel to double your shot',
@@ -35,8 +39,9 @@ const HINTS = {
   rim: 'Hit the gold rim. A swish pays nothing',
 } as const;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'wind', 'rocks'];
 const SHOWINGS = 3;
+const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
 const newSeed = () => (Math.random() * 0xffffffff) >>> 0;
 
@@ -228,6 +233,10 @@ export class Game {
     if (this.mode !== 'play') return;
     if (this.round.launch(p.x, p.y)) {
       this.finishHint('pull');
+      if (this.round.ball.volley) {
+        if (this.round.phase === 'fly') this.finishHint('volley');
+        else this.hint('volley');
+      }
       this.audio.throwBall(p.power);
       if (this.round.ball.tap) this.hint(this.round.ball.tap === 'call' ? 'call' : 'tap');
     }
@@ -280,16 +289,21 @@ export class Game {
     court.drawRing(r.board, still, this.snapRing);
     court.drawGhost(over ? null : r.other, still, this.snapRing);
     court.drawPanel(over ? null : r.board.panel, still);
-    court.drawKnot(!over && r.knot && !r.threaded && r.phase !== 'after' ? r.knot : null, r.ball.radius + KNOT_REACH, still);
+    court.drawKnot(!over && r.knot && (r.volley.length ? !r.volley.every((f) => f.threaded || f.state === 'in' || f.state === 'out') : !r.threaded) && r.phase !== 'after' ? r.knot : null, r.ball.radius + KNOT_REACH, still);
     const flying = (r.phase === 'fly' || r.phase === 'after') && !r.gone;
-    court.drawBall(x, y, r.phase === 'aim' ? 0 : r.body.vx, still, flying, r.streak, r.ball.radius, r.swollen);
+    if (r.ball.volley && !over) this.drawVolley(pull, still, k);
+    else court.drawBall(x, y, r.phase === 'aim' ? 0 : r.body.vx, still, flying, r.streak, r.ball.radius, r.swollen);
     court.drawHammer(x, y, r.hammer && !r.gone && !over, still);
     if (r.hammer && !over && !r.gone && r.phase !== 'after') court.drawTargets(r.board);
     // A lit fuse
     if (r.ball.blast && !over && !r.gone && Math.random() < still * (flying ? 70 : 18)) court.burst(x, y + r.ball.radius * 0.8, 1, 1.3);
-    if (pull && r.phase === 'aim') this.drawGuide(pull);
+    if (pull && r.phase === 'aim') this.drawGuide(pull.x / AIM_SCALE, pull.y / AIM_SCALE);
+    // In wind the arc you aimed stays faintly in the sky, so you can see how far the ball drifts from it
+    else if (r.ball.windy && r.phase === 'fly' && r.sent) this.drawGuide(r.sent.vx, r.sent.vy, r.ball, 0.6);
+    court.drawRocks(over ? [] : r.rocks, still);
+    court.drawWind(over ? 0 : r.wind, still, !over && !r.gone && r.phase !== 'after' ? { x, y } : null);
     if (!over) this.drawExtras(x, y);
-    court.setEmpty(over, r.gone);
+    court.setEmpty(over, r.gone || !!r.ball.volley);
     court.finish(still);
     this.snapRing = false;
     this.ui.pull(this.mode === 'play' ? this.aim.pull : null);
@@ -317,24 +331,56 @@ export class Game {
     else if (r.other && live && r.phase === 'aim') {
       const { tx, ty } = r.board.brave ? r.board : r.other;
       this.ui.tag(`×${BRAVE_BONUS[r.mode]}`, this.stage.toScreen(tx, ty + 1.25), 1.15);
+    } else if (r.ball.windy && live && r.phase === 'aim') {
+      const push = r.wind < 0 ? '‹'.repeat(-r.wind) : '›'.repeat(r.wind), name = WINDS[Math.abs(r.wind)]!;
+      this.ui.tag(r.wind ? `${r.wind < 0 ? `${push} ` : ''}${name} ×${r.windPay}${r.wind > 0 ? ` ${push}` : ''}` : name, this.stage.toScreen(x, y - 0.95), 0.9 + Math.abs(r.wind) * 0.08);
+    } else if (r.lastOne && live) {
+      // Two are in, so this one is worth triple
+      const { x: bx, y: by } = r.lastOne.body;
+      this.ui.tag(`×${ALL_IN}`, this.stage.toScreen(bx, Math.min(7.4, by + 0.85)), 1.3);
     } else this.ui.tag('', null);
   }
 
-  private drawGuide(p: Pull): void {
-    const r = this.round, s = { x: r.board.ox, y: r.board.oy, vx: p.x / AIM_SCALE, vy: p.y / AIM_SCALE };
-    this.guide.length = 0;
-    if (r.ball.straight) Object.assign(s, beamOut(s.vx, s.vy));
-    let floor = 0;
-    for (let i = 0; i < Math.round(r.ball.guide * tuning.guide); i++) {
-      for (let j = 0; j < 7; j++) {
-        fly(s, r.ball, r.board, STEP);
-        if (r.board.panel) bounceOffPanel(s, r.ball.radius, r.board.panel);
-        if (bounceOffFloor(s, r.ball, floor)) floor++;
-        if (r.ball.straight) glance(s, r.ball.radius);
+  /** Balls already set are drawn back like a sling, each on the line it will take. The ones still to come wait below. */
+  private drawVolley(pull: Pull | null, still: number, k: number): void {
+    const r = this.round, { ox, oy } = r.board, set = r.volley, count = r.ball.volley!.length, last = r.lastOne;
+    const balls = Array.from({ length: count }, (_, i) => {
+      const f = set[i];
+      if (!f) {
+        const next = i - set.length;
+        return next ? { x: ox - 0.15 - next * 0.42, y: oy - 0.62, vx: 0, size: 0.5, flying: false } : { x: ox, y: oy, vx: 0, size: 1, flying: false };
       }
+      const back = (0.75 + i * 0.5) / Math.hypot(f.startX, f.startY), rest = { x: ox - f.startX * back, y: oy - f.startY * back };
+      if (f.state === 'wait') return { ...rest, vx: 0, size: 0.62, flying: false };
+      // Springs from where it was held onto its real path
+      const since = Math.max(0, r.sinceRelease - i * RIPPLE) / 12, held = since < 1 ? (1 - since) ** 2 : 0;
+      const x = f.prev.x + (f.body.x - f.prev.x) * k, y = f.prev.y + (f.body.y - f.prev.y) * k;
+      return { x: x + (rest.x - ox) * held, y: y + (rest.y - oy) * held, vx: f.body.vx, size: 1 - held * 0.38, flying: true, prize: f === last };
+    });
+    this.stage.court.drawVolley(balls, still, r.streak, r.ball.radius);
+    if (r.phase === 'aim') for (const f of set) this.drawGuide(f.body.vx, f.body.vy, f.ball, pull ? 0.6 : 0.8);
+  }
+
+  private drawGuide(vx: number, vy: number, ball = this.round.ball, strength = 1): void {
+    const r = this.round, s = { x: r.board.ox, y: r.board.oy, vx, vy };
+    // The first volley shows whole arcs, so the difference in weight can be seen. So does the first throw among rocks
+    const whole = !!ball.windy || (!!ball.rocky && !r.throws.length) || (!!ball.volley && r.throws.length === r.volley.length);
+    // The guide knows nothing about the wind. Reading that is up to the player
+    if (ball.breeze) ball = { ...ball, breeze: 0 };
+    this.guide.length = 0;
+    if (ball.straight) Object.assign(s, beamOut(s.vx, s.vy));
+    let floor = 0;
+    for (let i = 0; i < (whole ? 40 : Math.round(ball.guide * tuning.guide)); i++) {
+      for (let j = 0; j < 7; j++) {
+        fly(s, ball, r.board, STEP);
+        if (r.board.panel) bounceOffPanel(s, ball.radius, r.board.panel);
+        if (bounceOffFloor(s, ball, floor)) floor++;
+        if (ball.straight) glance(s, ball.radius);
+      }
+      if (whole && s.vy < 0 && s.y < r.board.ty) break;
       this.guide.push(s.x, s.y);
     }
-    this.stage.court.drawGuide(this.guide);
+    this.stage.court.drawGuide(this.guide, strength);
   }
   private playDemo(): void {
     const r = this.round;
@@ -369,10 +415,14 @@ export class Game {
       case 'board':
         court.newBoard();
         if (live) this.ui.ringName(round, stage.toScreen(round.board.tx, round.board.ty - 1.35));
+        if (live && round.wind) audio.gust(Math.abs(round.wind));
         this.passHint();
         this.shownPay = 0;
         if (round.pot) this.hint(round.hammer ? 'rim' : 'hammer');
         else if (round.other) this.hint('pair');
+        else if (round.ball.volley && round.throws.length) this.hint('spread');
+        else if (round.rocks.length) this.hint('rocks');
+        else if (round.wind) this.hint('wind');
         else if (round.ball.buzzer) this.hint('buzzer');
         else if (round.ball.puffs) this.hint('size');
         else if (round.ball.climbs && round.flag && !round.summit) this.hint('climb');
@@ -392,6 +442,32 @@ export class Game {
           stage.kick(-0.08, 0);
           if (live) audio.rush();
         }
+        break;
+      case 'rock':
+        court.hitRock(e.index, e.x, e.y, e.speed);
+        stage.kick(0, -Math.min(0.08, e.speed * 0.008));
+        if (live) audio.rock(e.speed);
+        buzz(10);
+        break;
+      case 'load':
+        court.burst(round.board.ox, round.board.oy, 8, 1.6);
+        if (live) audio.load(e.count - 1);
+        buzz(6);
+        break;
+      case 'leave':
+        court.burst(round.board.ox, round.board.oy, 12, 2.4);
+        if (live) audio.leave(e.index);
+        buzz(8);
+        break;
+      case 'bump':
+        court.burst(e.x, e.y, 34, 4);
+        stage.kick(0.05, -0.06);
+        if (live) {
+          audio.bump();
+          this.ui.say('Crash', '', stage.toScreen(e.x, Math.max(1.6, e.y + 1)));
+          log('bump');
+        }
+        buzz([12, 18, 26]);
         break;
       case 'bank':
         court.burst(e.x, e.y, 26, 3.2);
@@ -515,15 +591,28 @@ export class Game {
         court.burst(e.x, e.y, clean ? 40 : 14, clean ? 4.2 : 2.4);
         court.ringOut(clean ? 1 : 0.5);
         if (e.saved && e.points) court.feed(round.ball.radius);
+        if (round.rocks.length) {
+          court.crumble(round.rocks);
+          if (live) audio.crumble();
+        }
         stage.kick(round.body.vx * 0.006, clean ? -0.05 : -0.03);
         if (live) {
           audio.swish(e.note, e.grade === 'perfect');
+          if (round.lastOne) audio.rise();
           if (e.saved && e.points) audio.coin(Math.min(1, (round.ball.radius - 0.26) * 3));
-          this.ui.score(round, e, e.points || e.saved ? stage.toScreen(e.x, e.y + 1.3) : null);
+          // Below the ring while more of a volley is on its way, so the words never cover it
+          const low = round.volley.some((v) => v.state === 'fly') && e.y > 3;
+          this.ui.score(round, e, e.points || e.saved ? stage.toScreen(e.x, low ? e.y - 1.3 : e.y + 1.3) : null);
           if (e.threaded) this.finishHint('knot');
           if (e.high || e.fast) this.finishHint('arc');
           if (e.banked) this.finishHint('bank');
           if (round.board.spin) this.finishHint('spin');
+          if (round.volley.length && e.trick > 1) {
+            this.finishHint('spread');
+            audio.allIn();
+            court.burst(e.x, e.y, 90, 6.5);
+            court.ringOut(1.8);
+          }
           log('score', { grade: e.grade, points: e.points, crossed: e.crossed, knot: e.threaded, high: e.high, fast: e.fast, bank: e.banked, trick: Math.round(e.trick * 100) / 100, ring: round.board.ring });
         }
         buzz(clean ? 14 : 8);

@@ -29,7 +29,7 @@ export const PERFECT_WIDTH = 0.15;
 /** A ball that climbs this high before touching the rim is a high arc. The court is 8 high. */
 export const HIGH_ARC = 7.2;
 /** High arcs pay more than fast shots because they are harder to land. */
-export const HIGH_BONUS = 1.5;
+export const HIGH_BONUS = 2;
 /** A throw driven sideways at least this hard is fast. Sideways only, so a lob never counts. */
 export const FAST_THROW = 8.5;
 export const FAST_BONUS = 1.25;

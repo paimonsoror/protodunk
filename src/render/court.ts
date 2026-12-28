@@ -4,6 +4,7 @@ import type { Board } from '../sim/board.ts';
 import { MAX_STRINGS, RIM_THICKNESS, RING_RADIUS, STRING_PIECES } from '../sim/constants.ts';
 import { PANEL_HALF, type Panel } from '../sim/panel.ts';
 import { RINGS } from '../sim/rings.ts';
+import { MOST_ROCKS, type Rock } from '../sim/rocks.ts';
 import type { HarpString } from '../sim/strings.ts';
 import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize } from './shade.ts';
 import { THEMES, type Theme, type Tint } from './themes.ts';
@@ -12,9 +13,11 @@ import { tsl } from './tsl.ts';
 const { Fn, abs, atan, attribute, clamp, cos, dot, exp, floor, fract, length, max, min, mix, normalize, normalView, positionLocal, pow, sin, smoothstep, step, uniform, uniformArray, uv, vec2, vec3 } = tsl;
 
 const GRAINS = 2400;
-const SPRITES = 520;
+const SPRITES = 640;
+/** Wisps that ride the wind. */
+const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff'];
 
 /** Colours for small lights: sparks, guide dots, the trail, pieces of the ball itself, and gold. */
 type Kind = 0 | 1 | 2 | 3 | 4;
@@ -28,6 +31,10 @@ interface RingLook {
 }
 /** Money is gold under every sky. */
 const GOLD = [1, 0.56, 0.1] as const;
+/** Between the lightest and the heaviest ball of a volley. */
+const COPPER = '#c9501f';
+/** One ball of a volley, drawn with its own colour and its own trail. */
+interface PackBall { readonly orb: THREE.Mesh; readonly trail: { x: number; y: number }[]; spin: number }
 interface Shake { amp: number; age: number; x: number; y: number; fade: number }
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; size: number; kind: Kind }
 
@@ -62,12 +69,24 @@ export class Court {
   /** The size to grow to, and how much of a wobble the last swish left in a pig. */
   private sizeTo = 1;
   private gulp = 0;
-  private readonly faces = { pig: new THREE.Group(), puffer: new THREE.Group() };
+  private readonly faces = { pig: new THREE.Group(), puffer: new THREE.Group(), puff: new THREE.Group() };
+  private gust = 0;
+  private windy = false;
+  private readonly motes = Array.from({ length: MOTES }, () => ({ x: random(-1, 17), y: random(0, 8), depth: random(0.6, 1.3), phase: random(0, 6.28) }));
+  /** Built the first time a rocky sky is needed. */
+  private stones: THREE.Mesh[] = [];
+  private readonly jolts: { x: number; y: number }[] = Array.from({ length: MOST_ROCKS }, () => ({ x: 0, y: 0 }));
+  private crumbled = false;
+  private readonly wisps: THREE.Mesh;
+  private readonly wispAt: THREE.InstancedBufferAttribute;
+  private readonly seeds: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
   private readonly spines: THREE.Mesh;
   /** A ball with a face starts each throw upright. */
   private upright = false;
   /** Follows the real size exactly, for a ball whose size the player is timing. */
   private exact = true;
+  /** Built the first time a ball that flies in a volley is picked. */
+  private pack: PackBall[] = [];
   private readonly hammer = new THREE.Group();
   private readonly swing = { x: 0, y: 0, up: 0, age: 9 };
 
@@ -191,7 +210,7 @@ export class Court {
         return p;
       };
       const bead = new THREE.SphereGeometry(1, 16, 12), ear = new THREE.ConeGeometry(0.27, 0.5, 4), leg = new THREE.CylinderGeometry(0.17, 0.14, 0.36, 12);
-      const { pig, puffer } = this.faces;
+      const { pig, puffer, puff } = this.faces;
       add(pig, new THREE.CylinderGeometry(0.34, 0.38, 0.34, 24), second, [0, -0.08, 1.02], [Math.PI / 2, 0, 0]);
       add(pig, new THREE.BoxGeometry(0.12, 0.05, 0.5), dark, [0, 0.99, 0]);
       add(puffer, new THREE.TorusGeometry(0.13, 0.055, 10, 24), main, [0, -0.1, 1.02]);
@@ -222,7 +241,23 @@ export class Court {
       spines.setAttribute('position', new THREE.Float32BufferAttribute(place, 3));
       spines.setAttribute('normal', new THREE.Float32BufferAttribute(facing, 3));
       this.spines = add(puffer, spines, second, [0, 0, 0]);
-      for (const g of [pig, puffer]) {
+      // A seed head: little umbrellas all round, wide end out
+      {
+        const at = new THREE.Vector3(), aim = new THREE.Matrix4(), turn = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, -1, 0);
+        const umbrella = new THREE.ConeGeometry(0.1, 0.3, 5).toNonIndexed(), place: number[] = [], facing: number[] = [];
+        for (let i = 0, n = 110; i < n; i++) {
+          const y = 1 - ((i + 0.5) / n) * 2, a = i * 2.39996, flat = Math.sqrt(1 - y * y);
+          at.set(Math.cos(a) * flat, y, Math.sin(a) * flat);
+          const g = umbrella.clone().applyMatrix4(aim.compose(at.clone().multiplyScalar(1.02), turn.setFromUnitVectors(up, at), one));
+          place.push(...(g.getAttribute('position').array as Float32Array));
+          facing.push(...(g.getAttribute('normal').array as Float32Array));
+        }
+        const head = new THREE.BufferGeometry();
+        head.setAttribute('position', new THREE.Float32BufferAttribute(place, 3));
+        head.setAttribute('normal', new THREE.Float32BufferAttribute(facing, 3));
+        add(puff, head, second, [0, 0, 0]);
+      }
+      for (const g of [pig, puffer, puff]) {
         g.visible = false;
         this.orb.add(g);
       }
@@ -302,6 +337,20 @@ export class Court {
       this.star = mesh(new THREE.PlaneGeometry(1, 1), material({ colorNode: tints.knot, opacityNode: rays.mul(1.5).add(circle).add(exp(d.mul(d).mul(-26))).mul(this.starFade).clamp(0, 1) }, ADD), 2);
     }
 
+    // Wind: thin wisps, bright at the head and fading along a gently curled tail
+    this.wispAt = new THREE.InstancedBufferAttribute(new Float32Array(MOTES * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
+    {
+      const w = attribute('wisp', 'vec4'), along = uv().x, reach = positionLocal.x.sub(0.5).mul(w.z);
+      const curl = sin(along.mul(4.2).add(w.x.mul(0.7)).add(w.y.mul(2))).mul(0.07);
+      const across = clamp(abs(uv().y.sub(0.5)).mul(2).oneMinus(), 0, 1), taper = pow(along, 1.6).mul(smoothstep(1, 0.93, along));
+      this.wisps = mesh(quads(MOTES, { wisp: this.wispAt }), material({
+        positionNode: vec3(w.x.add(reach), w.y.add(curl).add(positionLocal.y.mul(0.085)), -0.02),
+        colorNode: mix(tints.trail, vec3(1, 1, 1), 0.55),
+        opacityNode: pow(across, 1.7).mul(taper).mul(w.w),
+      }, ADD), 0);
+      this.wisps.visible = false;
+    }
+
     this.spriteAt = new THREE.InstancedBufferAttribute(new Float32Array(SPRITES * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
     this.spriteKind = new THREE.InstancedBufferAttribute(new Float32Array(SPRITES), 1).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
     this.sprites = quads(SPRITES, { place: this.spriteAt, kind: this.spriteKind });
@@ -340,6 +389,16 @@ export class Court {
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
     this.upright = b.look.pattern in this.faces;
     this.exact = !b.fattens;
+    if (b.rocky && !this.stones.length) this.stones = this.carve();
+    for (const m of this.stones) m.visible = false;
+    this.wisps.visible = this.windy = !!b.windy;
+    this.gust = 0;
+    this.seeds.length = 0;
+    if (b.volley && !this.pack.length) this.pack = b.volley.map((_, i) => this.packBall(b, i, b.volley!.length));
+    for (const p of this.pack) {
+      p.orb.visible = !!b.volley;
+      p.trail.length = 0;
+    }
     this.gulp = 0;
     Object.assign(this.swing, { up: 0, age: 9 });
   }
@@ -355,10 +414,14 @@ export class Court {
     if (this.upright) this.spin = 0;
     this.born = 0;
     this.starAge = 0;
+    this.crumbled = false;
+    for (const j of this.jolts) j.x = j.y = 0;
     this.trail.length = 0;
+    for (const p of this.pack) p.trail.length = 0;
   }
   clear(): void {
     this.shakes.clear();
+    for (const p of this.pack) p.orb.visible = false;
     this.sparks.length = this.trail.length = 0;
     this.flash.age = 9;
     this.ringAge = 9;
@@ -412,6 +475,7 @@ export class Court {
   setEmpty(empty: boolean, gone: boolean): void {
     this.solid.ring.visible = !empty;
     this.orb.visible = !empty && !gone;
+    if (empty) for (const p of this.pack) p.orb.visible = false;
     if (empty) for (const w of Object.values(this.solid.walls)) w.visible = false;
   }
 
@@ -589,6 +653,47 @@ export class Court {
     });
   }
 
+  /** Darker and with more stripes as they get heavier, so the weight can be read at a glance. */
+  private packBall(b: Ball, index: number, count: number): PackBall {
+    const light = new THREE.Color(b.look.a), dark = new THREE.Color(b.look.b), c = index === 0 ? light : index === count - 1 ? dark : new THREE.Color(COPPER);
+    const stripes = index + 1, base = vec3(c.r, c.g, c.b), mark = index ? vec3(light.r, light.g, light.b) : vec3(dark.r, dark.g, dark.b);
+    const y = normalize(positionLocal).y.mul(2.6), off = stripes % 2 ? 0 : 0.5;
+    const line = smoothstep(0.25, 0.19, abs(fract(y.add(off).add(0.5)).sub(0.5))).mul(step(abs(y), stripes / 2));
+    const paint = mix(base, mark, line);
+    const orb = new THREE.Mesh(this.orb.geometry, solid(lit(paint.mul(1.25), paint.mul(0.16).add(this.tints.ballDark), this.tints.ballEdge, this.tints.light, 0.7, 60).add(paint.mul(b.look.glow))));
+    orb.frustumCulled = false;
+    orb.renderOrder = 1;
+    this.scene.add(orb);
+    return { orb, trail: [], spin: 0.4 };
+  }
+  /** Draws a whole volley. size is a share of the real size: balls that wait are drawn small. */
+  drawVolley(balls: readonly { x: number; y: number; vx: number; size: number; flying: boolean; prize?: boolean }[], dt: number, streak: number, radius: number): void {
+    this.born += dt;
+    this.orb.visible = false;
+    const pop = Math.min(1, this.born / 0.16), heat = 1 + Math.min(streak, 6) * 0.35, edge = MIDDLE.y + viewSize.value.y / 2;
+    this.pack.forEach((p, i) => {
+      const b = balls[i]!;
+      p.orb.visible = true;
+      if (b.flying) {
+        p.spin += b.vx * dt * 0.9;
+        const last = p.trail[p.trail.length - 1], gaps = last ? Math.min(4, Math.floor(Math.hypot(b.x - last.x, b.y - last.y) / 0.3)) : 0;
+        for (let k = 1; last && k <= gaps; k++) p.trail.push({ x: last.x + ((b.x - last.x) * k) / (gaps + 1), y: last.y + ((b.y - last.y) * k) / (gaps + 1) });
+        p.trail.push({ x: b.x, y: b.y });
+        while (p.trail.length > 18) p.trail.shift();
+        const above = b.y - radius - edge;
+        if (above > 0) this.sprite(b.x, edge - 0.28, 0.75 / (1 + above * 0.35), 1, 1);
+      } else p.trail.shift();
+      p.orb.position.set(b.x, b.y, 0);
+      p.orb.scale.setScalar(Math.max(0.001, radius * b.size * (b.flying ? 1 : pop * (1 + 0.25 * Math.sin(pop * Math.PI)))));
+      p.orb.rotation.set(0.45, 0.5, p.spin, 'ZXY');
+      const n = p.trail.length;
+      p.trail.forEach((t, k) => {
+        const near = Math.max(0, 18 - (n - k));
+        this.sprite(t.x, t.y, (0.2 + near * 0.024) * (b.prize ? 1.35 : 1), (near / 70) * heat * (b.prize ? 1.8 : 1), b.prize ? 4 : 2);
+      });
+    });
+  }
+
   drawKnot(at: { x: number; y: number } | null, reach: number, dt: number): void {
     this.starAge += dt;
     this.starFade.value += ((at ? 1 : 0) - this.starFade.value) * Math.min(1, dt * 14);
@@ -597,6 +702,106 @@ export class Court {
     // The circle sits at 0.55 of the half-width, and marks the distance that counts
     const arrive = 1 + 1.6 * Math.exp(-this.starAge * 9);
     this.star.scale.setScalar(((reach * 2) / 0.55) * arrive);
+  }
+
+  /**
+   * The wind over this sky, from -3 to 3: lights stream across the court, and the ball sheds seeds that fly with them.
+   * Direction, speed and length all say the same thing, so a glance is enough.
+   */
+  drawWind(wind: number, dt: number, from: { x: number; y: number } | null): void {
+    if (!this.windy) return;
+    this.gust += (wind - this.gust) * Math.min(1, dt * 3);
+    const g = this.gust, wide = viewSize.value.x / 2 + 1, left = MIDDLE.x - wide, right = MIDDLE.x + wide, force = Math.abs(g);
+    this.motes.forEach((m, i) => {
+      m.phase += dt * 1.7;
+      m.x += g * 3.1 * m.depth * dt;
+      m.y += Math.sin(m.phase) * 0.16 * dt;
+      if (m.x < left) m.x += wide * 2;
+      else if (m.x > right) m.x -= wide * 2;
+      // In still air they shrink to nothing. A negative length points the other way
+      this.wispAt.setXYZW(i, m.x, m.y, (Math.sign(g) || 1) * (0.15 + force * 0.95) * m.depth, Math.min(1, force * 1.2) * (0.2 + force * 0.07) * m.depth);
+    });
+    this.wispAt.needsUpdate = true;
+    if (from && Math.random() < dt * (3 + Math.abs(g) * 8) && this.seeds.length < 60) {
+      const a = random(0, 6.283);
+      this.seeds.push({ x: from.x + Math.cos(a) * 0.3, y: from.y + Math.sin(a) * 0.3, vx: Math.cos(a) * 0.3, vy: Math.sin(a) * 0.3 + 0.15, life: 1 });
+    }
+    for (let i = this.seeds.length; i--; ) {
+      const s = this.seeds[i]!;
+      s.vx += (g * 1.9 - s.vx) * Math.min(1, dt * 2.4);
+      s.vy += (Math.sin(s.life * 12) * 0.25 - 0.05 - s.vy) * Math.min(1, dt * 2);
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.life -= dt * 0.5;
+      if (s.life <= 0) this.seeds.splice(i, 1);
+      else {
+        const fade = Math.min(1, s.life * 2);
+        this.sprite(s.x, s.y, 0.17, fade, 1);
+        for (let k = 1; k < 4; k++) this.sprite(s.x - s.vx * 0.022 * k, s.y - 0.045 * k, 0.05, fade * 0.7, 2);
+      }
+    }
+    // The trail blows away too
+    for (const t of this.trail) t.x += g * 0.9 * dt;
+  }
+
+  /** Three shapes of rock, dented all over, each as wide as the circle a ball bounces off. */
+  private carve(): THREE.Mesh[] {
+    const { tints } = this, stone = vec3(0.17, 0.145, 0.165), pit = smoothstep(0.76, 0.99, positionLocal.length()).mul(0.75).add(0.25), speck = noise(positionLocal.xy.mul(0.35).add(positionLocal.z.mul(0.23))).r;
+    const paint = stone.mul(speck.mul(1.5).add(0.45)).mul(pit), skin = solid(lit(paint.mul(1.7), paint.mul(0.2), vec3(0.3, 0.5, 0.56), tints.light, 0.05, 8));
+    const shapes = [3, 11, 29].map((s) => {
+      const g = new THREE.SphereGeometry(1, 52, 36), p = g.getAttribute('position'), v = new THREE.Vector3();
+      const dents = Array.from({ length: 15 }, (_, i) => new THREE.Vector3(Math.sin(s * (i + 1) * 1.7), Math.cos(s * (i + 2) * 2.3), Math.sin(s + i * 4.1)).normalize());
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i);
+        let r = 0.97 + 0.07 * Math.sin(v.x * 3.1 + s) * Math.cos(v.y * 2.7 - s) + 0.025 * Math.sin(v.z * 7.3 + v.x * 5 + s) + 0.014 * Math.sin(v.x * 17 + s) * Math.sin(v.y * 15 - v.z * 13);
+        dents.forEach((d, k) => {
+          const near = v.distanceTo(d) / (0.2 + (k % 4) * 0.1);
+          if (near < 1) r -= (0.07 + (k % 4) * 0.025) * (1 - near ** 4);
+          else if (near < 1.35) r += 0.04 * (1 - (near - 1) / 0.35);
+        });
+        v.multiplyScalar(r);
+        p.setXYZ(i, v.x, v.y, v.z);
+      }
+      g.computeVertexNormals();
+      return g;
+    });
+    return Array.from({ length: MOST_ROCKS }, (_, i) => {
+      const m = new THREE.Mesh(shapes[i % 3]!, skin);
+      m.frustumCulled = m.visible = false;
+      m.renderOrder = 1;
+      this.scene.add(m);
+      return m;
+    });
+  }
+  /** Rocks tumble slowly, arrive one after another, and jolt when struck. */
+  drawRocks(rocks: readonly Rock[], dt: number): void {
+    this.stones.forEach((m, i) => {
+      const k = rocks[i], jolt = this.jolts[i]!, since = this.born - i * 0.025;
+      m.visible = !!k && !this.crumbled && since > 0;
+      if (!k || !m.visible) return;
+      const pop = Math.min(1, since / 0.22), size = k.r * pop * (1 + 0.18 * Math.sin(pop * Math.PI));
+      jolt.x *= Math.exp(-dt * 7);
+      jolt.y *= Math.exp(-dt * 7);
+      m.position.set(k.x + jolt.x, k.y + jolt.y, 0);
+      m.scale.setScalar(Math.max(0.001, size));
+      m.rotation.x += dt * (0.12 + (i % 4) * 0.05);
+      m.rotation.y += dt * (i % 2 ? 0.2 : -0.16);
+      m.rotation.z = i * 1.3;
+    });
+  }
+  hitRock(index: number, x: number, y: number, speed: number): void {
+    const m = this.stones[index], jolt = this.jolts[index];
+    if (!m || !jolt) return;
+    const dx = m.position.x - x, dy = m.position.y - y, d = Math.hypot(dx, dy) || 1, push = Math.min(0.14, speed * 0.014);
+    jolt.x += (dx / d) * push;
+    jolt.y += (dy / d) * push;
+    this.burst(x, y, 12 + Math.round(speed * 1.6), 1.2 + speed * 0.22);
+  }
+  /** The way is found, so the whole field falls to dust. */
+  crumble(rocks: readonly Rock[]): void {
+    if (this.crumbled) return;
+    this.crumbled = true;
+    for (const k of rocks) for (let i = 0; i < 12; i++) this.burst(k.x + random(-0.7, 0.7) * k.r, k.y + random(-0.7, 0.7) * k.r, 1, 1.5);
   }
 
   /** This ball's own shot clock: a circle of dots that empties as time runs out. */
@@ -618,11 +823,11 @@ export class Court {
     for (let y = e.bottom + 0.5; y < e.top; y += 0.5) for (const x of [e.left, e.right]) this.sprite(x, y, 0.13, strength, 3);
   }
 
-  drawGuide(points: readonly number[]): void {
+  drawGuide(points: readonly number[], strength = 1): void {
     const n = points.length / 2;
     for (let i = 0; i < n; i++) {
       const f = ((i + 1) * 11) / Math.max(11, n);
-      this.sprite(points[i * 2]!, points[i * 2 + 1]!, 0.34 - f * 0.012, 1 - f * 0.05, 1);
+      this.sprite(points[i * 2]!, points[i * 2 + 1]!, (0.34 - f * 0.012) * (0.7 + strength * 0.3), (1 - f * 0.05) * strength, 1);
     }
   }
 

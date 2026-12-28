@@ -156,6 +156,36 @@ export class Audio {
     this.ring(over ? 784 : 1175, 0.35, 0.1, [[1, 1], [2.01, 0.4], [3.9, 0.12]]);
     this.ring(over ? 1175 : 784, 0.5, 0.1, [[1, 1], [2.01, 0.4], [3.9, 0.12]], 0.07);
   }
+  /** One ball of a volley clicks into place, higher each time. */
+  load(index: number): void {
+    this.ring([392, 494, 587][index] ?? 587, 0.3, 0.13, [[1, 1], [2.4, 0.4], [4.1, 0.2]]);
+  }
+  leave(index: number): void {
+    this.air(300 + index * 120, 1000 + index * 350, 0.15, 0.13);
+    this.ring([196, 247, 294][index] ?? 294, 0.4, 0.1, [[1, 1], [2, 0.4]]);
+  }
+  /** Two balls knock together, like wood. */
+  bump(): void {
+    this.ring(640, 0.12, 0.24, [[1, 1], [1.63, 0.6], [2.9, 0.3]]);
+    this.ring(480, 0.16, 0.18, [[1, 1], [1.71, 0.5]], 0.02);
+  }
+  /** The whole volley went in. */
+  allIn(): void {
+    [587, 740, 880, 1175].forEach((f, i) => this.ring(f, 1.1, 0.13, [[1, 1], [2.005, 0.35], [3.01, 0.12]], i * 0.055));
+  }
+  /** The wind over a new sky, louder and higher the harder it blows. */
+  gust(strength: number): void {
+    this.air(180 + strength * 60, 420 + strength * 260, 0.7 + strength * 0.2, 0.05 + strength * 0.05);
+  }
+  /** A dull knock on stone. */
+  rock(speed: number): void {
+    const loud = Math.min(0.3, 0.08 + speed * 0.02);
+    this.ring(210, 0.14, loud, [[1, 1], [1.41, 0.7], [2.3, 0.4], [3.7, 0.2]]);
+    this.air(900, 300, 0.12, loud * 0.8);
+  }
+  crumble(): void {
+    this.air(700, 120, 0.6, 0.16);
+  }
   hammer(up: boolean): void {
     this.ring(up ? 294 : 220, 0.3, 0.14, [[1, 1], [2.4, 0.5], [4.1, 0.2]]);
     if (up) this.ring(440, 0.4, 0.12, [[1, 1], [2.4, 0.4]], 0.08);

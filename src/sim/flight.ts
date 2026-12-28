@@ -20,7 +20,7 @@ export const MOST_BOUNCES = 4;
  */
 export function fly(s: Body, ball: Ball, b: Board, h: number): void {
   const speed = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
-  let ax = -ball.drag * speed * s.vx - ball.curve * s.vy;
+  let ax = -ball.drag * speed * s.vx - ball.curve * s.vy + (ball.breeze ?? 0);
   let ay = -GRAVITY * (s.vy < 0 ? ball.fallGravity : ball.gravity) - ball.drag * speed * s.vy + ball.curve * s.vx;
   if (ball.magnet) {
     const dx = b.tx - s.x;

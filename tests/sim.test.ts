@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { BALLS, FAMILIES } from '../src/sim/balls.ts';
 import { makeBoard, makeSecond, PAIR_GAP } from '../src/sim/board.ts';
-import { AIM_SCALE, BEAM_SPEED, BRAVE_BONUS, HZ, RING_RADIUS, STEP } from '../src/sim/constants.ts';
+import { AIM_SCALE, BEAM_SPEED, BRAVE_BONUS, HIGH_BONUS, HZ, RING_RADIUS, STEP } from '../src/sim/constants.ts';
 import { arrive, fly } from '../src/sim/flight.ts';
 import { choose, options, throwPlan, type Plan } from '../src/sim/player.ts';
 import { decode, encode, Replay, toChallenge, verify } from '../src/sim/replay.ts';
 import { RINGS } from '../src/sim/rings.ts';
+import { gapTo, waysIn } from '../src/sim/rocks.ts';
 import { Rng } from '../src/sim/rng.ts';
-import { BOUNCE_PAY, ROUND_TICKS, Round, type SimEvent } from '../src/sim/round.ts';
+import { ALL_IN, BOUNCE_PAY, RIPPLE, ROUND_TICKS, Round, type OldRules, type SimEvent } from '../src/sim/round.ts';
 import { RUN_PAY } from '../src/sim/run-pay.ts';
+import { GALE, WIND_BONUS, windAt } from '../src/sim/wind.ts';
 
-function playRound(seed: number, ballId: string, error = 0.3, rules?: 3 | 4): Round {
+function playRound(seed: number, ballId: string, error = 0.3, rules?: OldRules): Round {
   const r = new Round(seed, ballId, { rules });
   const rng = new Rng(seed + 1);
   let ready = 0;
@@ -43,17 +45,17 @@ function perfectShot(r: Round): Extract<SimEvent, { type: 'score' }> {
 }
 
 describe('balls', () => {
-  it('has 70 different balls: at least 5 in each family, 24 for launch and 16 in the prototype', () => {
-    expect(new Set(BALLS.map((b) => b.id)).size).toBe(70);
+  it('has 72 different balls: at least 5 in each family, 24 for launch and 19 in the prototype', () => {
+    expect(new Set(BALLS.map((b) => b.id)).size).toBe(72);
     expect(BALLS.filter((b) => b.stage !== 'later')).toHaveLength(24);
-    expect(BALLS.filter((b) => b.stage === 'prototype')).toHaveLength(16);
+    expect(BALLS.filter((b) => b.stage === 'prototype')).toHaveLength(19);
     for (const f of Object.keys(FAMILIES)) {
       expect(BALLS.filter((b) => b.family === f).length).toBeGreaterThanOrEqual(5);
       expect(BALLS.filter((b) => b.family === f && b.stage !== 'later').length).toBeGreaterThanOrEqual(1);
     }
-    expect(BALLS.filter((b) => b.stage === 'prototype').map((b) => b.name).sort()).toEqual(['Basketball', 'Bounce pass', 'Buzzer beater', 'Comet', 'Drift', 'Firecracker', 'Goat', 'Laser', 'Lodestone', 'Loudmouth', 'Magpie', 'Piggy', 'Plumb', 'Puffer', 'Reed', 'Skip']);
+    expect(BALLS.filter((b) => b.stage === 'prototype').map((b) => b.name).sort()).toEqual(['Basketball', 'Bounce pass', 'Buzzer beater', 'Comet', 'Dandelion', 'Drift', 'Firecracker', 'Goat', 'Laser', 'Lodestone', 'Loudmouth', 'Magpie', 'Piggy', 'Plumb', 'Probe', 'Puffer', 'Reed', 'Skip', 'Triple shot']);
     const rules = BALLS.map(({ id: _i, name: _n, look: _l, strength: _s, weakness: _w, family: _f, stage: _t, makePoints: _m, stringPoints: _p, ...traits }) => JSON.stringify(traits));
-    expect(new Set(rules).size).toBe(70);
+    expect(new Set(rules).size).toBe(72);
   });
   it('never pays any ball less in 5 balls than in 75 seconds', () => {
     for (const b of BALLS) expect(RUN_PAY[b.id], b.id).toBeGreaterThanOrEqual(1);
@@ -63,7 +65,8 @@ describe('balls', () => {
     expect(r.ball.radius).toBeLessThan(RING_RADIUS);
     let made = 0;
     for (let i = 0; i < 12; i++) {
-      const plan = options(r).sort((a, b) => b.room - a.room)[0];
+      // Three of the same arc would collide, so a volley is planned as one
+      const plan = r.ball.volley ? choose(r, 'safe', new Rng(i)) : options(r).sort((a, b) => b.room - a.room)[0];
       expect(plan).toBeDefined();
       r.launch(Math.round(plan!.vx * AIM_SCALE), Math.round(plan!.vy * AIM_SCALE));
       do {
@@ -91,7 +94,7 @@ describe('fairness', () => {
     for (let s = 0; s < 50; s++) for (let i = 0; i < 3; i++) expect(makeBoard(s, i).ring).toBe('normal');
   });
   it('draws the guide along the path the ball really takes', () => {
-    for (const b of BALLS.filter((x) => !x.walls && !x.ceiling && !x.straight)) {
+    for (const b of BALLS.filter((x) => !x.walls && !x.ceiling && !x.straight && !x.volley && !x.windy)) {
       const r = new Round(9, b.id, { endless: true });
       const plan = options(r)[0]!;
       const x = Math.round(plan.vx * AIM_SCALE), y = Math.round(plan.vy * AIM_SCALE);
@@ -112,7 +115,7 @@ describe('scoring', () => {
     const r = new Round(3, 'reed', { endless: true });
     const s = perfectShot(r);
     expect(s.grade).toBe('perfect');
-    expect(s.points).toBe(Math.round(30 * (s.high ? 1.5 : 1) * (s.fast ? 1.25 : 1)));
+    expect(s.points).toBe(Math.round(30 * (s.high ? HIGH_BONUS : 1) * (s.fast ? 1.25 : 1)));
     expect(r.streak).toBe(1);
     expect(r.multiplier).toBe(1.5);
   });
@@ -148,7 +151,7 @@ describe('scoring', () => {
           for (const e of r.takeEvents()) if (e.type === 'score' && e.threaded && e.grade !== 'rim') {
             const q = e.grade === 'perfect' ? 3 : 2;
             const bonus = { normal: 1, wide: 1, soft: 1, tight: 1.5, lip: 1.25, hard: 1.25, spin: 1.5 }[r.board.ring];
-            const extra = (e.high ? 1.5 : 1) * (e.fast ? 1.25 : 1) * (e.banked ? 2 : 1);
+            const extra = (e.high ? (rules ? 1.5 : HIGH_BONUS) : 1) * (e.fast ? 1.25 : 1) * (e.banked ? 2 : 1);
             expect(e.points).toBe(Math.round(q * (10 + 10 * e.crossed) * bonus * before * knot * extra));
             seen++;
           }
@@ -214,14 +217,14 @@ describe('high arcs and fast shots', () => {
   const QUALITY = { miss: 0, rim: 1, swish: 2, perfect: 3 };
   const seeds = Array.from({ length: 60 }, (_, i) => i * 97 + 3);
 
-  it('pays ×1.5 for a high arc and ×1.25 for a fast shot', () => {
+  it('pays ×2 for a high arc and ×1.25 for a fast shot', () => {
     let highs = 0, fasts = 0, plain = 0;
     for (const s of seeds) {
-      for (const want of [(p: Plan) => p.bonus === 1.5, (p: Plan) => p.bonus === 1.25, (p: Plan) => p.bonus === 1]) {
+      for (const want of [(p: Plan) => p.bonus === HIGH_BONUS, (p: Plan) => p.bonus === 1.25, (p: Plan) => p.bonus === 1]) {
         const made = shoot(s, want);
         if (!made) continue;
         const { e, r } = made;
-        expect(e.points).toBe(Math.round(QUALITY[e.grade] * 10 * (e.high ? 1.5 : 1) * (e.fast ? 1.25 : 1)));
+        expect(e.points).toBe(Math.round(QUALITY[e.grade] * 10 * (e.high ? HIGH_BONUS : 1) * (e.fast ? 1.25 : 1)));
         expect([r.stats.highs, r.stats.fasts]).toEqual([Number(e.high), Number(e.fast)]);
         if (e.high) highs++;
         else if (e.fast) fasts++;
@@ -278,7 +281,7 @@ describe('panels', () => {
       if (e?.type !== 'score' || !e.banked) continue;
       scored++;
       const q = { miss: 0, rim: 1, swish: 2, perfect: 3 }[e.grade];
-      expect(e.points).toBe(Math.round(q * 10 * 2 * (e.high ? 1.5 : 1) * (e.fast ? 1.25 : 1)));
+      expect(e.points).toBe(Math.round(q * 10 * 2 * (e.high ? HIGH_BONUS : 1) * (e.fast ? 1.25 : 1)));
       // The string bends where the ball turned back
       const s = r.strings[0]!.points;
       let sharpest = 1;
@@ -445,7 +448,7 @@ describe('magpie', () => {
           do r.step(); while (r.phase === 'fly');
           for (const e of r.takeEvents()) if (e.type === 'score') {
             const quality = e.grade === 'rim' ? 1 : e.grade === 'swish' ? 2 : r.ball.perfectQuality;
-            const plain = quality * (r.ball.makePoints + r.ball.stringPoints * e.crossed) * before * RINGS[ring].bonus * (e.threaded ? 1.5 : 1) * (e.high ? 1.5 : 1) * (e.fast ? 1.25 : 1) * (e.banked ? 2 : 1) * (mode === 'balls' ? RUN_PAY.magpie! : 1);
+            const plain = quality * (r.ball.makePoints + r.ball.stringPoints * e.crossed) * before * RINGS[ring].bonus * (e.threaded ? 1.5 : 1) * (e.high ? HIGH_BONUS : 1) * (e.fast ? 1.25 : 1) * (e.banked ? 2 : 1) * (mode === 'balls' ? RUN_PAY.magpie! : 1);
             const more = Math.round((e.points / plain) * 20) / 20;
             expect(more).toBe(brave ? BRAVE_BONUS[mode] : 1);
             paid.add(more);
@@ -581,7 +584,7 @@ describe('spinning ring', () => {
       if (e?.type !== 'score') continue;
       made++;
       const q = { miss: 0, rim: 1, swish: 2, perfect: 3 }[e.grade];
-      expect(e.points).toBe(Math.round(q * 10 * 1.5 * (e.high ? 1.5 : 1) * (e.fast ? 1.25 : 1)));
+      expect(e.points).toBe(Math.round(q * 10 * 1.5 * (e.high ? HIGH_BONUS : 1) * (e.fast ? 1.25 : 1)));
     }
     expect(made).toBeGreaterThanOrEqual(36);
   });
@@ -963,6 +966,252 @@ describe('balls with a trick', () => {
   });
 });
 
+describe('dandelion', () => {
+  const at = (r: Round, breeze: number) => Object.create(r, { ball: { value: { ...r.ball, breeze } } }) as Round;
+  const throwAt = (r: Round, p: Plan) => {
+    r.launch(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE));
+    const seen: SimEvent[] = [];
+    while (r.phase !== 'aim') {
+      r.step();
+      seen.push(...r.takeEvents());
+    }
+    return seen.flatMap((e) => (e.type === 'score' ? [e] : []))[0];
+  };
+  it('starts still, then has weather that builds and turns one step at a time, the same for the same seed', () => {
+    const met = new Set<number>();
+    for (let seed = 1; seed <= 40; seed++) {
+      let last = windAt(seed, 0);
+      expect(last).toBe(0);
+      expect(Math.abs(windAt(seed, 1))).toBe(1);
+      for (let i = 1; i < 60; i++) {
+        const w = windAt(seed, i);
+        expect(Math.abs(w)).toBeLessThanOrEqual(GALE);
+        expect(Math.abs(w - last)).toBeLessThanOrEqual(1);
+        expect(windAt(seed, i)).toBe(w);
+        met.add(w);
+        last = w;
+      }
+    }
+    expect([...met].sort((a, b) => a - b)).toEqual([-3, -2, -1, 0, 1, 2, 3]);
+  });
+  it('misses when the wind is ignored, and scores when it is allowed for', () => {
+    let blind = 0, wise = 0, all = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const a = new Round(seed, 'dandelion', { endless: true }), b = new Round(seed, 'dandelion', { endless: true });
+      for (let i = 0; i < 12; i++) {
+        const middle = (r: Round) => options(r, 9).filter((p) => !p.banked).sort((x, y) => Math.abs(x.top - 6) - Math.abs(y.top - 6))[0]!;
+        const strong = Math.abs(a.wind) >= 2, foolish = middle(at(a, 0)), clever = middle(b);
+        const one = throwAt(a, foolish), two = throwAt(b, clever);
+        if (!strong) continue;
+        all++;
+        if (one) blind++;
+        if (two) wise++;
+      }
+    }
+    expect(all).toBeGreaterThan(30);
+    // Short throws can still drop in
+    expect(blind / all).toBeLessThan(0.3);
+    expect(wise / all).toBeGreaterThan(0.85);
+  });
+  it('pays more in stronger wind, and nothing extra when it is calm', () => {
+    const paid = new Map<number, number>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const r = new Round(seed, 'dandelion', { endless: true });
+      for (let i = 0; i < 12; i++) {
+        const strength = Math.abs(r.wind), s = throwAt(r, options(r, 9).sort((x, y) => y.room - x.room)[0]!);
+        if (s) paid.set(strength, s.trick);
+      }
+    }
+    for (const [strength, trick] of paid) expect(trick).toBe(1 + WIND_BONUS * strength);
+    expect(paid.size).toBe(4);
+  });
+  it('leaves a throw possible in every sky, however hard it blows', () => {
+    for (let seed = 1; seed <= 12; seed++) for (const mode of ['time', 'balls'] as const) {
+      const r = new Round(seed, 'dandelion', { mode });
+      for (let i = 0; i < 20; i++) for (const side of [-1, 1]) {
+        const board = makeBoard(seed, i, mode === 'balls'), wind = side * (RINGS[board.ring].wall ? GALE - 1 : GALE);
+        // A spinning ring can be waited for
+        if (board.spin) continue;
+        const there = Object.create(r, { ball: { value: { ...r.ball, breeze: wind } }, board: { value: board } }) as Round;
+        expect(options(there, 14).length, `seed ${seed} board ${i} wind ${wind}`).toBeGreaterThan(0);
+      }
+    }
+  });
+  it('blows no other ball about, and replays from a link', () => {
+    expect(new Round(3, 'reed').wind).toBe(0);
+    const r = playRound(12, 'dandelion');
+    expect(r.score).toBeGreaterThan(0);
+    expect(verify(decode(encode(toChallenge(r)))!)).toBe(true);
+  });
+});
+
+describe('triple shot', () => {
+  const WEIGHTS = [0.8, 1, 1.2];
+  /** The arc this far between the lowest and the highest possible, for the ball about to be loaded. */
+  const arc = (r: Round, share: number) => {
+    const direct = options(r, 9).filter((p) => !p.banked), tops = direct.map((p) => p.top);
+    const height = Math.min(...tops) + (Math.max(...tops) - Math.min(...tops)) * share;
+    return direct.sort((a, b) => Math.abs(a.top - height) - Math.abs(b.top - height))[0];
+  };
+  const load = (r: Round, heights: readonly number[]): boolean => heights.every((h) => {
+    const p = arc(r, h);
+    return !!p && r.launch(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE));
+  });
+  const land = (r: Round): SimEvent[] => {
+    const seen: SimEvent[] = [];
+    while (r.phase !== 'aim' && r.phase !== 'over') {
+      r.step();
+      seen.push(...r.takeEvents());
+    }
+    return seen;
+  };
+  const crashes = (heights: readonly number[]) => {
+    let hit = 0, all = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const r = new Round(seed, 'triple-shot', { endless: true });
+      if (r.board.panel || r.board.spin || !load(r, heights)) continue;
+      all++;
+      if (land(r).some((e) => e.type === 'bump')) hit++;
+    }
+    expect(all).toBeGreaterThan(20);
+    return hit / all;
+  };
+
+  it('holds two balls back and sends all three off with the third', () => {
+    const r = new Round(3, 'triple-shot', { endless: true });
+    for (let i = 0; i < 3; i++) {
+      expect(r.phase).toBe('aim');
+      expect(r.volley).toHaveLength(i);
+      expect(r.ball.gravity).toBe(WEIGHTS[i]);
+      expect(r.ball.fallGravity).toBe(WEIGHTS[i]);
+      expect(load(r, [0.5])).toBe(true);
+      for (let k = 0; k < 30 && i < 2; k++) r.step();
+    }
+    expect(r.phase).toBe('fly');
+    expect(r.stats.throws).toBe(3);
+  });
+  it('flies every ball exactly along its own guide', () => {
+    const r = new Round(9, 'triple-shot', { endless: true });
+    load(r, [1, 0.5, 0]);
+    const guides = r.volley.map((f) => ({ ...f.body })), left = [0, 0, 0];
+    for (let i = 0; i < 70; i++) {
+      r.step();
+      r.volley.forEach((f, k) => {
+        if (f.state === 'wait') return;
+        left[k]!++;
+        fly(guides[k]!, { ...f.ball, gravity: WEIGHTS[k]!, fallGravity: WEIGHTS[k]! }, r.board, STEP);
+        expect([f.body.x, f.body.y]).toEqual([guides[k]!.x, guides[k]!.y]);
+      });
+    }
+    // One, two, three
+    expect(left).toEqual([70, 70 - RIPPLE, 70 - RIPPLE * 2]);
+  });
+  it('makes matching arcs collide, and lets spread arcs pass', () => {
+    expect(crashes([0.5, 0.5, 0.5])).toBeGreaterThan(0.8);
+    expect(crashes([1, 1, 1])).toBeGreaterThan(0.8);
+    expect(crashes([1, 0.5, 0])).toBeLessThan(0.1);
+  });
+  it('can reach every ring with every weight', () => {
+    for (let seed = 1; seed <= 12; seed++) for (const mode of ['time', 'balls'] as const) {
+      const r = new Round(seed, 'triple-shot', { mode });
+      for (const ball of [0, 1, 2]) for (let i = 0; i < 16; i++) {
+        const board = makeBoard(seed, i, mode === 'balls');
+        const there = Object.create(r, { ball: { value: r.weigh(ball) }, board: { value: board } }) as Round;
+        expect(options(there, 14).length, `seed ${seed} board ${i} ball ${ball}`).toBeGreaterThan(0);
+      }
+    }
+  });
+  it('triples the last ball when all three go in, and a knock is never a swish', () => {
+    let full = 0, knocked = 0;
+    for (let seed = 1; seed < 80; seed++) {
+      const r = new Round(seed, 'triple-shot', { endless: true });
+      if (!load(r, seed % 2 ? [1, 0.5, 0] : [0.5, 0.5, 0.5])) continue;
+      const flown = r.volley, seen = land(r), scores = seen.flatMap((e) => (e.type === 'score' ? [e] : [])), bumps = seen.filter((e) => e.type === 'bump').length;
+      scores.forEach((e, i) => expect(e.trick).toBe(i === 2 ? ALL_IN : 1));
+      expect(scores.reduce((a, e) => a + e.points, 0)).toBe(r.haul);
+      if (scores.length === 3) full++;
+      if (bumps && scores.length) {
+        knocked++;
+        expect(flown.filter((f) => f.touched).length).toBeGreaterThanOrEqual(2);
+        expect(scores.filter((e) => e.grade === 'rim').length).toBeGreaterThanOrEqual(flown.filter((f) => f.touched && f.state === 'in').length);
+      }
+    }
+    expect(full).toBeGreaterThan(5);
+    expect(knocked).toBeGreaterThan(3);
+  });
+  it('costs one ball for a volley with any miss, and none when all go in', () => {
+    const r = new Round(4, 'triple-shot', { mode: 'balls' });
+    for (let i = 0; i < 3; i++) r.launch(-140, 60);
+    land(r);
+    expect(r.ballsLeft).toBe(4);
+    let clean = 0;
+    for (let seed = 1; seed < 40; seed++) {
+      const q = new Round(seed, 'triple-shot', { mode: 'balls' });
+      if (!load(q, [1, 0.5, 0])) continue;
+      const makes = land(q).filter((e) => e.type === 'score').length;
+      expect(q.ballsLeft).toBe(makes === 3 ? 5 : 4);
+      if (makes === 3) clean++;
+    }
+    expect(clean).toBeGreaterThan(5);
+  });
+  it('forgives the first miss in a volley, and breaks the streak on the second', () => {
+    let once = 0, twice = 0;
+    for (let seed = 1; seed < 60; seed++) for (const bad of [1, 2]) {
+      const r = new Round(seed, 'triple-shot', { endless: true });
+      r.streak = 3;
+      for (let i = 0; i < 3; i++) {
+        if (i < bad) r.launch(-140, 60);
+        else load(r, [i === 1 ? 1 : 0]);
+      }
+      if (r.phase !== 'fly') continue;
+      const scores = land(r).flatMap((e) => (e.type === 'score' ? [e] : []));
+      if (scores.length !== 3 - bad || scores.some((e) => e.grade === 'rim')) continue;
+      if (bad === 1) {
+        once++;
+        expect(r.streak).toBe(5);
+      } else {
+        twice++;
+        expect(r.streak).toBeLessThanOrEqual(1);
+      }
+    }
+    expect(once).toBeGreaterThan(5);
+    expect(twice).toBeGreaterThan(5);
+  });
+  it('fires whatever is loaded when the time runs out, and still replays exactly', () => {
+    for (const loaded of [1, 2]) {
+      const r = new Round(8, 'triple-shot');
+      while (r.tick < ROUND_TICKS - 40) r.step();
+      load(r, [1, 0.5].slice(0, loaded));
+      expect(r.phase).toBe('aim');
+      const seen: SimEvent[] = [];
+      while (r.phase !== 'over') {
+        r.step();
+        seen.push(...r.takeEvents());
+      }
+      expect(seen.filter((e) => e.type === 'leave')).toHaveLength(loaded);
+      // Only a full volley earns the triple
+      for (const e of seen) if (e.type === 'score') expect(e.trick).toBe(1);
+      expect(seen.filter((e) => e.type === 'score').every((e) => e.type === 'score' && e.buzzer)).toBe(true);
+      expect(verify(decode(encode(toChallenge(r)))!)).toBe(true);
+    }
+  });
+  it('replays whole rounds from a link, in both modes', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const r = new Round(77, 'triple-shot', { mode }), rng = new Rng(5);
+      let ready = 0;
+      while (r.phase !== 'over') {
+        if (r.phase === 'aim' && ready++ > 100) {
+          throwPlan(r, choose(r, 'read', rng, 5), 0.5, rng);
+          ready = 0;
+        }
+        r.step();
+      }
+      expect(r.score).toBeGreaterThan(0);
+      expect(verify(decode(encode(toChallenge(r)))!)).toBe(true);
+    }
+  });
+});
+
 describe('five balls', () => {
   it('has no clock and ends on the fifth miss', () => {
     const r = new Round(5, 'reed', { mode: 'balls' });
@@ -1061,17 +1310,99 @@ describe('replays', () => {
   });
   it('matches the recorded result on every engine', () => {
     // If this changes, old challenge links stop working. Raise the link version when that is intended.
-    const result = (rules?: 3 | 4) => {
+    const result = (rules?: OldRules) => {
       const r = playRound(2026, 'reed', 0.2, rules);
       return { score: r.score, throws: r.stats.throws, strings: r.drawing.length };
     };
     expect(result(4)).toEqual({ score: 15856, strings: 30, throws: 32 });
+    expect(result(5)).toEqual({ score: 14376, strings: 30, throws: 32 });
     expect(result()).toMatchInlineSnapshot(`
       {
-        "score": 14376,
+        "score": 16197,
         "strings": 30,
         "throws": 32,
       }
     `);
+  });
+});
+
+describe('probe', () => {
+  // The sky moves on without a throw, which only a test needs
+  const skies = (seeds: number, each: (r: Round) => void) => {
+    for (let seed = 1; seed <= seeds; seed++) {
+      const r = new Round(seed * 7919, 'probe', { endless: true }), next = () => (r as unknown as { nextBoard(): void }).nextBoard();
+      for (let i = 0; i < 16; i++) {
+        each(r);
+        next();
+      }
+    }
+  };
+  const throwIt = (r: Round, vx: number, vy: number): SimEvent[] => {
+    r.launch(Math.round(vx * AIM_SCALE), Math.round(vy * AIM_SCALE));
+    const seen: SimEvent[] = [];
+    while (r.phase === 'fly') {
+      r.step();
+      seen.push(...r.takeEvents());
+    }
+    return seen;
+  };
+  it('leaves exactly one gap with a clean way in, and no panel or funnel to go round it', () => {
+    skies(25, (r) => {
+      expect(r.way).not.toBeNull();
+      expect(r.board.panel).toBeNull();
+      expect(r.board.ring).not.toBe('soft');
+      expect(r.rocks.length).toBeGreaterThanOrEqual(5);
+      // Neighbouring arcs that all get through share one gap. A gap of arcs that clip the rim is only a lucky escape
+      let gaps = 0, open = false, counted = false;
+      for (const w of waysIn(r.ball, r.board)) {
+        const through = r.rocks.every((k) => gapTo(k, w.path) > r.ball.radius);
+        if (!through || !open) counted = false;
+        if (through && w.clean && !counted) {
+          gaps++;
+          counted = true;
+        }
+        open = through;
+      }
+      expect(gaps).toBe(1);
+      expect(Math.min(...r.rocks.map((k) => gapTo(k, r.way!.path)))).toBeGreaterThan(r.ball.radius + 0.2);
+    });
+  });
+  it('swishes when the secret arc is thrown at a still ring', () => {
+    let thrown = 0;
+    for (let seed = 1; seed <= 14; seed++) {
+      const r = new Round(seed * 31, 'probe', { endless: true });
+      for (let i = 0; i < 12; i++) {
+        while (r.phase !== 'aim') r.step();
+        r.takeEvents();
+        const still = !r.board.spin, seen = throwIt(r, r.way!.vx, r.way!.vy);
+        if (!still) continue;
+        thrown++;
+        expect(seen.find((e) => e.type === 'score')).toMatchObject({ grade: expect.stringMatching(/swish|perfect/) });
+        expect(seen.some((e) => e.type === 'rock')).toBe(false);
+      }
+    }
+    expect(thrown).toBeGreaterThan(100);
+  });
+  it('bounces off a rock, and never pays a swish after one', () => {
+    let hits = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const r = new Round(seed * 97, 'probe', { endless: true });
+      while (r.phase !== 'aim') r.step();
+      r.takeEvents();
+      const blocked = waysIn(r.ball, r.board).find((w) => r.rocks.some((k) => gapTo(k, w.path) < r.ball.radius - 0.1));
+      if (!blocked) continue;
+      const seen = throwIt(r, blocked.vx, blocked.vy);
+      expect(seen.some((e) => e.type === 'rock')).toBe(true);
+      hits++;
+      const score = seen.find((e) => e.type === 'score');
+      if (score) expect(score).toMatchObject({ grade: 'rim' });
+    }
+    expect(hits).toBeGreaterThan(20);
+  });
+  it('only ever hangs a knot on the way through, and no other ball meets rocks', () => {
+    skies(12, (r) => {
+      if (r.knot) expect(gapTo({ ...r.knot, r: 0 }, r.way!.path)).toBeLessThan(1);
+    });
+    for (const b of BALLS) if (!b.rocky) expect(new Round(3, b.id).rocks).toEqual([]);
   });
 });

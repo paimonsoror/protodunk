@@ -58,6 +58,8 @@ function playBall(id: string, error: number, first: number, rounds: number): Res
       }
       if (r.phase === 'aim' && ready++ > HZ * wait) {
         throwPlan(r, choose(r, 'read', rng, 7), error, rng);
+        // The next ball of a volley follows a little sooner
+        if (r.volley.length) ready = HZ * 0.5;
       }
       r.step();
     }
