@@ -154,6 +154,10 @@ export class Round {
     const u = this.ball.buzzer ? this.held / (this.ball.buzzer * HZ) : 0;
     return 1 + BUZZER_BONUS * u * u;
   }
+  /** The last arc went as high as counts, so no arc can beat it and the next climb starts from the bottom. */
+  get summit(): boolean {
+    return !!this.ball.climbs && this.flag >= COURT_H;
+  }
   get maxSpeed(): number {
     return MAX_SPEED * this.ball.pull;
   }

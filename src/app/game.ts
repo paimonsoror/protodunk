@@ -271,7 +271,7 @@ export class Game {
   private drawExtras(x: number, y: number): void {
     const r = this.round, { court } = this.stage, live = this.mode === 'play';
     if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
-    if (r.ball.climbs && r.flag) court.drawLine(r.flag, 0.5);
+    if (r.ball.climbs && r.flag && !r.summit) court.drawLine(r.flag, 0.5);
     const { buzzer } = r.ball;
     const clock = !!buzzer && live && r.phase === 'aim';
     if (clock) {
@@ -333,7 +333,7 @@ export class Game {
         this.passHint();
         this.shownPay = 0;
         if (round.ball.buzzer) this.hint('buzzer');
-        else if (round.ball.climbs && round.flag) this.hint('climb');
+        else if (round.ball.climbs && round.flag && !round.summit) this.hint('climb');
         else if (round.ball.dribble) this.hint('bounce');
         else if (round.strings.some((h) => round.atRisk(h))) this.hint('blast');
         else if (round.board.panel) this.hint('bank');

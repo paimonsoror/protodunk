@@ -4,6 +4,7 @@ Newest first. "Proposed" means built that way for now and open to change.
 
 | # | Date | Decision | Status | Main reason | What would reverse it |
 | --- | --- | --- | --- | --- | --- |
+| 41 | 2026-12-28 | Piggy and Bubblegum stay out for now | Proposed | Piggy pays best if you never choose to smash it, so its choice is false. In 5 balls, Bubblegum pays small bubbles better than big ones, the opposite of its promise | A fix makes the choice real |
 | 40 | 2026-12-27 | Buzzer beater, Bounce pass, Loudmouth and Goat join the prototype. Beach ball, Banker, Plummet and Kite move to later waves, which keeps 24 at launch | Proposed | Each changes what a player does, not only the numbers. Two inventor agents proposed six balls, and a playtester agent played them throw by throw | Phone play disagrees |
 | 39 | 2026-12-27 | One floor bounce pays ×1.3 and two pay ×4, not double each time | Proposed | With doubling, always bouncing once beat a straight shot by about 40% in simulation, so there was no choice | |
 | 38 | 2026-12-27 | Firecracker: a swish pays far more, and anything else blows it up. A blast at the rim burns every string within 1.25 units. A blast on the floor burns none | Accepted | Owner's idea. The limited reach was added so a near miss is the costly one, which no other ball does. Joins the prototype, and Twin moves to a later wave to keep 24 at launch | Players find it too punishing |

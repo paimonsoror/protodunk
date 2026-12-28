@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALLS, FAMILIES } from '../src/sim/balls.ts';
 import { makeBoard } from '../src/sim/board.ts';
 import { AIM_SCALE, HZ, RING_RADIUS, STEP } from '../src/sim/constants.ts';
-import { fly } from '../src/sim/flight.ts';
+import { arrive, fly } from '../src/sim/flight.ts';
 import { choose, options, throwPlan, type Plan } from '../src/sim/player.ts';
 import { decode, encode, Replay, toChallenge, verify } from '../src/sim/replay.ts';
 import { Rng } from '../src/sim/rng.ts';
@@ -480,6 +480,35 @@ describe('balls with a trick', () => {
     for (const n of [missed, rattled, quiet]) expect(n).toBeGreaterThan(10);
   });
 
+  it('says when the goat has reached the top, because the next arc always starts a new climb', () => {
+    /** A lob that leaves the top of the court and still drops into the ring. */
+    const lob = (r: Round) => {
+      const vy = Math.sqrt(2 * 14 * (8.6 - r.board.oy));
+      let vx = -4;
+      for (let k = 0; k < 8; k++) {
+        const a = arrive(r.ball, r.board, vx, vy);
+        if (!a) return;
+        vx -= (a.x - r.board.tx) / a.time;
+      }
+      r.launch(Math.round(vx * AIM_SCALE), Math.round(vy * AIM_SCALE));
+    };
+    let tops = 0;
+    for (let seed = 0; seed < 30; seed++) {
+      const r = new Round(seed, 'goat', { endless: true });
+      expect(r.summit).toBe(false);
+      lob(r);
+      if (!scored(land(r))) continue;
+      expect(r.flag).toBe(8);
+      expect(r.summit).toBe(true);
+      next(r);
+      lob(r);
+      const s = scored(land(r));
+      if (!s) continue;
+      expect(s.streak).toBe(1);
+      tops++;
+    }
+    expect(tops).toBeGreaterThan(5);
+  });
   it('grows the goat streak only while each arc peaks higher', () => {
     const r = new Round(9, 'goat', { endless: true });
     let higher = 0, lower = 0;

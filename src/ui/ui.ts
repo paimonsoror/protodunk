@@ -201,7 +201,7 @@ export class Ui {
     document.body.classList.toggle('ending', left === 1);
   }
   private streak(r: Round): void {
-    $('streak').textContent = !r.streak ? '' : r.ball.climbs ? `Climbing: beat the line for ×${r.multiplier}` : `${r.streak} in a row, next ×${r.multiplier}`;
+    $('streak').textContent = !r.streak ? '' : r.summit ? 'Top of the climb. Start again from low' : r.ball.climbs ? `Climbing: beat the line for ×${r.multiplier}` : `${r.streak} in a row, next ×${r.multiplier}`;
   }
   score(r: Round, e: Extract<SimEvent, { type: 'score' }>, at: { x: number; y: number } | null): void {
     $('score').textContent = number.format(r.score);

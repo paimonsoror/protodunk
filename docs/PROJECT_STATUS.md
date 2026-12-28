@@ -39,7 +39,7 @@ Runs 2 to 6 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but n
 
 | Check | Result |
 | --- | --- |
-| 101 rule tests | Pass |
+| 102 rule tests | Pass |
 | The same round in Node, Chrome and the Safari engine | Same score for the balls tried |
 | Touch, pause, results, saving and challenge links in Chrome with emulated touch | Pass |
 | Frame rate on a laptop | About 55 fps in headless Chrome, on WebGPU and WebGL 2 |
