@@ -9,10 +9,13 @@ export interface Challenge {
   mode: Mode;
   score: number;
   throws: Throw[];
+  /** Made under the version 3 rules, where a spinning ring ignored a ball that was still rising. */
+  old?: boolean;
 }
 
-/** Raise this whenever a rule or a ball changes, so links from older rules are ignored. */
-const VERSION = 3;
+/** Raise this whenever a rule or a ball changes. Links from older rules are ignored, unless a round can still follow them. */
+const VERSION = 4;
+const STILL_PLAYS = 3;
 const MOST_THROWS = 400;
 const LONGEST = 8192;
 /** Checking a link replays all of it, so very long runs cannot be shared. */
@@ -23,7 +26,7 @@ export const canShare = (c: Challenge): boolean => c.throws.length <= MOST_THROW
 export const toChallenge = (r: Round): Challenge => ({ seed: r.seed, ballId: r.ballId, mode: r.mode, score: r.score, throws: r.throws.map((t) => ({ ...t })) });
 
 export function encode(c: Challenge): string {
-  const out: number[] = [VERSION];
+  const out: number[] = [c.old ? STILL_PLAYS : VERSION];
   const put = (n: number) => {
     while (n > 127) {
       out.push((n % 128) | 128);
@@ -80,7 +83,8 @@ export function decode(text: string): Challenge | null {
     const n = get();
     return n % 2 ? -(n + 1) / 2 : n / 2;
   };
-  if (byte() !== VERSION) return null;
+  const version = byte();
+  if (version !== VERSION && version !== STILL_PLAYS) return null;
   const seed = get();
   const length = get();
   if (bad || length > 40 || seed > 0xffffffff) return null;
@@ -101,7 +105,7 @@ export function decode(text: string): Challenge | null {
     if (bad || tick > longest(mode) || Math.abs(x) > 4096 || Math.abs(y) > 4096) return null;
     throws.push({ tick, x, y, tap });
   }
-  return at === raw.length ? { seed, ballId, mode, score, throws } : null;
+  return at === raw.length ? { seed, ballId, mode, score, throws, ...(version === STILL_PLAYS && { old: true }) } : null;
 }
 
 /** Plays a recorded round again, one step at a time, alongside a live one. */
@@ -110,7 +114,7 @@ export class Replay {
   private next = 0;
   private readonly throws: readonly Throw[];
   constructor(c: Challenge) {
-    this.round = new Round(c.seed, c.ballId, { mode: c.mode });
+    this.round = new Round(c.seed, c.ballId, { mode: c.mode, oldSpin: c.old });
     this.throws = c.throws;
   }
   step(): void {

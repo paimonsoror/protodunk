@@ -67,6 +67,8 @@ export interface RoundOptions {
   mode?: Mode;
   /** Practice and the title screen have no clock. */
   endless?: boolean;
+  /** Follow the older rule, where a spinning ring ignored a ball that was still rising. Only for older links. */
+  oldSpin?: boolean;
 }
 
 export const ROUND_TICKS = ROUND_SECONDS * HZ;
@@ -338,10 +340,10 @@ export class Round {
     }
     this.touchKnot();
     if (this.flightTicks % 4 === 0) this.touchStrings();
-    // A spinning ring can sweep past the ball, so each moment uses the way the ring faced then
+    // A spinning ring can sweep past the ball, so each moment uses the way the ring faced then. It counts from either side
     const before = (px - b.tx) * this.lastNx + (py - b.ty) * this.lastNy;
     const after = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
-    if (b.spin ? before * after <= 0 && before !== after && s.vy < 0 : before > 0 && after <= 0) {
+    if (b.spin ? before * after <= 0 && before !== after && (s.vy < 0 || !this.options.oldSpin) : before > 0 && after <= 0) {
       const k = before / (before - after);
       const hx = px + (s.x - px) * k;
       const hy = py + (s.y - py) * k;

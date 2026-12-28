@@ -213,7 +213,7 @@ export class Ui {
     $('score').textContent = number.format(r.score);
     this.streak(r);
     if (!at) return;
-    if (e.saved && !e.points) return this.say('Too clean', 'The hammer needs the rim', at);
+    if (e.saved && !e.points) return this.say('Too clean', 'No points. Hit the rim to smash', at);
     const ring = RINGS[r.board.ring];
     const { ball } = r;
     const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : ball.puffs ? 'size' : 'called it';

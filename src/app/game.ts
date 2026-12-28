@@ -28,11 +28,12 @@ const HINTS = {
   buzzer: 'Wait for more points, but beat the shot clock',
   climb: 'Peak above the dotted line to build your score',
   bounce: 'Aim down to bounce it in off the floor',
-  puff: 'Let go while it is big, then swish it for more points',
+  size: 'Big pays more. Match its size to the ring',
   hammer: 'Tap to raise the hammer, then hit the rim to get paid',
+  rim: 'Hit the gold rim. A swish pays nothing',
 } as const;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'puff', 'hammer'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'size', 'hammer', 'rim'];
 const SHOWINGS = 3;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
 const newSeed = () => (Math.random() * 0xffffffff) >>> 0;
@@ -238,8 +239,8 @@ export class Game {
     const id = this.hinting;
     if (!id || !PASSING.includes(id)) return;
     this.shown[id] = (this.shown[id] ?? 0) + 1;
-    // The hammer is the whole point of the pig, so that one stays until it is used
-    if (this.shown[id]! >= SHOWINGS && id !== 'hammer') return this.finishHint(id);
+    // The hammer is the whole point of the pig, so its hints stay until it has been used
+    if (this.shown[id]! >= SHOWINGS && id !== 'hammer' && id !== 'rim') return this.finishHint(id);
     this.hinting = null;
     this.ui.hint(null);
   }
@@ -308,7 +309,7 @@ export class Game {
     }
     if (clock) this.ui.tag(`×${r.buzzerPay.toFixed(1)}`, this.stage.toScreen(x, y + 1.2), 0.8 + r.buzzerPay * 0.14);
     else if (r.ball.puffs && live && r.phase === 'aim') this.ui.tag(`×${r.puffPay.toFixed(1)}`, this.stage.toScreen(x, y + r.ball.puffs[0] + 0.6), 0.85 + r.swollen * 0.6);
-    else if (r.pot && live && r.phase === 'aim') this.ui.tag(`${r.hammer ? 'Smash' : 'Saved'} ${r.pot.toLocaleString('en')}`, this.stage.toScreen(x, y - r.ball.radius - 0.5), r.hammer ? 1.15 : 1);
+    else if (r.pot && live && r.phase === 'aim') this.ui.tag(`${r.hammer ? 'Rim pays' : 'Saved'} ${r.pot.toLocaleString('en')}`, this.stage.toScreen(x, y - r.ball.radius - 0.5), r.hammer ? 1.15 : 1);
     else this.ui.tag('', null);
   }
 
@@ -361,9 +362,9 @@ export class Game {
         if (live) this.ui.ringName(round, stage.toScreen(round.board.tx, round.board.ty - 1.35));
         this.passHint();
         this.shownPay = 0;
-        if (round.pot) this.hint('hammer');
+        if (round.pot) this.hint(round.hammer ? 'rim' : 'hammer');
         else if (round.ball.buzzer) this.hint('buzzer');
-        else if (round.ball.puffs) this.hint('puff');
+        else if (round.ball.puffs) this.hint('size');
         else if (round.ball.climbs && round.flag && !round.summit) this.hint('climb');
         else if (round.ball.dribble) this.hint('bounce');
         else if (round.strings.some((h) => round.atRisk(h))) this.hint('blast');
@@ -434,6 +435,8 @@ export class Game {
         if (live) {
           audio.hammer(e.up);
           log('hammer', { up: e.up, saved: round.pot });
+          this.passHint();
+          if (e.up) this.hint('rim');
         }
         buzz(e.up ? [8, 20, 14] : 6);
         break;
@@ -447,6 +450,7 @@ export class Game {
           // Below the ring if there is room, so the words never cover the smash
           this.ui.smash(round, e, stage.toScreen(e.x, e.y > 3 ? e.y - 1.7 : e.y + 2));
           log('smash', { how: e.how, points: e.points, saved: e.saved });
+          if (struck) this.finishHint('rim');
         }
         buzz(struck ? [40, 20, 60, 20, 30] : [25, 20, 25]);
         break;

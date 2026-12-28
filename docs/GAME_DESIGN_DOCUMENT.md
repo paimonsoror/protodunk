@@ -65,7 +65,7 @@ About half of all throws use a changed ring.
 | Tight ring | 24% narrower | ×1.5 |
 | Raised edge | A wall that turns away flat shots | ×1.25 |
 | Hard edge | Any touch kicks the ball out. No gentle roll | ×1.25 |
-| Spinning ring | Turns end over end. Time the throw so it is open when the ball arrives | ×1.5 |
+| Spinning ring | Turns end over end. Time the throw so it is open when the ball arrives. Any pass through it counts, from either side | ×1.5 |
 
 **Harder rings pay more,** so bad luck is also an opportunity.
 
@@ -132,7 +132,7 @@ There are 67 balls so far. The goal was about 60 unlockable balls, each with its
 
 - Does the knot give each throw a goal, or does it feel like an order?
 - Greed still has almost no cost in the simulation: chasing the most strings scores about the same as reading the sky. Do real players feel a choice?
-- Is the spinning ring fair? The simulated player times it perfectly, so only people can answer this.
+- Is the spinning ring fair? The simulated player times it perfectly, so only people can answer this. The owner found one unfair miss, now fixed.
 - Are there now too many bonuses to notice in one round?
 - Is half of all throws too many changed rings?
 - Does losing a long streak to a rim shot feel fair or cruel?

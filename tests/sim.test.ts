@@ -329,6 +329,25 @@ describe('spinning ring', () => {
     }
     expect(made).toBeGreaterThanOrEqual(36);
   });
+
+  it('counts a clean pass from either side, even while the ball still rises', () => {
+    let rising = 0;
+    for (const spun of spinning) {
+      for (const oldSpin of [false, true]) {
+        const b = spun.board, r = new Round(1, 'reed', { endless: true, oldSpin });
+        // Rising gently through the very middle just as the ring faces the ball
+        Object.assign(r.board, b, { nx: 1, ny: 0 });
+        r.launch(-6 * AIM_SCALE, 4 * AIM_SCALE);
+        Object.assign(r.body, { x: b.tx + 0.5, y: b.ty - 0.03, vx: -8, vy: 1 });
+        r.takeEvents();
+        for (let i = 0; i < 20 && r.phase === 'fly'; i++) r.step();
+        const made = r.takeEvents().some((e) => e.type === 'score');
+        expect(made).toBe(!oldSpin);
+        if (made) rising++;
+      }
+    }
+    expect(rising).toBe(spinning.length);
+  });
 });
 
 describe('the firecracker', () => {
@@ -741,6 +760,32 @@ describe('replays', () => {
     const c = toChallenge(playRound(8, 'reed'));
     expect(verify({ ...c, score: c.score + 10 })).toBe(false);
   });
+  it('still follows links made before the spinning ring changed', () => {
+    let differ = 0;
+    for (let seed = 1; seed < 60; seed++) {
+      const r = new Round(seed, 'reed', { mode: 'balls', oldSpin: true }), rng = new Rng(seed);
+      while (r.phase !== 'over' && r.stats.throws < 60) {
+        const b = r.board;
+        if (r.phase === 'aim' && !b.spin) throwPlan(r, choose(r, 'casual', rng), 0.9, rng);
+        else if (r.phase === 'aim') {
+          // Flat and fast, so the ball is often still rising when it gets there
+          const time = (b.ox - b.tx) / (r.maxSpeed * 0.9);
+          r.launch(Math.round(((b.tx - b.ox) / time) * AIM_SCALE), Math.round(((b.ty - b.oy) / time + 7 * time + rng.range(-1, 1)) * AIM_SCALE));
+        }
+        r.step();
+      }
+      const c = { ...toChallenge(r), old: true };
+      const back = decode(encode(c))!;
+      expect(back.old).toBe(true);
+      if (r.phase !== 'over') continue;
+      expect(verify(back)).toBe(true);
+      if (!verify({ ...back, old: false })) differ++;
+    }
+    // Some of these rounds really do depend on the older rule
+    expect(differ).toBeGreaterThan(0);
+    expect(decode(encode(toChallenge(playRound(5, 'reed'))))!.old).toBeUndefined();
+  });
+
   it('survives damaged and hostile links', () => {
     const good = encode(toChallenge(playRound(8, 'reed')));
     const rng = new Rng(1);
