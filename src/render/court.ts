@@ -14,10 +14,14 @@ const { Fn, abs, atan, attribute, clamp, cos, dot, exp, floor, fract, length, ma
 const GRAINS = 2400;
 const SPRITES = 520;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer'];
 
+/** Colours for small lights: sparks, guide dots, the trail, pieces of the ball itself, and gold. */
+type Kind = 0 | 1 | 2 | 3 | 4;
+/** Money is gold under every sky. */
+const GOLD = [1, 0.56, 0.1] as const;
 interface Shake { amp: number; age: number; x: number; y: number; fade: number }
-interface Spark { x: number; y: number; vx: number; vy: number; life: number; size: number }
+interface Spark { x: number; y: number; vx: number; vy: number; life: number; size: number; kind: Kind }
 
 const random = (a: number, b: number) => a + (b - a) * Math.random();
 const vectors = (n: number) => Array.from({ length: n }, () => new THREE.Vector4());
@@ -47,6 +51,17 @@ export class Court {
   private spin = 0.4;
   private ballSize = 1;
   private born = 0;
+  /** The size to grow to, and how much of a wobble the last swish left in a pig. */
+  private sizeTo = 1;
+  private gulp = 0;
+  private readonly faces = { pig: new THREE.Group(), puffer: new THREE.Group() };
+  private readonly spines: THREE.Mesh;
+  /** A ball with a face starts each throw upright. */
+  private upright = false;
+  /** Follows the real size exactly, for a ball whose size the player is timing. */
+  private exact = true;
+  private readonly hammer = new THREE.Group();
+  private readonly swing = { x: 0, y: 0, up: 0, age: 9 };
 
   // ring
   private readonly ring: THREE.Mesh;
@@ -143,13 +158,82 @@ export class Court {
         .add(smoothstep(-0.03, 0.03, P.y).mul(is(4)))
         .add(smoothstep(-0.12, 0.12, sin(around.mul(3).add(P.y.mul(6)))).mul(is(5)))
         .add(smoothstep(0.55, 0.7, noise(P.xy.mul(0.3).add(P.z.mul(0.21))).b).mul(is(6)))
-        .add(smoothstep(0.24, 0.2, abs(P.y)).mul(is(7)));
+        .add(smoothstep(0.24, 0.2, abs(P.y)).mul(is(7)))
+        .add(smoothstep(-0.12, -0.3, P.y).mul(is(9)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
       const c = skin().toVar();
       return lit(c.mul(1.25), c.mul(0.16).add(tints.ballDark), tints.ballEdge, tints.light, 0.7, 60).add(c.mul(this.ballGlow));
     })()), 1);
+
+    // Some balls have a face. The parts ride on the ball, so they grow and tumble with it.
+    {
+      const shaded = (c: any) => solid(lit(c.mul(1.25), c.mul(0.16).add(tints.ballDark), tints.ballEdge, tints.light, 0.7, 60).add(c.mul(this.ballGlow)));
+      const main = shaded(this.ballA), second = shaded(this.ballB), dark = solid(vec3(0.004, 0.001, 0.002)), white = shaded(vec3(0.95, 0.95, 0.9));
+      type Three = readonly [number, number, number];
+      const add = (to: THREE.Group, g: THREE.BufferGeometry, m: THREE.Material, at: Three, turn: Three = [0, 0, 0], size: Three = [1, 1, 1]) => {
+        const p = new THREE.Mesh(g, m);
+        p.position.set(...at);
+        p.rotation.set(...turn);
+        p.scale.set(...size);
+        p.frustumCulled = false;
+        p.renderOrder = 1;
+        to.add(p);
+        return p;
+      };
+      const bead = new THREE.SphereGeometry(1, 16, 12), ear = new THREE.ConeGeometry(0.27, 0.5, 4), leg = new THREE.CylinderGeometry(0.17, 0.14, 0.36, 12);
+      const { pig, puffer } = this.faces;
+      add(pig, new THREE.CylinderGeometry(0.34, 0.38, 0.34, 24), second, [0, -0.08, 1.02], [Math.PI / 2, 0, 0]);
+      add(pig, new THREE.BoxGeometry(0.12, 0.05, 0.5), dark, [0, 0.99, 0]);
+      add(puffer, new THREE.TorusGeometry(0.13, 0.055, 10, 24), main, [0, -0.1, 1.02]);
+      add(puffer, bead, dark, [0, -0.1, 0.99], [0, 0, 0], [0.11, 0.11, 0.05]);
+      add(puffer, bead, main, [0, 0.02, -1.12], [0, 0, 0], [0.07, 0.36, 0.3]);
+      add(puffer, bead, main, [0, 1.02, -0.25], [0.5, 0, 0], [0.06, 0.2, 0.3]);
+      for (const side of [-1, 1]) {
+        add(pig, bead, dark, [side * 0.13, -0.08, 1.19], [0, 0, 0], [0.065, 0.1, 0.03]);
+        add(pig, bead, dark, [side * 0.4, 0.33, 0.88], [0, 0, 0], [0.1, 0.13, 0.08]);
+        add(pig, ear, second, [side * 0.55, 0.86, 0.36], [0.45, side * 0.4, side * -0.5], [1, 1, 0.5]);
+        for (const z of [0.45, -0.4]) add(pig, leg, main, [side * 0.42, -0.9, z]);
+        add(puffer, bead, white, [side * 0.47, 0.34, 0.74], [0, 0, 0], [0.27, 0.29, 0.22]);
+        add(puffer, bead, dark, [side * 0.49, 0.34, 0.93], [0, 0, 0], [0.13, 0.15, 0.06]);
+        add(puffer, bead, main, [side * 1.06, -0.12, 0.12], [0, side * 0.5, side * 0.35], [0.3, 0.17, 0.06]);
+      }
+      // Spines all round, kept clear of the face. One shape, so one draw call.
+      const place: number[] = [], facing: number[] = [];
+      const cone = new THREE.ConeGeometry(0.075, 0.3, 6).toNonIndexed(), up = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), aim = new THREE.Matrix4(), turn = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+      for (let i = 0, n = 46; i < n; i++) {
+        const y = 1 - ((i + 0.5) / n) * 2, a = i * 2.39996, flat = Math.sqrt(1 - y * y);
+        at.set(Math.cos(a) * flat, y, Math.sin(a) * flat);
+        if (at.z > 0.62) continue;
+        const g = cone.clone().applyMatrix4(aim.compose(at.clone().multiplyScalar(0.98), turn.setFromUnitVectors(up, at), one));
+        place.push(...(g.getAttribute('position').array as Float32Array));
+        facing.push(...(g.getAttribute('normal').array as Float32Array));
+      }
+      const spines = new THREE.BufferGeometry();
+      spines.setAttribute('position', new THREE.Float32BufferAttribute(place, 3));
+      spines.setAttribute('normal', new THREE.Float32BufferAttribute(facing, 3));
+      this.spines = add(puffer, spines, second, [0, 0, 0]);
+      for (const g of [pig, puffer]) {
+        g.visible = false;
+        this.orb.add(g);
+      }
+    }
+    // A golden hammer, the same gold as the coins and the marks on the rim
+    {
+      const metal = vec3(...GOLD), gold = solid(lit(metal.mul(1.1), metal.mul(0.3), metal.mul(0.8), tints.light, 0.9, 40).add(metal.mul(0.22))), wood = solid(lit(vec3(0.5, 0.3, 0.17), vec3(0.09, 0.05, 0.03), tints.ballEdge, tints.light, 0.4, 30));
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.56, 20), gold), handle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.86, 10), wood);
+      head.rotation.z = Math.PI / 2;
+      head.position.y = 0.86;
+      handle.position.y = 0.4;
+      for (const m of [head, handle]) {
+        m.frustumCulled = false;
+        m.renderOrder = 2;
+        this.hammer.add(m);
+      }
+      this.hammer.visible = false;
+      scene.add(this.hammer);
+    }
 
     // The ring. Changed rings differ in shape as well as colour.
     const r = RING_RADIUS + 0.07;
@@ -202,7 +286,7 @@ export class Court {
     const place = attribute('place', 'vec4'), kind = attribute('kind', 'float');
     mesh(this.sprites, material({
       positionNode: vec3(positionLocal.xy.mul(place.z).add(place.xy), 0.02),
-      colorNode: mix(tints.spark, mix(tints.guide, tints.trail, step(1.5, kind)), step(0.5, kind)),
+      colorNode: mix(mix(tints.spark, mix(tints.guide, tints.trail, step(1.5, kind)), step(0.5, kind)), mix(this.ballA.mul(1.3), vec3(...GOLD).mul(1.7), step(3.5, kind)), step(2.5, kind)),
       opacityNode: pow(clamp(uv().sub(0.5).length().mul(2).oneMinus(), 0, 1), 1.6).mul(place.w),
     }, ADD), 3);
   }
@@ -229,7 +313,12 @@ export class Court {
     this.ballB.value.set(d.r, d.g, d.b);
     this.ballPattern.value = PATTERNS.indexOf(b.look.pattern);
     this.ballGlow.value = b.look.glow;
-    this.ballSize = b.radius;
+    this.ballSize = this.sizeTo = b.radius;
+    for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
+    this.upright = b.look.pattern in this.faces;
+    this.exact = !b.fattens;
+    this.gulp = 0;
+    Object.assign(this.swing, { up: 0, age: 9 });
   }
 
   // ---- things that happen
@@ -238,6 +327,9 @@ export class Court {
     this.hot = hot;
   }
   newBoard(): void {
+    // A new pig starts thin, but a pig that ate well keeps its size
+    this.ballSize = Math.min(this.ballSize, this.sizeTo);
+    if (this.upright) this.spin = 0;
     this.born = 0;
     this.starAge = 0;
     this.trail.length = 0;
@@ -256,11 +348,27 @@ export class Court {
     this.ringAge = 0;
     this.ringForce = force;
   }
-  burst(x: number, y: number, count: number, power: number): void {
+  burst(x: number, y: number, count: number, power: number, kind: Kind = 0): void {
     for (let i = 0; i < count && this.sparks.length < 420; i++) {
       const a = random(0, 6.283), v = random(0.2, 1) * power;
-      this.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + power * 0.2, life: 1, size: random(0.05, 0.13) });
+      this.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + power * 0.2, life: 1, size: random(0.05, 0.13), kind });
     }
+  }
+
+  /** The pig swallows a shot and swells. */
+  feed(size: number): void {
+    this.sizeTo = size;
+    this.gulp = 1;
+  }
+  /** The pig breaks: pieces of china, then as much gold as it held. */
+  smash(x: number, y: number, gold: number, struck: boolean, calm: boolean): void {
+    if (struck && !calm) Object.assign(this.flash, { x, y, age: 0 });
+    if (struck) Object.assign(this.swing, { x, y, age: 0 });
+    this.trail.length = 0;
+    this.burst(x, y, 60, 5, 3);
+    this.burst(x, y, Math.round(gold * 0.6), 7, 4);
+    this.burst(x, y, Math.round(gold * 0.4), 3, 4);
+    this.sizeTo = 0;
   }
 
   /** A burst of light and sparks, with embers falling from each string it burnt. */
@@ -285,7 +393,7 @@ export class Court {
   }
 
   // ---- drawing
-  private sprite(x: number, y: number, size: number, alpha: number, kind: 0 | 1 | 2): void {
+  private sprite(x: number, y: number, size: number, alpha: number, kind: Kind): void {
     if (this.used >= SPRITES) return;
     this.spriteAt.setXYZW(this.used, x, y, size, alpha);
     this.spriteKind.setX(this.used++, kind);
@@ -387,8 +495,38 @@ export class Court {
     this.panel.scale.setScalar(Math.max(0.01, 1 - (1 - Math.min(1, this.born / 0.3)) ** 3));
   }
 
-  drawBall(x: number, y: number, vx: number, dt: number, flying: boolean, streak: number): void {
+  /** Hangs over the pig, follows it through the air, and comes down when it hits the rim. */
+  drawHammer(x: number, y: number, up: boolean, dt: number): void {
+    const s = this.swing;
+    s.age += dt;
+    s.up += ((up ? 1 : 0) - s.up) * Math.min(1, dt * 12);
+    const striking = s.age < 0.34;
+    this.hammer.visible = striking || s.up > 0.03;
+    if (!this.hammer.visible) return;
+    if (striking) {
+      const k = Math.min(1, s.age / 0.09);
+      this.hammer.position.set(s.x + 0.62, s.y + 0.18, 0.7);
+      this.hammer.rotation.set(0, 0, -0.55 + k * k * 1.75);
+      this.hammer.scale.setScalar(1.15 * Math.min(1, (0.34 - s.age) / 0.12));
+      return;
+    }
+    const bob = Math.sin(this.starAge * 5) * 0.05;
+    this.hammer.position.set(x + this.ballSize * 0.7 + 0.24, y + this.ballSize * 0.6 + 0.05 + bob, 0.7);
+    this.hammer.rotation.set(0, 0, -0.6 + bob * 1.6);
+    this.hammer.scale.setScalar(s.up);
+  }
+  /** Marks the two places where the rim can be hit. */
+  drawTargets(b: Board): void {
+    const reach = (RING_RADIUS + 0.07) * RINGS[b.ring].size, beat = 1 + Math.sin(this.starAge * 7) * 0.16;
+    for (const side of [-1, 1]) for (const size of [1.25, 0.6]) this.sprite(b.tx + b.ny * side * reach, b.ty - b.nx * side * reach, size * beat, 1, 4);
+  }
+
+  drawBall(x: number, y: number, vx: number, dt: number, flying: boolean, streak: number, radius: number, swollen: number): void {
     this.born += dt;
+    if (this.sizeTo > 0 || this.born < dt * 2) this.sizeTo = radius;
+    this.spines.scale.setScalar(0.8 + swollen * 0.28);
+    this.ballSize = this.exact || this.ballSize > this.sizeTo ? this.sizeTo : this.ballSize + (this.sizeTo - this.ballSize) * Math.min(1, dt * 9);
+    this.gulp *= Math.exp(-dt * 6);
     if (flying) {
       this.spin += vx * dt * 0.9;
       this.trail.push({ x, y });
@@ -400,8 +538,10 @@ export class Court {
     } else this.trail.shift();
     const pop = Math.min(1, this.born / 0.16), size = this.ballSize * (flying ? 1 : pop * (1 + 0.25 * Math.sin(pop * Math.PI)));
     this.orb.position.set(x, y, 0);
-    this.orb.scale.setScalar(Math.max(0.001, size));
-    this.orb.rotation.set(0.45, 0.5, this.spin, 'ZXY');
+    const squash = this.gulp * 0.22 * Math.sin(this.gulp * 14);
+    this.orb.scale.set(Math.max(0.001, size * (1 + squash)), Math.max(0.001, size * (1 - squash)), Math.max(0.001, size));
+    if (this.upright) this.orb.rotation.set(0.12, -0.5, this.spin, 'ZXY');
+    else this.orb.rotation.set(0.45, 0.5, this.spin, 'ZXY');
     const heat = 1 + Math.min(streak, 6) * 0.35, wide = this.ballSize / 0.3;
     const n = this.trail.length;
     this.trail.forEach((p, i) => {
@@ -453,7 +593,7 @@ export class Court {
       p.vx *= 1 - 1.4 * dt;
       p.life -= 1.3 * dt;
       if (p.life <= 0) this.sparks.splice(i, 1);
-      else this.sprite(p.x, p.y, p.size * 1.5, Math.min(1, p.life * 1.4), 0);
+      else this.sprite(p.x, p.y, p.size * 1.5, Math.min(1, p.life * 1.4), p.kind);
     }
     this.sprites.instanceCount = Math.max(1, this.used);
     if (!this.used) this.spriteAt.setXYZW(0, 0, -99, 0, 0);

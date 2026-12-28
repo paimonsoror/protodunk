@@ -133,6 +133,24 @@ export class Audio {
   snap(): void {
     [9, 6, 4, 2].forEach((n, i) => this.ring(pitch(n) * 0.94, 0.16, 0.12, [[1, 1], [1.41, 0.7], [2.2, 0.4]], i * 0.045));
   }
+  /** A coin drops into the pig. The fuller it is, the higher it rings. */
+  coin(share: number): void {
+    const f = 1480 * (1 + share * 0.5);
+    this.ring(f, 0.35, 0.09, [[1, 1], [2.76, 0.5]], 0.09);
+    this.ring(f * 1.335, 0.7, 0.09, [[1, 1], [2.76, 0.4]], 0.16);
+  }
+  /** Breaking china, then coins if any were saved. */
+  smash(coins: number): void {
+    this.air(6400, 900, 0.3, 0.42);
+    this.ring(196, 0.25, 0.3, [[1, 1], [1.7, 0.5]]);
+    [2093, 2637, 3322, 2349].forEach((f, i) => this.ring(f, 0.22, 0.07, [[1, 1], [1.53, 0.7], [2.41, 0.4]], i * 0.035));
+    for (let i = 0; i < coins; i++) this.ring(1480 * (1 + ((i * 7) % 5) * 0.12), 0.4, 0.06, [[1, 1], [2.76, 0.5]], 0.1 + i * 0.055 + (i % 3) * 0.012);
+  }
+  /** The hammer goes up, or back down. */
+  hammer(up: boolean): void {
+    this.ring(up ? 294 : 220, 0.3, 0.14, [[1, 1], [2.4, 0.5], [4.1, 0.2]]);
+    if (up) this.ring(440, 0.4, 0.12, [[1, 1], [2.4, 0.4]], 0.08);
+  }
   miss(): void {
     this.ring(98, 0.35, 0.16, [[1, 1], [1.19, 0.4]]);
   }

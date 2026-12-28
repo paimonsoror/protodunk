@@ -6,7 +6,7 @@ A family is one idea you can feel. A ball is one trade-off within it.
 
 The last three columns compare average points with Reed, the starting ball, over 240 simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth is the exception, with a guess at how well people read a flight.
 
-Launch means the first 24, which include the 11 prototype balls. Add `?all` to the game address to try all 65.
+Launch means the first 24, which include the 13 prototype balls. Add `?all` to the game address to try all 67.
 
 ## Earthlings
 
@@ -66,7 +66,7 @@ Curve in flight.
 | Dipper | Later | Dives into the ring from above | Curves short of where you point | 9 | 9 | 0.91 | 0.92 | 0.97 |
 | Riser | Later | Carries far on a small pull | Arrives flat | 10 | 10 | 0.94 | 0.94 | 0.96 |
 | Corkscrew | Launch | Strings pay extra | A fierce curve to learn | 8 | 11 | 0.91 | 0.94 | 0.98 |
-| Boomerang | Launch | A plain make pays well | Floats past a careless aim | 16 | 11 | 0.98 | 0.99 | 0.99 |
+| Boomerang | Later | A plain make pays well | Floats past a careless aim | 16 | 11 | 0.98 | 0.99 | 0.99 |
 | Slider | Later | Small, with a soft dip | Holds only 4 strings | 9 | 9 | 0.88 | 0.89 | 0.91 |
 
 ## Shifters
@@ -100,11 +100,12 @@ Size decides how much room the ring gives you.
 
 | Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Puffer | Prototype | Swells and shrinks as you aim. Swish it big for far more | Bigger leaves less room, and the rim takes the bonus | 8 | 8 | 1.13 | 1.04 | 1.00 |
 | Pea | Launch | The most room in any ring | Every shot pays less | 7 | 8 | 0.92 | 0.99 | 1.01 |
 | Marble | Later | Small | Skitters off the rim | 9 | 9 | 1.01 | 1.04 | 0.95 |
 | Pearl | Later | Perfect swishes score half as much again | Rim shots score half | 8 | 8 | 1.05 | 1.02 | 0.94 |
 | Boulder | Later | A plain make pays well | Very little room in the ring | 18 | 9 | 0.85 | 0.93 | 1.04 |
-| Planetoid | Launch | Every shot pays far more | Needs a near-perfect entry | 20 | 16 | 0.84 | 0.88 | 0.98 |
+| Planetoid | Later | Every shot pays far more | Needs a near-perfect entry | 20 | 16 | 0.84 | 0.88 | 0.98 |
 
 ## Magnets
 
@@ -152,6 +153,7 @@ Change the strings themselves.
 | Reed | Prototype | No weakness. Everyone starts here | No special strength | 10 | 10 | 1.00 | 1.00 | 1.00 |
 | Firecracker | Prototype | Every swish pays far more | Blows up unless you swish, and burns the strings it reaches | 29 | 12 | 1.27 | 0.95 | 0.84 |
 | Goat | Prototype | Each arc that peaks higher than the last pays far more | Peak lower, or miss, and the climb starts again | 7 | 7 | 0.90 | 1.13 | 1.21 |
+| Piggy | Prototype | Saves every swish. Smash it on the rim to get paid | Gets fatter. Break it by accident and most is gone | 30 | 30 | 1.06 | 0.96 | 0.97 |
 | Twin | Later | Leaves two strings per make | Old strings vanish twice as fast | 14 | 9 | 0.96 | 0.97 | 1.08 |
 | Reaper | Later | Strings pay a fortune | Cuts every string it crosses | 13 | 60 | 0.89 | 0.96 | 1.13 |
 | Keeper | Later | Strings it crosses become new again | A plain make pays less | 8 | 10 | 0.96 | 0.97 | 0.96 |

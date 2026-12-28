@@ -1,6 +1,6 @@
 import { MAX_STRINGS } from './constants.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer';
 export type TapAction = 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -39,6 +39,10 @@ export interface BallTraits {
   readonly buzzer?: number;
   /** The streak grows when an arc peaks higher than the last one that scored, and only then. */
   readonly climbs?: boolean;
+  /** Swishes are saved inside it, not scored, and each one adds this much to its radius. Breaking it open pays out. */
+  readonly fattens?: number;
+  /** Swells and shrinks until it is thrown: the largest radius, and the seconds from one swelling to the next. Bigger pays more. */
+  readonly puffs?: readonly [largest: number, seconds: number];
   readonly twin?: boolean;
   readonly cuts?: boolean;
   readonly renews?: boolean;
@@ -140,7 +144,7 @@ export const BALLS: readonly Ball[] = [
     "Carries far on a small pull", "Arrives flat", { curve: -0.22 }),
   ball("Corkscrew", "Spinners", "launch", [8, 11], ["#ee4d6a", "#fff0ea", "stripes", 0.12],
     "Strings pay extra", "A fierce curve to learn", { curve: 0.42, pull: 1.3 }),
-  ball("Boomerang", "Spinners", "launch", [16, 11], ["#7a4fd0", "#f4d35e", "halves", 0.12],
+  ball("Boomerang", "Spinners", "later", [16, 11], ["#7a4fd0", "#f4d35e", "halves", 0.12],
     "A plain make pays well", "Floats past a careless aim", { curve: -0.36, pull: 1.05 }),
   ball("Slider", "Spinners", "later", [9, 9], ["#4da3ff", "#0b2c66", "band", 0.12],
     "Small, with a soft dip", "Holds only 4 strings", { radius: 0.25, curve: 0.12, maxStrings: 4 }),
@@ -166,6 +170,8 @@ export const BALLS: readonly Ball[] = [
     "Bounces off the side walls", "A plain make pays less", { walls: true }),
   ball("Squash ball", "Bouncers", "later", [8, 8], ["#23262b", "#ffd23f", "dots", 0.12],
     "Floor, walls and ceiling all help", "Very high arcs hit the ceiling", { radius: 0.24, floorBounces: 1, walls: true, ceiling: true }),
+  ball("Puffer", "Sizes", "prototype", [8, 8], ["#ff9a1f", "#d9bd8c", "puffer", 0.06],
+    "Swells and shrinks as you aim. Swish it big for far more", "Bigger leaves less room, and the rim takes the bonus", { radius: 0.2, puffs: [0.72, 1.8] }),
   ball("Pea", "Sizes", "launch", [7, 8], ["#8fd14f", "#4c8a1f", "plain", 0.12],
     "The most room in any ring", "Every shot pays less", { radius: 0.13 }),
   ball("Marble", "Sizes", "later", [9, 9], ["#5fd3e8", "#f7a072", "swirl", 0.12],
@@ -174,7 +180,7 @@ export const BALLS: readonly Ball[] = [
     "Perfect swishes score half as much again", "Rim shots score half", { radius: 0.25, rimQuality: 0.5, perfectQuality: 4.5 }),
   ball("Boulder", "Sizes", "later", [18, 9], ["#8b7a68", "#5a4c3f", "cracks", 0.12],
     "A plain make pays well", "Very little room in the ring", { gravity: 1.1, radius: 0.42, bounce: 0.2, pull: 1.05 }),
-  ball("Planetoid", "Sizes", "launch", [20, 16], ["#d8925a", "#8a4a35", "stripes", 0.12],
+  ball("Planetoid", "Sizes", "later", [20, 16], ["#d8925a", "#8a4a35", "stripes", 0.12],
     "Every shot pays far more", "Needs a near-perfect entry", { gravity: 0.8, radius: 0.5, pull: 0.9 }),
   ball("Lodestone", "Magnets", "prototype", [6, 6], ["#c8323c", "#dfe3e8", "halves", 0.12],
     "The ring pulls it in", "Every shot pays less", { magnet: 60 }),
@@ -214,6 +220,8 @@ export const BALLS: readonly Ball[] = [
     "Every swish pays far more", "Blows up unless you swish, and burns the strings it reaches", { blast: 1.25 }),
   ball("Goat", "Weavers", "prototype", [7, 7], ["#f3efe6", "#6f7f5a", "halves", 0.12],
     "Each arc that peaks higher than the last pays far more", "Peak lower, or miss, and the climb starts again", { climbs: true, streakStep: 2 }),
+  ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
+    "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],
     "Leaves two strings per make", "Old strings vanish twice as fast", { twin: true }),
   ball("Reaper", "Weavers", "later", [13, 60], ["#2a2d3a", "#9dff6e", "swirl", 0.2],

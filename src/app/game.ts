@@ -28,9 +28,11 @@ const HINTS = {
   buzzer: 'Wait for more points, but beat the shot clock',
   climb: 'Peak above the dotted line to build your score',
   bounce: 'Aim down to bounce it in off the floor',
+  puff: 'Let go while it is big, then swish it for more points',
+  hammer: 'Tap to raise the hammer, then hit the rim to get paid',
 } as const;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'puff', 'hammer'];
 const SHOWINGS = 3;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
 const newSeed = () => (Math.random() * 0xffffffff) >>> 0;
@@ -56,6 +58,10 @@ export class Game {
   private behind = 0;
   private last = 0;
   private slowFor = 0;
+  /** Counts screens started. While `waiting`, the phone is still turning and nothing moves. */
+  private turns = 0;
+  private waiting = false;
+  private mayTap = false;
   private lastSecond = 99;
   private hinting: keyof typeof HINTS | null = null;
   private readonly shown: Record<string, number> = {};
@@ -78,6 +84,10 @@ export class Game {
       down: () => {
         audio.wake();
         if (this.round.tap()) this.finishHint(this.round.called ? 'call' : 'tap');
+        this.mayTap = this.round.phase !== 'fly';
+      },
+      tap: () => {
+        if (this.mode === 'play' && this.mayTap && this.round.raise()) this.finishHint('hammer');
       },
       release: (p) => this.release(p),
     });
@@ -93,29 +103,42 @@ export class Game {
     this.aim.enabled = false;
     this.ui.title(this.round.ball, this.saved, this.challenge);
   }
-  play(): void {
-    this.start(this.challenge ? { run: this.challenge, ball: null } : null);
+  /** The round holds still until the screen has settled, so a turning phone never costs a throw. */
+  play(settled?: Promise<void>): void {
+    this.start(this.challenge ? { run: this.challenge, ball: null } : null, undefined, settled);
   }
   /** The same rings again with another ball, racing the run just finished. */
-  rematch(ballId: string): void {
+  rematch(ballId: string, settled?: Promise<void>): void {
     const run = this.lastRun;
     if (!run || this.mode !== 'results') return;
     this.challenge = null;
     this.saved.ball = ballId;
     save(this.saved);
-    this.start({ run, ball: BALLS.find((b) => b.id === run.ballId)!.name }, ballId);
+    this.start({ run, ball: BALLS.find((b) => b.id === run.ballId)!.name }, ballId, settled);
   }
-  private start(versus: Versus | null, ballId?: string): void {
+  private start(versus: Versus | null, ballId?: string, settled?: Promise<void>): void {
     const c = versus?.run;
     this.versus = versus;
     this.mode = 'play';
     this.begin(new Round(c?.seed ?? newSeed(), ballId ?? c?.ballId ?? this.saved.ball, { mode: c?.mode ?? this.saved.mode }));
     this.rival = c ? new Replay(c) : null;
-    this.aim.enabled = true;
     this.lastSecond = 99;
     this.ui.playing(this.round, this.rival?.round.score ?? null, this.versus?.ball ?? 'Friend');
     this.hint('pull');
-    log('round', { mode: this.round.mode, ball: this.round.ballId, seed: this.round.seed, challenge: !!c && !versus.ball, rematch: versus?.ball ?? null, screen: `${innerWidth}x${innerHeight}` });
+    this.settle(settled, () => log('round', { mode: this.round.mode, ball: this.round.ballId, seed: this.round.seed, challenge: !!c && !versus.ball, rematch: versus?.ball ?? null, screen: `${innerWidth}x${innerHeight}` }));
+  }
+  /** Holds the round still until the screen is ready. */
+  private settle(settled: Promise<void> | undefined, then?: () => void): void {
+    const turn = ++this.turns;
+    this.waiting = !!settled;
+    this.aim.enabled = !settled;
+    if (!settled) return then?.();
+    void settled.finally(() => {
+      if (turn !== this.turns) return;
+      this.waiting = false;
+      if (this.mode === 'play') this.aim.enabled = true;
+      then?.();
+    });
   }
   pause(): void {
     if (this.mode !== 'play') return;
@@ -126,10 +149,10 @@ export class Game {
     this.ui.paused();
     log('pause');
   }
-  resume(): void {
+  resume(settled?: Promise<void>): void {
     if (this.mode !== 'paused') return;
     this.mode = 'play';
-    this.aim.enabled = true;
+    this.settle(settled);
     this.behind = 0;
     this.audio.wake();
     this.ui.playing(this.round, this.rival?.round.score ?? null, this.versus?.ball ?? 'Friend');
@@ -215,7 +238,8 @@ export class Game {
     const id = this.hinting;
     if (!id || !PASSING.includes(id)) return;
     this.shown[id] = (this.shown[id] ?? 0) + 1;
-    if (this.shown[id]! >= SHOWINGS) return this.finishHint(id);
+    // The hammer is the whole point of the pig, so that one stays until it is used
+    if (this.shown[id]! >= SHOWINGS && id !== 'hammer') return this.finishHint(id);
     this.hinting = null;
     this.ui.hint(null);
   }
@@ -233,7 +257,7 @@ export class Game {
     this.last = now;
     const dt = Math.min(0.05, Math.max(0, ms / 1000) || 0);
     const court = this.stage.court;
-    const running = this.mode !== 'paused';
+    const running = this.mode !== 'paused' && !(this.mode === 'play' && this.waiting);
     // A knot stretches time for a moment. The clock stretches with it, so nobody gains or loses.
     this.slowFor = Math.max(0, this.slowFor - dt);
     if (running) this.behind += dt * (this.slowFor > 0 ? 0.3 : 1);
@@ -254,7 +278,9 @@ export class Game {
     court.drawPanel(over ? null : r.board.panel, still);
     court.drawKnot(!over && r.knot && !r.threaded && r.phase !== 'after' ? r.knot : null, r.ball.radius + KNOT_REACH, still);
     const flying = (r.phase === 'fly' || r.phase === 'after') && !r.gone;
-    court.drawBall(x, y, r.phase === 'aim' ? 0 : r.body.vx, still, flying, r.streak);
+    court.drawBall(x, y, r.phase === 'aim' ? 0 : r.body.vx, still, flying, r.streak, r.ball.radius, r.swollen);
+    court.drawHammer(x, y, r.hammer && !r.gone && !over, still);
+    if (r.hammer && !over && !r.gone && r.phase !== 'after') court.drawTargets(r.board);
     // A lit fuse
     if (r.ball.blast && !over && !r.gone && Math.random() < still * (flying ? 70 : 18)) court.burst(x, y + r.ball.radius * 0.8, 1, 1.3);
     if (pull && r.phase === 'aim') this.drawGuide(pull);
@@ -280,7 +306,10 @@ export class Game {
       if (second > this.shownPay) this.audio.tick(second === buzzer - 1);
       this.shownPay = second;
     }
-    this.ui.pay(clock ? r.buzzerPay : 0, clock ? this.stage.toScreen(x, y + 1.2) : null);
+    if (clock) this.ui.tag(`×${r.buzzerPay.toFixed(1)}`, this.stage.toScreen(x, y + 1.2), 0.8 + r.buzzerPay * 0.14);
+    else if (r.ball.puffs && live && r.phase === 'aim') this.ui.tag(`×${r.puffPay.toFixed(1)}`, this.stage.toScreen(x, y + r.ball.puffs[0] + 0.6), 0.85 + r.swollen * 0.6);
+    else if (r.pot && live && r.phase === 'aim') this.ui.tag(`${r.hammer ? 'Smash' : 'Saved'} ${r.pot.toLocaleString('en')}`, this.stage.toScreen(x, y - r.ball.radius - 0.5), r.hammer ? 1.15 : 1);
+    else this.ui.tag('', null);
   }
 
   private drawGuide(p: Pull): void {
@@ -332,7 +361,9 @@ export class Game {
         if (live) this.ui.ringName(round, stage.toScreen(round.board.tx, round.board.ty - 1.35));
         this.passHint();
         this.shownPay = 0;
-        if (round.ball.buzzer) this.hint('buzzer');
+        if (round.pot) this.hint('hammer');
+        else if (round.ball.buzzer) this.hint('buzzer');
+        else if (round.ball.puffs) this.hint('puff');
         else if (round.ball.climbs && round.flag && !round.summit) this.hint('climb');
         else if (round.ball.dribble) this.hint('bounce');
         else if (round.strings.some((h) => round.atRisk(h))) this.hint('blast');
@@ -398,6 +429,28 @@ export class Game {
         buzz([45, 25, 80]);
         break;
       }
+      case 'hammer':
+        court.burst(round.body.x + 0.5, round.body.y + 0.7, e.up ? 14 : 5, 2, 4);
+        if (live) {
+          audio.hammer(e.up);
+          log('hammer', { up: e.up, saved: round.pot });
+        }
+        buzz(e.up ? [8, 20, 14] : 6);
+        break;
+      case 'smash': {
+        const struck = e.how === 'planned';
+        court.smash(e.x, e.y, struck ? 40 + Math.min(150, Math.sqrt(e.points) * 2.2) : e.how === 'accident' ? 24 : 0, struck, stage.calm);
+        if (e.how !== 'lost') court.ringOut(struck ? 1.6 : 0.6);
+        stage.kick(struck ? 0.12 : 0.04, struck ? -0.2 : -0.06);
+        if (live) {
+          audio.smash(struck ? 6 + Math.min(12, Math.round(Math.sqrt(e.points) / 12)) : e.how === 'accident' ? 2 : 0);
+          // Below the ring if there is room, so the words never cover the smash
+          this.ui.smash(round, e, stage.toScreen(e.x, e.y > 3 ? e.y - 1.7 : e.y + 2));
+          log('smash', { how: e.how, points: e.points, saved: e.saved });
+        }
+        buzz(struck ? [40, 20, 60, 20, 30] : [25, 20, 25]);
+        break;
+      }
       case 'late':
         this.aim.cancel();
         court.burst(round.body.x, round.body.y, 24, 2.6);
@@ -434,10 +487,12 @@ export class Game {
         const clean = e.grade !== 'rim';
         court.burst(e.x, e.y, clean ? 40 : 14, clean ? 4.2 : 2.4);
         court.ringOut(clean ? 1 : 0.5);
+        if (e.saved && e.points) court.feed(round.ball.radius);
         stage.kick(round.body.vx * 0.006, clean ? -0.05 : -0.03);
         if (live) {
           audio.swish(e.note, e.grade === 'perfect');
-          this.ui.score(round, e, e.points ? stage.toScreen(e.x, e.y + 1.3) : null);
+          if (e.saved && e.points) audio.coin(Math.min(1, (round.ball.radius - 0.26) * 3));
+          this.ui.score(round, e, e.points || e.saved ? stage.toScreen(e.x, e.y + 1.3) : null);
           if (e.threaded) this.finishHint('knot');
           if (e.high || e.fast) this.finishHint('arc');
           if (e.banked) this.finishHint('bank');
@@ -449,7 +504,7 @@ export class Game {
       }
       case 'miss':
         if (live) {
-          if (!round.ball.blast) audio.miss();
+          if (!round.ball.blast && !round.gone) audio.miss();
           this.ui.missed(round);
           log('miss', { ring: round.board.ring, blast: !!round.ball.blast });
           if (round.mode === 'balls' && round.ballsLeft === 1) audio.tick(true);

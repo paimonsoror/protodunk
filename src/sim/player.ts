@@ -1,10 +1,11 @@
 import { AIM_SCALE, BANK_BONUS, FAST_BONUS, FAST_THROW, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
 import { turn } from './board.ts';
 import { arrive, fly, type Arrival } from './flight.ts';
-import { RINGS } from './rings.ts';
+import { RINGS, type RingId } from './rings.ts';
 import { crosses } from './strings.ts';
 import type { Rng } from './rng.ts';
 import type { Round } from './round.ts';
+import { RUN_PAY } from './run-pay.ts';
 
 export interface Plan {
   vx: number;
@@ -200,11 +201,29 @@ export function wouldCall(r: Round, rng: Rng): boolean {
   return (across < reach ? closest : -0.5) + (rng.next() + rng.next() + rng.next() - 1.5) * 1.2 * left > 0;
 }
 
+/** How swollen a player would let a puffer get, from 0 to 1: huge through a wide ring, small where it is tight. A guess about people. */
+const SWELL_FOR: Record<RingId, number> = { wide: 1, soft: 0.5, normal: 0.5, lip: 0.5, spin: 0.5, hard: 0.3, tight: 0.1 };
+export const wantedSwelling = (r: Round): number => SWELL_FOR[r.board.ring];
+
+/** Aim this far past the middle, at the far edge, to be sure of hitting the rim. */
+const AT_THE_RIM = 0.9;
+/** Is it time to break the pig open? Weighs the next swish against losing most of what is saved. A guess about people. */
+function wantsHammer(r: Round, p: Plan, error: number): boolean {
+  if (!r.pot || p.banked) return false;
+  if (r.secondsLeft < 4) return true;
+  const room = Math.max(0.04, p.room), chance = Math.min(0.97, room / (room + error * 0.35));
+  const pay = r.mode === 'balls' ? (RUN_PAY[r.ballId] ?? 1) : 1;
+  const next = 2.1 * (r.ball.makePoints + r.ball.stringPoints * p.crossed) * p.bonus * (p.threads ? KNOT_BONUS : 1) * r.multiplier * pay;
+  return chance * next * 0.4 < (1 - chance) * 0.8 * r.pot;
+}
+
 const wobble = (rng: Rng): number => (rng.next() + rng.next() + rng.next() - 1.5) * 2;
 
 export function throwPlan(r: Round, p: Plan | null, error: number, rng: Rng): void {
   const e = error * r.ball.pull;
-  const vx = (p?.vx ?? -6) + wobble(rng) * e;
+  const hammer = !!p && wantsHammer(r, p, error);
+  if (r.hammer !== hammer) r.raise();
+  const vx = (p?.vx ?? -6) - (r.hammer && p ? AT_THE_RIM / p.time : 0) + wobble(rng) * e;
   const vy = (p?.vy ?? 9) + wobble(rng) * e;
   r.launch(Math.round(vx * AIM_SCALE), Math.round(vy * AIM_SCALE));
 }

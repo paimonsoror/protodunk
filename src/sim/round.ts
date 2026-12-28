@@ -12,6 +12,8 @@ import { RINGS } from './rings.ts';
 import { crosses, isNear, resample, type HarpString } from './strings.ts';
 
 export type Grade = 'miss' | 'rim' | 'swish' | 'perfect';
+/** planned: hammer up, so it all counts. accident: clipped the rim. lost: missed the ring altogether. */
+export type Smash = 'planned' | 'accident' | 'lost';
 export type Phase = 'aim' | 'fly' | 'after' | 'over';
 
 export type SimEvent =
@@ -27,8 +29,10 @@ export type SimEvent =
   | { type: 'late' }
   | { type: 'wrong'; x: number; y: number; snapped: readonly HarpString[] }
   | { type: 'cross'; x: number; y: number; id: number; note: number; count: number }
-  | { type: 'score'; x: number; y: number; grade: Grade; points: number; crossed: number; streak: number; threaded: boolean; high: boolean; fast: boolean; banked: boolean; trick: number; buzzer: boolean; note: number }
+  | { type: 'score'; x: number; y: number; grade: Grade; points: number; crossed: number; streak: number; threaded: boolean; high: boolean; fast: boolean; banked: boolean; trick: number; buzzer: boolean; saved: boolean; note: number }
   | { type: 'knot'; x: number; y: number; notes: [number, number] }
+  | { type: 'hammer'; up: boolean }
+  | { type: 'smash'; x: number; y: number; how: Smash; points: number; saved: number }
   | { type: 'miss' }
   | { type: 'over' };
 
@@ -52,6 +56,8 @@ export interface RoundStats {
   highs: number;
   fasts: number;
   banks: number;
+  /** Pigs broken open on purpose. */
+  smashes: number;
 }
 
 /** time: 75 seconds. balls: no clock, and the fifth miss ends it. */
@@ -66,12 +72,25 @@ export interface RoundOptions {
 export const ROUND_TICKS = ROUND_SECONDS * HZ;
 /** A shot let go exactly on its own shot clock pays 1 plus this. */
 const BUZZER_BONUS = 3;
+/** A puffer let go at its largest pays 1 plus this, if it swishes. A miss costs more in 5 balls, so size has to pay more there. */
+const PUFF_BONUS: Record<Mode, number> = { time: 4.5, balls: 10 };
+/** How swollen a puffer is, from 0 to 1, this many steps after it was ready. It lingers at both ends. */
+export function swelling(held: number, seconds: number): number {
+  const turn = (held % (seconds * HZ)) / (seconds * HZ);
+  const t = turn < 0.5 ? turn * 2 : 2 - turn * 2;
+  return t * t * (3 - 2 * t);
+}
+/** The fattest a pig can get, and the share of its savings that survives an accident. */
+const MOST_FAT = 0.6;
+const ACCIDENT_SHARE = 0.25;
 const AFTER_SCORE = 0.42;
 const AFTER_MISS = 0.12;
 
 /** One round of Skyharp. No browser code, no clock of its own and no hidden randomness: same inputs, same result. */
 export class Round {
-  readonly ball: Ball;
+  /** Changes size during the round if it is a pig or a puffer. */
+  ball: Ball;
+  private readonly thin: Ball;
   tick = 0;
   score = 0;
   streak = 0;
@@ -85,7 +104,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -126,13 +145,16 @@ export class Round {
   /** The highest point of this throw, and of the last one that scored. Nothing counts above the court. */
   top = 0;
   flag = 0;
+  /** Points saved in the pig but not scored yet, and whether the hammer is up. */
+  pot = 0;
+  hammer = false;
 
   constructor(seed: number, ballId: string, options: RoundOptions = {}) {
     const ball = BALLS.find((b) => b.id === ballId);
     if (!ball) throw new Error(`Unknown ball: ${ballId}`);
     this.seed = seed;
     this.ballId = ballId;
-    this.ball = ball;
+    this.ball = this.thin = ball;
     this.options = options;
     this.mode = options.mode ?? 'time';
     this.board = makeBoard(seed, 0, this.mode === 'balls');
@@ -154,6 +176,13 @@ export class Round {
     const u = this.ball.buzzer ? this.held / (this.ball.buzzer * HZ) : 0;
     return 1 + BUZZER_BONUS * u * u;
   }
+  /** How swollen the puffer is, and what letting go right now would multiply the shot by. */
+  get swollen(): number {
+    return this.ball.puffs ? swelling(this.held, this.ball.puffs[1]) : 0;
+  }
+  get puffPay(): number {
+    return 1 + PUFF_BONUS[this.mode] * this.swollen * this.swollen;
+  }
   /** The last arc went as high as counts, so no arc can beat it and the next climb starts from the bottom. */
   get summit(): boolean {
     return !!this.ball.climbs && this.flag >= COURT_H;
@@ -173,14 +202,15 @@ export class Round {
       vx *= this.maxSpeed / speed;
       vy *= this.maxSpeed / speed;
     }
-    this.throws.push({ tick: this.tick, x, y, tap: -1 });
+    // Raised before the throw, so it is recorded as a tap at the very start
+    this.throws.push({ tick: this.tick, x, y, tap: this.hammer ? 0 : -1 });
     this.body.vx = vx;
     this.body.vy = vy;
     this.phase = 'fly';
     this.flightTicks = 0;
     this.touched = this.tapped = this.inRim = this.buzzer = this.high = this.banked = false;
     this.fast = Math.abs(vx) >= FAST_THROW;
-    this.trick = this.buzzerPay;
+    this.trick = this.buzzerPay * this.puffPay;
     this.called = false;
     this.top = 0;
     this.ghosts = this.ball.ghost;
@@ -191,6 +221,14 @@ export class Round {
     this.crossedNow = [];
     this.stats.throws++;
     this.events.push({ type: 'launch', fast: this.fast });
+    return true;
+  }
+
+  /** Lifts or lowers the hammer. Only between throws, and only when there is something to break open. */
+  raise(): boolean {
+    if ((this.phase !== 'aim' && this.phase !== 'after') || !this.pot) return false;
+    this.hammer = !this.hammer;
+    this.events.push({ type: 'hammer', up: this.hammer });
     return true;
   }
 
@@ -227,7 +265,9 @@ export class Round {
     if (this.board.spin) Object.assign(this.board, turn(this.board, 1));
     if (this.phase === 'fly') this.stepFlight();
     else if (this.phase === 'aim') {
-      if (this.ball.buzzer && ++this.held > this.ball.buzzer * HZ) {
+      if (this.ball.buzzer || this.ball.puffs) this.held++;
+      if (this.ball.puffs) this.ball = { ...this.thin, radius: this.thin.radius + (this.ball.puffs[0] - this.thin.radius) * this.swollen };
+      if (this.ball.buzzer && this.held > this.ball.buzzer * HZ) {
         this.stats.throws++;
         this.events.push({ type: 'late' });
         this.missed();
@@ -264,6 +304,7 @@ export class Round {
     this.crossedNow = [];
     this.threaded = this.gone = false;
     this.held = 0;
+    if (this.ball.puffs) this.ball = this.thin;
     this.knot = findKnot(this.board, this.strings, this.seed, this.boardIndex);
     this.events.push({ type: 'board' });
   }
@@ -356,8 +397,12 @@ export class Round {
       if (d >= gap) continue;
       near = true;
       if (this.ghosts > 0) continue;
-      if (ball.pops || ball.blast) {
+      if (ball.pops || ball.blast || this.pot) {
         this.gone = true;
+        if (this.pot) {
+          this.breakOpen(this.hammer ? 'planned' : 'accident');
+          return false;
+        }
         if (ball.pops) this.events.push({ type: 'pop', x: s.x, y: s.y });
         this.missed();
         return false;
@@ -430,9 +475,17 @@ export class Round {
     const pay = this.mode === 'balls' ? (RUN_PAY[ball.id] ?? 1) : 1;
     const bonus = pay * ring.bonus * (this.threaded ? KNOT_BONUS : 1) * (this.high ? HIGH_BONUS : 1) * (this.fast ? FAST_BONUS : 1) * (this.banked ? BANK_BONUS : 1);
     if (ball.climbs && this.top <= this.flag) this.streak = 0;
+    // Size only pays for a clean swish. Off the rim, a funnel let huge ones in for nothing
+    const trick = ball.puffs && !clean ? 1 : this.trick;
     const wrong = this.called && !clean;
-    const points = wrong ? 0 : Math.round(quality * (ball.makePoints + ball.stringPoints * crossed) * bonus * this.trick * this.multiplier);
-    this.score += points;
+    const points = wrong || this.hammer ? 0 : Math.round(quality * (ball.makePoints + ball.stringPoints * crossed) * bonus * trick * this.multiplier);
+    // With the hammer up a swish is no use: nothing is saved, and the pig stays whole
+    const saved = !!ball.fattens;
+    if (!saved) this.score += points;
+    else if (points) {
+      this.pot += points;
+      this.ball = { ...ball, radius: Math.min(MOST_FAT, ball.radius + ball.fattens) };
+    }
     this.streak = clean || ball.climbs ? this.streak + 1 : ring.flare ? this.streak : 0;
     this.flag = this.top;
     for (const h of this.crossedNow) {
@@ -457,7 +510,28 @@ export class Round {
     if (this.high) st.highs++;
     if (this.fast) st.fasts++;
     if (this.banked) st.banks++;
-    this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, high: this.high, fast: this.fast, banked: this.banked, trick: this.trick, buzzer: this.buzzer, note });
+    this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, high: this.high, fast: this.fast, banked: this.banked, trick, buzzer: this.buzzer, saved, note });
+    this.phase = 'after';
+    this.wait = AFTER_SCORE;
+  }
+
+  /**
+   * Every way a pig can end. In 5 balls each one uses up a ball, even when planned: a free smash let players keep the
+   * hammer up all the time and build streaks at no risk. The next pig always starts thin.
+   */
+  private breakOpen(how: Smash): void {
+    const saved = this.pot, points = how === 'planned' ? saved : how === 'accident' ? Math.round(saved * ACCIDENT_SHARE) : 0;
+    this.score += points;
+    this.pot = 0;
+    this.hammer = false;
+    this.ball = this.thin;
+    this.events.push({ type: 'smash', x: this.body.x, y: this.body.y, how, points, saved });
+    if (how === 'accident') this.missed();
+    if (how !== 'planned') return;
+    this.streak = 0;
+    this.ballsLeft--;
+    this.stats.makes++;
+    this.stats.smashes++;
     this.phase = 'after';
     this.wait = AFTER_SCORE;
   }
@@ -490,6 +564,7 @@ export class Round {
   private missed(): void {
     const { blast } = this.ball;
     if (this.phase === 'fly' && this.called) this.wrongCall();
+    if (this.pot) this.breakOpen('lost');
     this.streak = this.flag = 0;
     this.ballsLeft--;
     this.phase = 'after';

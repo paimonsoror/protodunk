@@ -44,7 +44,9 @@ A theme adds about 1 KB or less to the download. The real cost is checking: ever
 ## Technology
 
 - Three.js on WebGPU, falling back to WebGL 2 on phones without it. One set of shaders serves both.
-- One shader draws all 65 balls from two colours, one of eight patterns and a glow. A ball's size on screen is its real size in play.
+- One shader draws all 67 balls from two colours, a pattern and a glow. A ball's size on screen is its real size in play.
+- Piggy and Puffer also have faces, built from simple shapes. Ears, fins and spines stick out a little past the real size, and never touch anything.
+- Gold means money: the hammer, the coins, and the marks on the rim when the hammer is up.
 - One small noise texture, generated at start, feeds every sky. The game downloads no image files.
 - Resolution drops automatically if the phone falls behind.
 - Three.js is pinned to 0.187.

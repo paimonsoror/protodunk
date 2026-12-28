@@ -19,7 +19,12 @@ async function fillScreen(): Promise<void> {
     await (screen.orientation as ScreenOrientation & { lock?(o: string): Promise<void> }).lock?.('landscape');
   } catch {
     // iPhones do not allow it. The game fits inside the browser bars too.
+    return;
   }
+  // The lock is granted before the picture has turned. Wait for that, but never for long
+  const flat = matchMedia('(orientation: landscape)');
+  for (let i = 0; i < 12 && !flat.matches; i++) await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 150));
 }
 
 /** Add ?tune to the address to adjust the feel on a real phone. Nothing here is saved. */
@@ -59,22 +64,19 @@ async function start(): Promise<void> {
   let game: Game;
   const ui = new Ui({
     play: () => {
-      void fillScreen();
       audio.wake();
-      game.play();
+      game.play(fillScreen());
     },
     pause: () => game.pause(),
     resume: () => {
-      void fillScreen();
-      game.resume();
+      game.resume(fillScreen());
     },
     title: () => game.toTitle(),
     ball: (id) => game.setBall(id),
     rematch: (id) => {
-      void fillScreen();
       audio.wake();
       history.replaceState(null, '', location.pathname + location.search);
-      game.rematch(id);
+      game.rematch(id, fillScreen());
     },
     mode: (m) => game.setMode(m),
     theme: (id) => game.setTheme(id),

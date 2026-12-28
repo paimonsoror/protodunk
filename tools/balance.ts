@@ -11,9 +11,9 @@ import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { BALLS, FAMILIES } from '../src/sim/balls.ts';
 import { HZ } from '../src/sim/constants.ts';
-import { choose, throwPlan, wouldCall } from '../src/sim/player.ts';
+import { choose, throwPlan, wantedSwelling, wouldCall } from '../src/sim/player.ts';
 import { Rng } from '../src/sim/rng.ts';
-import { Round } from '../src/sim/round.ts';
+import { Round, swelling } from '../src/sim/round.ts';
 import { RUN_PAY } from '../src/sim/run-pay.ts';
 
 // Matched to the first real round: 62% made with about 2 seconds of aiming, close to Novice
@@ -21,6 +21,8 @@ const LEVELS = [['Expert', 0.25], ['Middle', 0.45], ['Novice', 0.7]] as const;
 const AIM_SECONDS = 2;
 /** On a shot clock: how much time each level means to leave, and how far off their release is, in seconds. */
 const LEAVES: Record<number, readonly [number, number]> = { 0.25: [0.3, 0.08], 0.45: [0.4, 0.13], 0.7: [0.5, 0.2] };
+/** Puffer: how far off the release is from the size it was meant for, in seconds. */
+const TIMING: Record<number, number> = { 0.25: 0.05, 0.45: 0.09, 0.7: 0.14 };
 /** Loudmouth: the share of the flight still to go when the player decides. */
 const CALL_AT = 0.6;
 // Bonuses multiply, so single rounds swing widely. Fewer rounds than this gave misleading averages
@@ -43,6 +45,13 @@ function playBall(id: string, error: number, first: number, rounds: number): Res
     while (r.phase !== 'over' && r.stats.throws < MOST_THROWS) {
       if (r.phase !== 'aim') ready = 0;
       else if (!ready && r.ball.buzzer) wait = r.ball.buzzer - LEAVES[error]![0] + (hand.next() + hand.next() + hand.next() - 1.5) * 2 * LEAVES[error]![1];
+      else if (!ready && r.ball.puffs) {
+        // Picks a size, then lets go the next time it comes round after the usual time to aim
+        const want = wantedSwelling(r);
+        let at = HZ * AIM_SECONDS;
+        for (let from = at; at < from + 240 && Math.abs(swelling(at, r.ball.puffs[1]) - want) > 0.03; at++);
+        wait = Math.max(HZ, at + (hand.next() + hand.next() + hand.next() - 1.5) * 2 * TIMING[error]! * HZ) / HZ;
+      }
       if (r.phase === 'fly' && r.ball.tap === 'call' && judged < r.stats.throws && (r.body.x - r.board.tx) / (r.board.ox - r.board.tx) < CALL_AT) {
         judged = r.stats.throws;
         if (wouldCall(r, hand)) r.tap();

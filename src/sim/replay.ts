@@ -116,7 +116,10 @@ export class Replay {
   step(): void {
     const r = this.round;
     const t = this.throws[this.next];
-    if (t && r.phase === 'aim' && t.tick === r.tick && r.launch(t.x, t.y)) this.next++;
+    if (t && r.phase === 'aim' && t.tick === r.tick) {
+      if ((t.tap === 0) !== r.hammer) r.raise();
+      if (r.launch(t.x, t.y)) this.next++;
+    }
     const now = this.throws[this.next - 1];
     if (now && r.phase === 'fly' && now.tap === r.flightTicks) r.tap();
     r.step();

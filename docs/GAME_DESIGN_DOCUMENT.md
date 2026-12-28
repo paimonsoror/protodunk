@@ -88,7 +88,7 @@ The aiming error is invented. This compares rings with each other and does not p
 
 ## Balls
 
-There are 65 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
+There are 67 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
 
 **Rules**
 
@@ -98,7 +98,7 @@ There are 65 balls so far. The goal was about 60 unlockable balls, each with its
 4. No ball is sold. Appearance can be.
 5. Any ball can be tried in practice before it is unlocked. (Proposed)
 
-**Balls with a trick.** The strongest ideas change a decision, not only a number. These five are in the prototype.
+**Balls with a trick.** The strongest ideas change a decision, not only a number. These seven are in the prototype.
 
 | Ball | The rule | The decision |
 | --- | --- | --- |
@@ -107,6 +107,8 @@ There are 65 balls so far. The goal was about 60 unlockable balls, each with its
 | Bounce pass | One floor bounce pays ×1.3, two pay ×4 | Straight, safe bounce or gamble |
 | Loudmouth | A tap in flight calls a swish. Sooner pays more, up to ×3. A wrong call pays nothing and snaps every string | Whether to call, and when |
 | Goat | The streak grows only while each arc peaks higher than the last | How to ration height |
+| Piggy | Swishes are saved, not scored, and fatten the pig. Tap for the hammer, then hit the rim to be paid in full. By accident, a quarter is left. A wide miss loses it all | Save once more, or smash now |
+| Puffer | Swells and shrinks while you aim. The bigger it is when you let go, the more a swish pays and the less room it has. Off the rim it pays no size bonus | How big to go for this ring |
 
 **Unlocking (proposed).** Feats, not grinding. The first ball in a family unlocks through a feat that hints at the family, such as "score off a raised edge" for Heavies. The other four unlock by doing well with that family.
 

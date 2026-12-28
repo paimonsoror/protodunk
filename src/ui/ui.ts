@@ -44,6 +44,8 @@ function swatch(b: Ball): string {
     swirl: `repeating-conic-gradient(${a} 0 30deg,${c} 30deg 60deg)`,
     cracks: `linear-gradient(115deg,#0000 44%,${c} 46% 54%,#0000 56%),linear-gradient(35deg,#0000 60%,${c} 62% 68%,#0000 70%),${a}`,
     band: `linear-gradient(${a} 38%,${c} 38% 62%,${a} 62%)`,
+    puffer: `radial-gradient(circle at 34% 40%,#0a0204 6%,#fff 7% 14%,#0000 16%),radial-gradient(circle at 68% 40%,#0a0204 6%,#fff 7% 14%,#0000 16%),radial-gradient(circle at 51% 60%,#7a3a08 5%,#0000 7%),linear-gradient(${a} 60%,${c} 76%)`,
+    pig: `radial-gradient(circle at 44% 58%,#3a0d1c 4%,#0000 6%),radial-gradient(circle at 58% 58%,#3a0d1c 4%,#0000 6%),radial-gradient(ellipse 22% 17% at 51% 58%,${c} 96%,#0000),radial-gradient(circle at 34% 38%,#3a0d1c 5%,#0000 7%),radial-gradient(circle at 68% 38%,#3a0d1c 5%,#0000 7%),${a}`,
   }[pattern];
   const size = Math.round(20 + b.radius * 60);
   return `width:${size}px;height:${size}px;background:radial-gradient(circle at 32% 26%,#fffa,#fff0 34%,#0000 60%,#0008),${fill}`;
@@ -55,6 +57,8 @@ export class Ui {
   private readonly act: Actions;
   private link = '';
   private popTimer = 0;
+  /** Counts score changes, so a new one stops the last from rolling. */
+  private rolling = 0;
   private picture: { strings: readonly HarpString[]; started: number } | null = null;
   private themeNow: Theme = THEMES[0]!;
   private shownClock = '';
@@ -165,6 +169,7 @@ export class Ui {
   }
   playing(r: Round, rival: number | null, name: string): void {
     this.rivalName = name;
+    this.rolling++;
     $('score').textContent = number.format(r.score);
     this.streak(r);
     $('rival').hidden = rival === null;
@@ -204,21 +209,40 @@ export class Ui {
     $('streak').textContent = !r.streak ? '' : r.summit ? 'Top of the climb. Start again from low' : r.ball.climbs ? `Climbing: beat the line for ×${r.multiplier}` : `${r.streak} in a row, next ×${r.multiplier}`;
   }
   score(r: Round, e: Extract<SimEvent, { type: 'score' }>, at: { x: number; y: number } | null): void {
+    this.rolling++;
     $('score').textContent = number.format(r.score);
     this.streak(r);
     if (!at) return;
+    if (e.saved && !e.points) return this.say('Too clean', 'The hammer needs the rim', at);
     const ring = RINGS[r.board.ring];
     const { ball } = r;
-    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : 'called it';
-    const extra = [e.trick > 1 ? `${trick} ×${Math.round(e.trick * 10) / 10}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? 'knot ×2' : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
-    this.say(`${e.buzzer ? 'Buzzer beater' : GRADES[e.grade]} ${number.format(e.points)}`, extra, at);
+    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : ball.puffs ? 'size' : 'called it';
+    const extra = [ball.puffs && e.grade === 'rim' && r.trick > 1.5 ? 'off the rim, no size bonus' : '', e.trick > 1 ? `${trick} ×${Math.round(e.trick * 10) / 10}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? 'knot ×2' : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
+    this.say(`${e.buzzer ? 'Buzzer beater' : GRADES[e.grade]} ${number.format(e.points)}${e.saved ? ' saved' : ''}`, extra, at);
   }
-  /** What a shot is worth right now, above a ball with its own shot clock. */
-  pay(times: number, at: { x: number; y: number } | null): void {
-    const e = $('pay'), text = at ? `×${times.toFixed(1)}` : '';
-    if (e.textContent === text) return;
-    e.textContent = text;
-    if (at) Object.assign(e.style, { left: `${at.x}px`, top: `${at.y}px`, scale: String(0.8 + times * 0.14) });
+  /** A label that stays by the ball: what a shot is worth right now, or what the pig is holding. */
+  tag(text: string, at: { x: number; y: number } | null, size = 1): void {
+    const e = $('pay'), now = at ? text : '';
+    if (e.textContent === now) return;
+    e.textContent = now;
+    if (at) Object.assign(e.style, { left: `${Math.min(innerWidth - 84, at.x)}px`, top: `${Math.min(innerHeight - 20, at.y)}px`, scale: String(size) });
+  }
+  /** The pig broke. The score rolls up to what it paid. */
+  smash(r: Round, e: Extract<SimEvent, { type: 'smash' }>, at: { x: number; y: number }): void {
+    const paid = number.format(e.points), saved = number.format(e.saved);
+    if (e.how === 'planned') this.say(`Smashed! ${paid}`, 'every point paid', at);
+    else if (e.how === 'accident') this.say('Broken', `${paid} of ${saved} left`, at);
+    else this.say('All lost', `${saved} gone`, at);
+    this.streak(r);
+    this.lives(r);
+    const from = performance.now(), before = r.score - e.points, over = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 520, roll = ++this.rolling;
+    const step = () => {
+      if (roll !== this.rolling) return;
+      const k = Math.min(1, (performance.now() - from) / over);
+      $('score').textContent = number.format(Math.round(before + e.points * (1 - (1 - k) ** 3)));
+      if (k < 1) requestAnimationFrame(step);
+    };
+    step();
   }
   /** Big words at a place on the court. */
   say(title: string, detail: string, at: { x: number; y: number }): void {
@@ -272,12 +296,14 @@ export class Ui {
       : versus
       ? gap > 0 ? `You beat your friend by ${by}` : gap ? `${by} short of your friend` : 'A dead heat with your friend'
       : !r.score ? 'No makes this time' : best ? (before ? `New best with ${r.ball.name}, up from ${number.format(before)}` : `Your first score with ${r.ball.name} in this mode`) : `Best with ${r.ball.name} in ${MODES[r.mode]}: ${number.format(before)}`;
+    // Time ran out with savings inside
+    if (r.pot) $('verdict').textContent += `. ${number.format(r.pot)} was still in the pig`;
     const rows: [string, string][] = [
       ['Made', `${s.makes} of ${s.throws}`],
       ['Swishes', String(s.swishes)],
       ['Best streak', String(s.bestStreak)],
       ['Knots', String(s.knots)],
-      ['Bank shots', String(s.banks)],
+      r.ball.fattens ? ['Smashed', String(s.smashes)] : ['Bank shots', String(s.banks)],
       ['High arcs', String(s.highs)],
       ['Fast shots', String(s.fasts)],
       ['Most strings', String(s.mostCrossed)],

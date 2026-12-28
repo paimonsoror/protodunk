@@ -17,14 +17,18 @@ export interface Pull {
 /** Feel settings that testers can change with ?tune. `pull` is the length for full power, in CSS pixels. */
 export const tuning = { pull: 190, guide: 1 };
 const DEAD_ZONE = 14;
+/** A touch shorter than this, in milliseconds, that never became a pull is a tap. */
+const TAP = 350;
 
 /** Pull back from anywhere and let go. The thumb never has to cover the ball or the ring. */
 export class Aim {
   pull: Pull | null = null;
   enabled = false;
   private finger: number | null = null;
+  private since = 0;
+  private pulled = false;
   private readonly full: () => number;
-  constructor(surface: HTMLElement, full: () => number, on: { down(): void; release(p: Pull): void }) {
+  constructor(surface: HTMLElement, full: () => number, on: { down(): void; tap(): void; release(p: Pull): void }) {
     this.full = full;
     surface.addEventListener('pointerdown', (e) => {
       if (!this.enabled || this.finger !== null || e.button > 0) return;
@@ -35,6 +39,8 @@ export class Aim {
         // The finger already left. pointerup or pointercancel will follow.
       }
       this.pull = { x: 0, y: 0, power: 0, fromX: e.clientX, fromY: e.clientY, toX: e.clientX, toY: e.clientY, live: false };
+      this.since = e.timeStamp;
+      this.pulled = false;
       on.down();
     });
     surface.addEventListener('pointermove', (e) => {
@@ -46,6 +52,7 @@ export class Aim {
       const p = this.pull;
       this.cancel();
       if (p?.live) on.release(p);
+      else if (!this.pulled && e.timeStamp - this.since < TAP) on.tap();
     });
     const drop = (e: PointerEvent) => {
       if (e.pointerId === this.finger) this.cancel();
@@ -65,6 +72,7 @@ export class Aim {
     p.toY = y;
     const dx = p.fromX - x, dy = y - p.fromY, length = Math.hypot(dx, dy);
     p.live = length >= DEAD_ZONE;
+    if (p.live) this.pulled = true;
     p.power = Math.min(1, length / tuning.pull);
     const k = (p.power * this.full() * AIM_SCALE) / (length || 1);
     p.x = Math.round(dx * k);

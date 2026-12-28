@@ -43,15 +43,15 @@ function perfectShot(r: Round): Extract<SimEvent, { type: 'score' }> {
 
 describe('balls', () => {
   it('has 65 different balls: at least 5 in each family, 24 for launch and 11 in the prototype', () => {
-    expect(new Set(BALLS.map((b) => b.id)).size).toBe(65);
+    expect(new Set(BALLS.map((b) => b.id)).size).toBe(67);
     expect(BALLS.filter((b) => b.stage !== 'later')).toHaveLength(24);
     for (const f of Object.keys(FAMILIES)) {
       expect(BALLS.filter((b) => b.family === f).length).toBeGreaterThanOrEqual(5);
       expect(BALLS.filter((b) => b.family === f && b.stage !== 'later').length).toBeGreaterThanOrEqual(1);
     }
-    expect(BALLS.filter((b) => b.stage === 'prototype').map((b) => b.name).sort()).toEqual(['Basketball', 'Bounce pass', 'Buzzer beater', 'Drift', 'Firecracker', 'Goat', 'Lodestone', 'Loudmouth', 'Plumb', 'Reed', 'Skip']);
+    expect(BALLS.filter((b) => b.stage === 'prototype').map((b) => b.name).sort()).toEqual(['Basketball', 'Bounce pass', 'Buzzer beater', 'Drift', 'Firecracker', 'Goat', 'Lodestone', 'Loudmouth', 'Piggy', 'Plumb', 'Puffer', 'Reed', 'Skip']);
     const rules = BALLS.map(({ id: _i, name: _n, look: _l, strength: _s, weakness: _w, family: _f, stage: _t, makePoints: _m, stringPoints: _p, ...traits }) => JSON.stringify(traits));
-    expect(new Set(rules).size).toBe(65);
+    expect(new Set(rules).size).toBe(67);
   });
   it('never pays any ball less in 5 balls than in 75 seconds', () => {
     for (const b of BALLS) expect(RUN_PAY[b.id], b.id).toBeGreaterThanOrEqual(1);
@@ -478,6 +478,166 @@ describe('balls with a trick', () => {
       }
     }
     for (const n of [missed, rattled, quiet]) expect(n).toBeGreaterThan(10);
+  });
+
+  /** Scores once with the pig, so there is something inside. */
+  const fed = (seed = 3) => {
+    const r = new Round(seed, 'piggy', { endless: true });
+    while (!r.pot) {
+      go(r, options(r).sort((a, b) => b.room - a.room)[0]!);
+      land(r);
+      next(r);
+    }
+    return r;
+  };
+  /** Aims past the middle, at the far edge of the ring. */
+  const atRim = (r: Round) => {
+    const p = options(r).filter((x) => !x.banked).sort((a, b) => b.room - a.room)[0]!;
+    go(r, { ...p, vx: p.vx - 0.93 / p.time });
+  };
+  const smashed = (e: SimEvent[]) => e.find((x) => x.type === 'smash');
+
+  it('saves swishes in the pig instead of scoring them, and fattens it', () => {
+    const r = fed();
+    expect(r.score).toBe(0);
+    expect(r.pot).toBeGreaterThan(0);
+    expect(r.ball.radius).toBeCloseTo(0.31);
+    let fattest = 0;
+    for (let i = 0; i < 40; i++) {
+      go(r, options(r).sort((a, b) => b.room - a.room)[0]!);
+      land(r);
+      next(r);
+      fattest = Math.max(fattest, r.ball.radius);
+    }
+    expect(fattest).toBeGreaterThan(0.45);
+    expect(fattest).toBeLessThanOrEqual(0.6);
+    expect(BALLS.find((b) => b.id === 'piggy')!.radius).toBe(0.26);
+  });
+
+  it('pays everything for a planned smash, which still uses up the pig', () => {
+    const r = fed(), { pot, ballsLeft } = r;
+    expect(r.raise()).toBe(true);
+    atRim(r);
+    const e = smashed(land(r));
+    expect(e).toMatchObject({ how: 'planned', points: pot, saved: pot });
+    expect(r.score).toBe(pot);
+    expect(r).toMatchObject({ pot: 0, hammer: false, streak: 0, ballsLeft: ballsLeft - 1 });
+    expect(r.stats.smashes).toBe(1);
+    next(r);
+    expect(r.ball.radius).toBe(0.26);
+  });
+
+  it('keeps a quarter after an accident, and nothing after a wide miss', () => {
+    const r = fed(), { pot, ballsLeft } = r;
+    atRim(r);
+    expect(smashed(land(r))).toMatchObject({ how: 'accident', points: Math.round(pot / 4), saved: pot });
+    expect(r.score).toBe(Math.round(pot / 4));
+    expect(r.ballsLeft).toBe(ballsLeft - 1);
+    for (const up of [false, true]) {
+      const q = fed();
+      if (up) q.raise();
+      q.launch(-2 * AIM_SCALE, 2 * AIM_SCALE);
+      const events = land(q);
+      expect(smashed(events)).toMatchObject({ how: 'lost', points: 0 });
+      expect(events.filter((x) => x.type === 'miss')).toHaveLength(1);
+      expect(q).toMatchObject({ score: 0, pot: 0, hammer: false, ballsLeft: ballsLeft - 1 });
+    }
+  });
+
+  it('saves nothing from a swish with the hammer up, and keeps the pig whole', () => {
+    const r = fed(), { pot, ballsLeft } = r;
+    r.raise();
+    go(r, options(r).sort((a, b) => b.room - a.room)[0]!);
+    const e = scored(land(r));
+    expect(e).toMatchObject({ points: 0, saved: true });
+    expect(r).toMatchObject({ pot, score: 0, hammer: true, ballsLeft });
+  });
+
+  it('only lifts the hammer between throws, and only over a pig with something in it', () => {
+    expect(new Round(1, 'reed', { endless: true }).raise()).toBe(false);
+    expect(new Round(1, 'piggy', { endless: true }).raise()).toBe(false);
+    const r = fed();
+    expect(r.raise() && r.hammer).toBe(true);
+    expect(r.raise() && !r.hammer).toBe(true);
+    atRim(r);
+    r.step();
+    expect(r.raise()).toBe(false);
+  });
+
+  it('replays a pig with hammer throws exactly, through a link', () => {
+    let planned = 0;
+    for (let seed = 0; seed < 6; seed++) {
+      const r = new Round(seed, 'piggy', { mode: seed % 2 ? 'balls' : 'time' }), rng = new Rng(seed);
+      let wait = 0;
+      while (r.phase !== 'over') {
+        if (r.phase === 'aim' && ++wait > 80) {
+          wait = 0;
+          throwPlan(r, choose(r, 'read', rng, 6), 0.4, rng);
+        }
+        r.step();
+      }
+      planned += r.stats.smashes;
+      const c = decode(encode(toChallenge(r)))!;
+      expect(verify(c)).toBe(true);
+      expect(verify({ ...c, score: c.score + 1 })).toBe(false);
+      // Taking the hammer out of a recording changes what it earns
+      if (r.stats.smashes) expect(verify({ ...c, throws: c.throws.map((t) => ({ ...t, tap: -1 })) })).toBe(false);
+    }
+    expect(planned).toBeGreaterThan(4);
+  });
+
+  it('swells and shrinks a puffer until it is thrown, then holds that size', () => {
+    const r = new Round(4, 'puffer', { endless: true });
+    const sizes: number[] = [], pays: number[] = [];
+    for (let i = 0; i < 1.8 * HZ; i++) {
+      r.step();
+      sizes.push(r.ball.radius);
+      pays.push(r.puffPay);
+    }
+    expect(Math.max(...sizes)).toBeCloseTo(0.72, 3);
+    expect(Math.min(...sizes)).toBeCloseTo(0.2, 3);
+    expect(sizes.indexOf(Math.max(...sizes)) / HZ).toBeCloseTo(0.9, 1);
+    expect(pays.indexOf(Math.max(...pays))).toBe(sizes.indexOf(Math.max(...sizes)));
+    for (let i = 0; i < 70; i++) r.step();
+    const { radius } = r.ball, pay = r.puffPay;
+    go(r, options(r)[0]!);
+    for (let i = 0; i < 30; i++) r.step();
+    expect(r.ball.radius).toBe(radius);
+    expect(r.trick).toBe(pay);
+    land(r);
+    next(r);
+    expect(r.ball.radius).toBe(0.2);
+  });
+
+  it('pays a big puffer far more than a small one for the same shot', () => {
+    const points = (wait: number, mode: 'time' | 'balls') => {
+      const r = new Round(3, 'puffer', { endless: true, mode });
+      for (let i = 0; i < wait * HZ; i++) r.step();
+      const clean = options(r).filter((p) => !p.banked && p.bonus === 1).sort((a, b) => b.room - a.room)[0]!;
+      go(r, clean);
+      return scored(land(r))!;
+    };
+    for (const [mode, most] of [['time', 5.5], ['balls', 11]] as const) {
+      const small = points(0, mode), big = points(0.9, mode);
+      expect(small.trick).toBe(1);
+      expect(big.trick).toBeCloseTo(most, 1);
+      expect(big.points / small.points).toBeGreaterThan(most * 0.6);
+    }
+  });
+
+  it('pays no size bonus when a puffer goes in off the rim', () => {
+    let rims = 0;
+    for (let seed = 0; seed < 60; seed++) {
+      const r = new Round(seed, 'puffer', { endless: true }), rng = new Rng(seed);
+      for (let i = 0; i < 0.9 * HZ; i++) r.step();
+      throwPlan(r, choose(r, 'read', rng), 0.5, rng);
+      expect(r.trick).toBeGreaterThan(5);
+      const s = scored(land(r));
+      if (!s) continue;
+      if (s.grade === 'rim') rims++;
+      expect(s.trick).toBe(s.grade === 'rim' ? 1 : r.trick);
+    }
+    expect(rims).toBeGreaterThan(5);
   });
 
   it('says when the goat has reached the top, because the next arc always starts a new climb', () => {
