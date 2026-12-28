@@ -57,6 +57,7 @@ export class Court {
   private readonly rippleFade = uniform(0);
   private ringAge = 9;
   private ringForce = 0;
+  private readonly flash = { x: 0, y: 0, age: 9 };
   private ringAt = { x: 0, y: 0, nx: 0, ny: 1 };
   private readonly facing = new THREE.Vector3();
 
@@ -126,7 +127,7 @@ export class Court {
       const edge = uv().sub(0.5).length().mul(2);
       mesh(this.grains, material({
         positionNode: vec3(positionLocal.xy.mul(r.z.mul(r.z).mul(0.05).add(0.022)).add(place), 0.01),
-        colorNode: mix(mix(tints.grain, tints.grainAlt, step(0.72, r.y)), tints.grainHot, clamp(push.mul(1.4), 0, 1)),
+        colorNode: mix(mix(mix(tints.grain, tints.grainAlt, step(0.72, r.y)), tints.grainHot, clamp(push.mul(1.4), 0, 1)), vec3(1.9, 0.3, 0.05), this.fades.element(s).y),
         opacityNode: pow(clamp(edge.oneMinus(), 0, 1), 1.3).mul(this.fades.element(s).x).mul(0.85),
       }, ADD), 0);
     }
@@ -244,6 +245,7 @@ export class Court {
   clear(): void {
     this.shakes.clear();
     this.sparks.length = this.trail.length = 0;
+    this.flash.age = 9;
     this.ringAge = 9;
   }
   knock(id: number, x: number, y: number): void {
@@ -261,9 +263,24 @@ export class Court {
     }
   }
 
+  /** A burst of light and sparks, with embers falling from each string it burnt. */
+  blast(x: number, y: number, burnt: readonly HarpString[], calm: boolean): void {
+    if (!calm) Object.assign(this.flash, { x, y, age: 0 });
+    this.trail.length = 0;
+    this.burst(x, y, 70, 8);
+    this.burst(x, y, 40, 3.4);
+    for (const h of burnt) for (let i = 0; i < h.points.length; i += 6) this.burst(h.points[i]!, h.points[i + 1]!, 2, 1.1);
+  }
+
+  /** Snapped strings fall apart along their whole length. */
+  snap(strings: readonly HarpString[]): void {
+    for (const h of strings) for (let i = 0; i < h.points.length; i += 6) this.burst(h.points[i]!, h.points[i + 1]!, 2, 1.6);
+  }
+
   /** At the end of a round only the sky stays, behind the picture. */
-  setEmpty(empty: boolean): void {
-    this.orb.visible = this.ring.visible = !empty;
+  setEmpty(empty: boolean, gone: boolean): void {
+    this.ring.visible = !empty;
+    this.orb.visible = !empty && !gone;
     if (empty) for (const w of Object.values(this.walls)) w.visible = false;
   }
 
@@ -274,7 +291,8 @@ export class Court {
     this.spriteKind.setX(this.used++, kind);
   }
 
-  drawStrings(strings: readonly HarpString[], dt: number, aiming: boolean): void {
+  /** Strings that a blast would burn glow like embers. */
+  drawStrings(strings: readonly HarpString[], dt: number, aiming: boolean, atRisk: (h: HarpString) => boolean): void {
     this.dim += ((aiming ? 0.42 : 1) - this.dim) * Math.min(1, dt * 11);
     const pieces = STRING_PIECES + 1;
     const position = this.ribbon.getAttribute('position').array as Float32Array;
@@ -287,7 +305,7 @@ export class Court {
       const start = s * pieces * 2;
       if (!h) {
         fade.fill(0, start, start + pieces * 2);
-        this.fades.array[s].x = 0;
+        this.fades.array[s].x = this.fades.array[s].y = 0;
         continue;
       }
       const p = h.points;
@@ -299,6 +317,7 @@ export class Court {
       // Older strings are fainter, so players can see which one goes next
       const alpha = (0.4 + (0.6 * (s + 1)) / strings.length) * k.fade * this.dim;
       this.fades.array[s].x = alpha;
+      this.fades.array[s].y = atRisk(h) ? 0.8 + 0.2 * Math.sin(k.age * 9 + s) : 0;
       this.knocks.array[s].set(k.x, k.y, k.age, 0);
       for (let i = 0; i <= COARSE; i++) this.points.array[s * (COARSE + 1) + i].set(p[i * 4]!, p[i * 4 + 1]!, 0, 0);
       for (let i = 0; i < pieces; i++) {
@@ -401,6 +420,19 @@ export class Court {
     this.star.scale.setScalar(((reach * 2) / 0.55) * arrive);
   }
 
+  /** This ball's own shot clock: a circle of dots that empties as time runs out. */
+  drawShotClock(x: number, y: number, left: number): void {
+    const n = 28, on = Math.ceil(left * n), urgent = left < 0.3;
+    for (let i = 0; i < on; i++) {
+      const a = Math.PI / 2 + (i / n) * Math.PI * 2;
+      this.sprite(x + Math.cos(a) * 0.72, y + Math.sin(a) * 0.72, urgent ? 0.3 : 0.2, 1, urgent ? 2 : 1);
+    }
+  }
+  /** A faint dotted line across the court: the floor, or a height to beat. */
+  drawLine(y: number, strength: number): void {
+    for (let x = 0.4; x < 16; x += 0.4) this.sprite(x, y, 0.13, strength, 1);
+  }
+
   drawGuide(points: readonly number[]): void {
     const n = points.length / 2;
     for (let i = 0; i < n; i++) {
@@ -410,6 +442,9 @@ export class Court {
   }
 
   finish(dt: number): void {
+    const f = this.flash;
+    f.age += dt;
+    if (f.age < 0.3) this.sprite(f.x, f.y, 1.4 + f.age * 11, (1 - f.age / 0.3) ** 2, 2);
     for (let i = this.sparks.length; i--; ) {
       const p = this.sparks[i]!;
       p.x += p.vx * dt;

@@ -25,6 +25,7 @@
     </section>
     <div id="pop" aria-live="polite"></div>
     <div id="ring-name"></div>
+    <div id="pay" aria-hidden="true"></div>
     <p id="hint"></p>
 
     <main id="title">
@@ -46,12 +47,12 @@
         <p id="verdict"></p>
         <dl id="stats"></dl>
         <div class="row"><button id="again" class="main">Again</button><button id="share">Challenge a friend</button></div>
-        <div class="row small"><button id="balls-open-2">Change ball</button><button id="home">Home</button><button id="copy-log">Copy test log</button></div>
+        <div class="row small"><button id="balls-open-2">Try another ball</button><button id="home">Home</button><button id="copy-log">Copy test log</button></div>
         <p id="frames"></p>
       </div>
     </section>
 
-    <section id="balls"><div class="head"><h2>Choose a ball</h2><button id="balls-close">Close</button></div><div id="ball-list"></div></section>
+    <section id="balls"><div class="head"><div><h2 id="balls-title">Choose a ball</h2><p id="balls-note"></p></div><button id="balls-close">Close</button></div><div id="ball-list"></div></section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

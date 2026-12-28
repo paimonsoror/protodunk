@@ -19,7 +19,9 @@ Misses never remove strings. They end the streak.
 | 75 seconds | When time is up. A ball in the air still counts | Time |
 | 5 balls | On the fifth miss. There is no clock | One of your five balls |
 
-In 5 balls the rings get tougher: more are changed, only hard ones appear from the 21st throw, and spinning rings speed up. Best scores are kept separately. Ball values are tuned for 75 seconds, so slow balls are stronger here.
+In 5 balls the rings get tougher: more are changed, only hard ones appear from the 21st throw, and spinning rings speed up. Best scores are kept separately. Each ball also has its own pay rate here, because without a clock a ball that rarely misses plays for longer. Before that, Lodestone earned about twice as much as Reed. The rates only raise balls, so none is ever paid less than in 75 seconds.
+
+**Same rings, another ball.** After a run, a player can pick another ball and meet exactly the same rings in the same order, racing the run they just finished. It answers the question the owner asked after three runs: "I wonder if I'm better with a different ball."
 
 ## Scoring
 
@@ -86,7 +88,7 @@ The aiming error is invented. This compares rings with each other and does not p
 
 ## Balls
 
-The goal is about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
+There are 65 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
 
 **Rules**
 
@@ -95,6 +97,16 @@ The goal is about 60 unlockable balls, each with its own physics, a strength and
 3. Every ball in a challenge meets the same rings in the same order.
 4. No ball is sold. Appearance can be.
 5. Any ball can be tried in practice before it is unlocked. (Proposed)
+
+**Balls with a trick.** The strongest ideas change a decision, not only a number. These five are in the prototype.
+
+| Ball | The rule | The decision |
+| --- | --- | --- |
+| Firecracker | A swish pays far more. Anything else blows it up, and at the rim it burns nearby strings | How much to risk once there are strings to lose. Strings in danger glow red |
+| Buzzer beater | A four second shot clock. The later the release, the more it pays, up to ×4 | Hold or shoot |
+| Bounce pass | One floor bounce pays ×1.3, two pay ×4 | Straight, safe bounce or gamble |
+| Loudmouth | A tap in flight calls a swish. Sooner pays more, up to ×3. A wrong call pays nothing and snaps every string | Whether to call, and when |
+| Goat | The streak grows only while each arc peaks higher than the last | How to ration height |
 
 **Unlocking (proposed).** Feats, not grinding. The first ball in a family unlocks through a feat that hints at the family, such as "score off a raised edge" for Heavies. The other four unlock by doing well with that family.
 
@@ -105,8 +117,8 @@ The goal is about 60 unlockable balls, each with its own physics, a strength and
 | Stage | Balls | Purpose |
 | --- | --- | --- |
 | Prototype | 6: Reed, Basketball, Plumb, Drift, Lodestone, Skip | Do people form favourites? |
-| Launch | 24: two contrasting balls from each family, such as pull and push, or floor and walls | Every idea present, each with a choice |
-| Updates | One family set at a time, up to 60 | Reasons to return |
+| Launch | 24: at least one ball from each family, most with two that contrast | Every idea present, each with a choice |
+| Updates | One family set at a time, up to about 65 | Reasons to return |
 
 ## Ideas to test later
 

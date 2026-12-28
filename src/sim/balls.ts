@@ -1,7 +1,7 @@
 import { MAX_STRINGS } from './constants.ts';
 
 export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band';
-export type TapAction = 'dash' | 'drop' | 'hop' | 'stop' | 'turn';
+export type TapAction = 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
 export interface BallTraits {
@@ -31,6 +31,14 @@ export interface BallTraits {
   readonly ceiling?: boolean;
   readonly tap?: TapAction;
   readonly pops?: boolean;
+  /** Anything but a swish sets it off, and burns every string within this distance. */
+  readonly blast?: number;
+  /** What a shot is multiplied by after one floor bounce, two bounces and so on. */
+  readonly dribble?: readonly number[];
+  /** Seconds on this ball's own shot clock. The later you let go the more it pays, and too late is a miss. */
+  readonly buzzer?: number;
+  /** The streak grows when an arc peaks higher than the last one that scored, and only then. */
+  readonly climbs?: boolean;
   readonly twin?: boolean;
   readonly cuts?: boolean;
   readonly renews?: boolean;
@@ -86,11 +94,13 @@ function ball(
 export const BALLS: readonly Ball[] = [
   ball("Basketball", "Earthlings", "prototype", [10, 10], ["#e0702e", "#2b1309", "seams", 0.12],
     "Swish streaks grow 50% faster", "Big, so flat shots clip the rim", { radius: 0.35, bounce: 0.7, streakStep: 0.75 }),
+  ball("Buzzer beater", "Earthlings", "prototype", [5, 5], ["#1d1b22", "#ff3b30", "seams", 0.5],
+    "The later you let go, the more it pays", "Four seconds to shoot. Too late is a miss", { buzzer: 4 }),
   ball("Tennis ball", "Earthlings", "later", [8, 8], ["#d4ec45", "#fbfff0", "swirl", 0.12],
     "Small, with plenty of room", "Air slows it, and it leaps off the rim", { radius: 0.22, bounce: 0.85, drag: 0.012, pull: 1.08 }),
   ball("Golf ball", "Earthlings", "later", [10, 10], ["#ffffff", "#aab6c0", "dots", 0.12],
     "Tiny, and backspin keeps it up", "A touchy pull", { radius: 0.18, bounce: 0.6, curve: -0.1, pull: 1.2 }),
-  ball("Beach ball", "Earthlings", "launch", [15, 15], ["#fdf3e0", "#e8412f", "swirl", 0.12],
+  ball("Beach ball", "Earthlings", "later", [15, 15], ["#fdf3e0", "#e8412f", "swirl", 0.12],
     "Slow to read, and every shot pays far more", "Barely fits the ring", { gravity: 0.6, radius: 0.46, bounce: 0.55, drag: 0.02, pull: 0.95 }),
   ball("Bowling ball", "Earthlings", "later", [9, 9], ["#2c3f9e", "#0d1230", "cracks", 0.12],
     "Dies on the rim instead of bouncing away", "Big, with a touchy pull", { gravity: 1.5, radius: 0.36, bounce: 0.04, pull: 1.22 }),
@@ -136,7 +146,7 @@ export const BALLS: readonly Ball[] = [
     "Small, with a soft dip", "Holds only 4 strings", { radius: 0.25, curve: 0.12, maxStrings: 4 }),
   ball("Cinder", "Shifters", "launch", [9, 9], ["#ff7a2f", "#3a0d08", "cracks", 0.7],
     "Falls hard and steep", "Its aim guide bends sharply", { pull: 1.05, fallGravity: 1.7 }),
-  ball("Kite", "Shifters", "launch", [11, 11], ["#26b4d8", "#ffe066", "halves", 0.12],
+  ball("Kite", "Shifters", "later", [11, 11], ["#26b4d8", "#ffe066", "halves", 0.12],
     "Glides a long way", "Arrives flat", { gravity: 1.3, pull: 1.15, fallGravity: 0.65 }),
   ball("Hailstone", "Shifters", "later", [9, 9], ["#dff6ff", "#8cc9e6", "dots", 0.12],
     "Small, slow up and fast down", "Bends hard at the top", { gravity: 0.75, radius: 0.24, pull: 0.95, fallGravity: 1.8 }),
@@ -146,11 +156,13 @@ export const BALLS: readonly Ball[] = [
     "Drops almost straight down", "Swish streaks grow half as fast", { gravity: 0.6, pull: 0.9, streakStep: 0.25, fallGravity: 2.2 }),
   ball("Skip", "Bouncers", "prototype", [14, 14], ["#7fc8a9", "#2f6f63", "stripes", 0.12],
     "Bounces once off the floor", "Swish streaks grow half as fast", { streakStep: 0.25, floorBounces: 1, floorBounce: 0.92 }),
+  ball("Bounce pass", "Bouncers", "prototype", [11, 11], ["#c98b4b", "#24507a", "seams", 0.12],
+    "Slam it in off the floor for more, twice for ×4", "A straight shot pays less, and two bounces run wild", { floorBounces: 2, floorBounce: 0.92, dribble: [1.3, 4] }),
   ball("Superball", "Bouncers", "later", [12, 12], ["#ff4fa3", "#37e0ff", "swirl", 0.12],
     "Three floor bounces", "Wild on the rim", { bounce: 0.95, floorBounces: 3, floorBounce: 0.96 }),
   ball("Spring", "Bouncers", "later", [10, 10], ["#c7f04a", "#4d7a12", "stripes", 0.12],
     "Bounces higher than it fell", "A touchy pull", { gravity: 1.2, pull: 1.1, floorBounces: 1, floorBounce: 1.12 }),
-  ball("Banker", "Bouncers", "launch", [8, 10], ["#1f7a4d", "#f3e6c0", "band", 0.12],
+  ball("Banker", "Bouncers", "later", [8, 10], ["#1f7a4d", "#f3e6c0", "band", 0.12],
     "Bounces off the side walls", "A plain make pays less", { walls: true }),
   ball("Squash ball", "Bouncers", "later", [8, 8], ["#23262b", "#ffd23f", "dots", 0.12],
     "Floor, walls and ceiling all help", "Very high arcs hit the ceiling", { radius: 0.24, floorBounces: 1, walls: true, ceiling: true }),
@@ -184,9 +196,11 @@ export const BALLS: readonly Ball[] = [
     "Never touches the rim", "Short aiming guide, and pays less", { guide: 4, ghost: 9 }),
   ball("Veil", "Ghosts", "later", [8, 10], ["#f3c6d8", "#8c3f66", "halves", 0.3],
     "Slips through once. Best at crossing strings", "Holds only 3 strings", { maxStrings: 3, ghost: 1 }),
+  ball("Loudmouth", "Movers", "prototype", [10, 10], ["#ffd21f", "#d4145a", "halves", 0.2],
+    "Tap to call a swish. Sooner pays more, up to ×3", "Call it wrong: no points, and every string snaps", { tap: "call", streakStep: 0.25 }),
   ball("Rocket", "Movers", "later", [9, 9], ["#e8ecf0", "#e23b2e", "band", 0.12],
     "Tap to surge forward", "Every shot pays a little less", { tap: "dash" }),
-  ball("Plummet", "Movers", "launch", [9, 9], ["#59636f", "#ffb02e", "band", 0.12],
+  ball("Plummet", "Movers", "later", [9, 9], ["#59636f", "#ffb02e", "band", 0.12],
     "Tap to drop straight down", "Every shot pays a little less", { tap: "drop" }),
   ball("Frog", "Movers", "launch", [9, 9], ["#5fbf4a", "#e9f7b0", "dots", 0.12],
     "Tap to jump again in mid-air", "Every shot pays a little less", { tap: "hop" }),
@@ -196,7 +210,11 @@ export const BALLS: readonly Ball[] = [
     "Tap to turn back", "Every shot pays a little less", { tap: "turn" }),
   ball("Reed", "Weavers", "prototype", [10, 10], ["#ffe2ae", "#ffc46b", "plain", 0.45],
     "No weakness. Everyone starts here", "No special strength"),
-  ball("Twin", "Weavers", "launch", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],
+  ball("Firecracker", "Weavers", "prototype", [29, 12], ["#e3202b", "#ffd24a", "stripes", 0.4],
+    "Every swish pays far more", "Blows up unless you swish, and burns the strings it reaches", { blast: 1.25 }),
+  ball("Goat", "Weavers", "prototype", [7, 7], ["#f3efe6", "#6f7f5a", "halves", 0.12],
+    "Each arc that peaks higher than the last pays far more", "Peak lower, or miss, and the climb starts again", { climbs: true, streakStep: 2 }),
+  ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],
     "Leaves two strings per make", "Old strings vanish twice as fast", { twin: true }),
   ball("Reaper", "Weavers", "later", [13, 60], ["#2a2d3a", "#9dff6e", "swirl", 0.2],
     "Strings pay a fortune", "Cuts every string it crosses", { cuts: true }),

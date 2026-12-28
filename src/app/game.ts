@@ -4,8 +4,8 @@ import type { Stage } from '../render/stage.ts';
 import { THEMES } from '../render/themes.ts';
 import { BALLS } from '../sim/balls.ts';
 import { bounceOffPanel } from '../sim/panel.ts';
-import { AIM_SCALE, HZ, KNOT_REACH, STEP } from '../sim/constants.ts';
-import { fly } from '../sim/flight.ts';
+import { AIM_SCALE, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
+import { bounceOffFloor, fly } from '../sim/flight.ts';
 import { choose, throwPlan } from '../sim/player.ts';
 import { canShare, encode, Replay, toChallenge, type Challenge } from '../sim/replay.ts';
 import { Rng } from '../sim/rng.ts';
@@ -23,17 +23,32 @@ const HINTS = {
   arc: 'Lob it high or fire it flat for extra points',
   bank: 'Bank off the glowing panel to double your shot',
   spin: 'This ring spins. Time your throw',
+  blast: 'Red strings can burn if you clip the rim',
+  call: 'Tap in flight if you think it will swish',
+  buzzer: 'Wait for more points, but beat the shot clock',
+  climb: 'Peak above the dotted line to build your score',
+  bounce: 'Aim down to bounce it in off the floor',
 } as const;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce'];
 const SHOWINGS = 3;
+const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
 const newSeed = () => (Math.random() * 0xffffffff) >>> 0;
+
+export interface Versus {
+  run: Challenge;
+  /** Null for a friend's run, or the name of the ball the player used before. */
+  ball: string | null;
+}
 
 /** Runs the rounds and passes what happens to the picture, the sound and the screens. */
 export class Game {
   private mode: Screen = 'title';
   private round: Round;
   private rival: Replay | null = null;
+  /** The run being raced: a friend's, or the player's own last run with another ball. */
+  private versus: Versus | null = null;
+  private lastRun: Challenge | null = null;
   challenge: Challenge | null = null;
   private readonly aim: Aim;
   private readonly demo = new Rng(newSeed());
@@ -45,6 +60,7 @@ export class Game {
   private hinting: keyof typeof HINTS | null = null;
   private readonly shown: Record<string, number> = {};
   private snapRing = true;
+  private shownPay = 0;
   private readonly guide: number[] = [];
   private readonly stage: Stage;
   private readonly ui: Ui;
@@ -61,7 +77,7 @@ export class Game {
     this.aim = new Aim(surface, () => this.round.maxSpeed, {
       down: () => {
         audio.wake();
-        if (this.round.tap()) this.finishHint('tap');
+        if (this.round.tap()) this.finishHint(this.round.called ? 'call' : 'tap');
       },
       release: (p) => this.release(p),
     });
@@ -78,15 +94,28 @@ export class Game {
     this.ui.title(this.round.ball, this.saved, this.challenge);
   }
   play(): void {
-    const c = this.challenge;
+    this.start(this.challenge ? { run: this.challenge, ball: null } : null);
+  }
+  /** The same rings again with another ball, racing the run just finished. */
+  rematch(ballId: string): void {
+    const run = this.lastRun;
+    if (!run || this.mode !== 'results') return;
+    this.challenge = null;
+    this.saved.ball = ballId;
+    save(this.saved);
+    this.start({ run, ball: BALLS.find((b) => b.id === run.ballId)!.name }, ballId);
+  }
+  private start(versus: Versus | null, ballId?: string): void {
+    const c = versus?.run;
+    this.versus = versus;
     this.mode = 'play';
-    this.begin(new Round(c?.seed ?? newSeed(), c?.ballId ?? this.saved.ball, { mode: c?.mode ?? this.saved.mode }));
+    this.begin(new Round(c?.seed ?? newSeed(), ballId ?? c?.ballId ?? this.saved.ball, { mode: c?.mode ?? this.saved.mode }));
     this.rival = c ? new Replay(c) : null;
     this.aim.enabled = true;
     this.lastSecond = 99;
-    this.ui.playing(this.round, this.rival?.round.score ?? null);
+    this.ui.playing(this.round, this.rival?.round.score ?? null, this.versus?.ball ?? 'Friend');
     this.hint('pull');
-    log('round', { mode: this.round.mode, ball: this.round.ballId, seed: this.round.seed, challenge: !!c });
+    log('round', { mode: this.round.mode, ball: this.round.ballId, seed: this.round.seed, challenge: !!c && !versus.ball, rematch: versus?.ball ?? null, screen: `${innerWidth}x${innerHeight}` });
   }
   pause(): void {
     if (this.mode !== 'play') return;
@@ -103,7 +132,7 @@ export class Game {
     this.aim.enabled = true;
     this.behind = 0;
     this.audio.wake();
-    this.ui.playing(this.round, this.rival?.round.score ?? null);
+    this.ui.playing(this.round, this.rival?.round.score ?? null, this.versus?.ball ?? 'Friend');
   }
   dropChallenge(): void {
     this.challenge = null;
@@ -163,7 +192,8 @@ export class Game {
     save(this.saved);
     this.ui.hint(null);
     const mine = toChallenge(r);
-    this.ui.results(r, before, best, this.challenge, canShare(mine) ? mine : null);
+    this.lastRun = mine;
+    this.ui.results(r, before, best, this.versus, canShare(mine) ? mine : null);
     log('end', { score: r.score, ...r.stats, frames: this.stage.report(), replay: encode(mine) });
   }
 
@@ -173,7 +203,7 @@ export class Game {
     if (this.round.launch(p.x, p.y)) {
       this.finishHint('pull');
       this.audio.throwBall(p.power);
-      if (this.round.ball.tap) this.hint('tap');
+      if (this.round.ball.tap) this.hint(this.round.ball.tap === 'call' ? 'call' : 'tap');
     }
   }
   private hint(id: keyof typeof HINTS): void {
@@ -219,13 +249,17 @@ export class Game {
     const pull = this.aim.pull?.live ? this.aim.pull : null;
     const still = running ? dt : 0;
     const over = this.mode === 'results';
-    court.drawStrings(over ? [] : r.strings, still, !!pull && r.phase === 'aim');
+    court.drawStrings(over ? [] : r.strings, still, !!pull && r.phase === 'aim', (h) => r.atRisk(h));
     court.drawRing(r.board, still, this.snapRing);
     court.drawPanel(over ? null : r.board.panel, still);
     court.drawKnot(!over && r.knot && !r.threaded && r.phase !== 'after' ? r.knot : null, r.ball.radius + KNOT_REACH, still);
-    court.drawBall(x, y, r.phase === 'aim' ? 0 : r.body.vx, still, r.phase === 'fly' || r.phase === 'after', r.streak);
+    const flying = (r.phase === 'fly' || r.phase === 'after') && !r.gone;
+    court.drawBall(x, y, r.phase === 'aim' ? 0 : r.body.vx, still, flying, r.streak);
+    // A lit fuse
+    if (r.ball.blast && !over && !r.gone && Math.random() < still * (flying ? 70 : 18)) court.burst(x, y + r.ball.radius * 0.8, 1, 1.3);
     if (pull && r.phase === 'aim') this.drawGuide(pull);
-    court.setEmpty(over);
+    if (!over) this.drawExtras(x, y);
+    court.setEmpty(over, r.gone);
     court.finish(still);
     this.snapRing = false;
     this.ui.pull(this.mode === 'play' ? this.aim.pull : null);
@@ -233,13 +267,31 @@ export class Game {
     this.stage.render(now, still, ms, this.mode === 'title');
   }
 
+  /** What some balls need the player to see: the floor, a height to beat, or a shot clock. */
+  private drawExtras(x: number, y: number): void {
+    const r = this.round, { court } = this.stage, live = this.mode === 'play';
+    if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
+    if (r.ball.climbs && r.flag) court.drawLine(r.flag, 0.5);
+    const { buzzer } = r.ball;
+    const clock = !!buzzer && live && r.phase === 'aim';
+    if (clock) {
+      court.drawShotClock(x, y, 1 - r.held / (buzzer * HZ));
+      const second = Math.floor(r.held / HZ);
+      if (second > this.shownPay) this.audio.tick(second === buzzer - 1);
+      this.shownPay = second;
+    }
+    this.ui.pay(clock ? r.buzzerPay : 0, clock ? this.stage.toScreen(x, y + 1.2) : null);
+  }
+
   private drawGuide(p: Pull): void {
     const r = this.round, s = { x: r.board.ox, y: r.board.oy, vx: p.x / AIM_SCALE, vy: p.y / AIM_SCALE };
     this.guide.length = 0;
+    let floor = 0;
     for (let i = 0; i < Math.round(r.ball.guide * tuning.guide); i++) {
       for (let j = 0; j < 7; j++) {
         fly(s, r.ball, r.board, STEP);
         if (r.board.panel) bounceOffPanel(s, r.ball.radius, r.board.panel);
+        if (bounceOffFloor(s, r.ball, floor)) floor++;
       }
       this.guide.push(s.x, s.y);
     }
@@ -279,7 +331,12 @@ export class Game {
         court.newBoard();
         if (live) this.ui.ringName(round, stage.toScreen(round.board.tx, round.board.ty - 1.35));
         this.passHint();
-        if (round.board.panel) this.hint('bank');
+        this.shownPay = 0;
+        if (round.ball.buzzer) this.hint('buzzer');
+        else if (round.ball.climbs && round.flag) this.hint('climb');
+        else if (round.ball.dribble) this.hint('bounce');
+        else if (round.strings.some((h) => round.atRisk(h))) this.hint('blast');
+        else if (round.board.panel) this.hint('bank');
         else if (round.board.spin) this.hint('spin');
         else if (round.knot) this.hint('knot');
         else if (round.strings.length) this.hint('cross');
@@ -318,12 +375,45 @@ export class Game {
         break;
       case 'tap':
         court.burst(e.x, e.y, 18, 3);
-        if (live) audio.throwBall(1);
+        if (live && round.called) {
+          audio.rise();
+          this.ui.say(`Called it ×${round.trick.toFixed(1)}`, '', stage.toScreen(e.x, e.y - 0.9));
+          log('call', { pays: Math.round(round.trick * 100) / 100 });
+        } else if (live) audio.throwBall(1);
         buzz(8);
         break;
       case 'pop':
         court.burst(e.x, e.y, 30, 3.2);
         if (live) audio.thud();
+        break;
+      case 'blast': {
+        const b = round.board;
+        court.blast(e.x, e.y, e.burnt, stage.calm);
+        if (Math.hypot(e.x - b.tx, e.y - b.ty) < 2) court.ringOut(1.6);
+        stage.kick(0.12, -0.2);
+        if (live) {
+          audio.blast();
+          this.ui.say('Boom', e.burnt.length ? `${strings(e.burnt.length)} burnt` : '', stage.toScreen(e.x, e.y + 1.3));
+        }
+        buzz([45, 25, 80]);
+        break;
+      }
+      case 'late':
+        this.aim.cancel();
+        court.burst(round.body.x, round.body.y, 24, 2.6);
+        if (live) {
+          this.ui.say('Too late', '', stage.toScreen(round.body.x, round.body.y + 1.2));
+          log('late');
+        }
+        break;
+      case 'wrong':
+        court.snap(e.snapped);
+        stage.kick(0.05, -0.08);
+        if (live) {
+          audio.snap();
+          this.ui.say('Wrong call', e.snapped.length ? `${strings(e.snapped.length)} snapped` : '', stage.toScreen(e.x, Math.max(1.6, e.y + 1.3)));
+        }
+        buzz([20, 20, 20, 20, 40]);
         break;
       case 'cross':
         court.knock(e.id, e.x, e.y);
@@ -347,21 +437,21 @@ export class Game {
         stage.kick(round.body.vx * 0.006, clean ? -0.05 : -0.03);
         if (live) {
           audio.swish(e.note, e.grade === 'perfect');
-          this.ui.score(round, e, stage.toScreen(e.x, e.y + 1.3));
+          this.ui.score(round, e, e.points ? stage.toScreen(e.x, e.y + 1.3) : null);
           if (e.threaded) this.finishHint('knot');
           if (e.high || e.fast) this.finishHint('arc');
           if (e.banked) this.finishHint('bank');
           if (round.board.spin) this.finishHint('spin');
-          log('score', { grade: e.grade, points: e.points, crossed: e.crossed, knot: e.threaded, high: e.high, fast: e.fast, bank: e.banked, ring: round.board.ring });
+          log('score', { grade: e.grade, points: e.points, crossed: e.crossed, knot: e.threaded, high: e.high, fast: e.fast, bank: e.banked, trick: Math.round(e.trick * 100) / 100, ring: round.board.ring });
         }
         buzz(clean ? 14 : 8);
         break;
       }
       case 'miss':
         if (live) {
-          audio.miss();
+          if (!round.ball.blast) audio.miss();
           this.ui.missed(round);
-          log('miss', { ring: round.board.ring });
+          log('miss', { ring: round.board.ring, blast: !!round.ball.blast });
           if (round.mode === 'balls' && round.ballsLeft === 1) audio.tick(true);
         }
         break;

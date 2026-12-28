@@ -44,7 +44,7 @@ A theme adds about 1 KB or less to the download. The real cost is checking: ever
 ## Technology
 
 - Three.js on WebGPU, falling back to WebGL 2 on phones without it. One set of shaders serves both.
-- One shader draws all 60 balls from two colours, one of eight patterns and a glow. A ball's size on screen is its real size in play.
+- One shader draws all 65 balls from two colours, one of eight patterns and a glow. A ball's size on screen is its real size in play.
 - One small noise texture, generated at start, feeds every sky. The game downloads no image files.
 - Resolution drops automatically if the phone falls behind.
 - Three.js is pinned to 0.187.

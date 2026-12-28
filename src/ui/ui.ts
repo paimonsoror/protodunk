@@ -7,6 +7,7 @@ import { RINGS } from '../sim/rings.ts';
 import { encode, type Challenge } from '../sim/replay.ts';
 import type { Mode, Round, SimEvent } from '../sim/round.ts';
 import type { FrameReport } from '../render/stage.ts';
+import type { Versus } from '../app/game.ts';
 import { bestKey, type Saved } from '../app/store.ts';
 import type { HarpString } from '../sim/strings.ts';
 
@@ -19,6 +20,7 @@ export interface Actions {
   resume(): void;
   title(): void;
   ball(id: string): void;
+  rematch(id: string): void;
   mode(m: Mode): void;
   theme(id: string): void;
   sound(on: boolean): void;
@@ -56,10 +58,14 @@ export class Ui {
   private picture: { strings: readonly HarpString[]; started: number } | null = null;
   private themeNow: Theme = THEMES[0]!;
   private shownClock = '';
+  private rivalName = 'Friend';
   private modeNow: Mode = 'time';
+
+  private saved: Saved;
 
   constructor(act: Actions, saved: Saved, everyBall: boolean) {
     this.act = act;
+    this.saved = saved;
     const click = (id: string, run: () => void) => $(id).addEventListener('click', run);
     click('play', () => act.play());
     click('again', () => act.play());
@@ -97,6 +103,7 @@ export class Ui {
     $('ball-list').addEventListener('click', (e) => {
       const id = (e.target as Element).closest<HTMLElement>('[data-ball]')?.dataset.ball;
       if (!id) return;
+      if (this.back === 'results') return act.rematch(id);
       act.dropChallenge();
       act.ball(id);
       act.title();
@@ -111,6 +118,10 @@ export class Ui {
   }
   private openBalls(): void {
     this.back = this.screen;
+    const again = this.back === 'results';
+    $('balls-title').textContent = again ? 'Same rings, another ball' : 'Choose a ball';
+    $('balls-note').textContent = again ? `You get the same rings in the same order. Beat your ${$('final').textContent}.` : '';
+    $('ball-list').scrollTop = 0;
     this.show('balls');
   }
   private sound(on: boolean): void {
@@ -140,14 +151,20 @@ export class Ui {
     $('play').textContent = c ? 'Take the challenge' : 'Play';
     $('drop').hidden = !c;
     $('balls-open').hidden = !!c;
-    for (const b of document.querySelectorAll<HTMLElement>('[data-ball]')) b.setAttribute('aria-pressed', String(b.dataset.ball === ball.id));
-    for (const b of document.querySelectorAll<HTMLElement>('[data-best]')) {
-      const score = saved.best[bestKey(b.dataset.best!, saved.mode)];
-      b.textContent = score ? `Best ${number.format(score)}` : '';
-    }
+    this.saved = saved;
+    this.markBalls(ball.id, saved.mode);
     this.show('title');
   }
-  playing(r: Round, rival: number | null): void {
+  /** Shows which ball is in use, and the best score with each in this mode. */
+  private markBalls(current: string, mode: Mode): void {
+    for (const b of document.querySelectorAll<HTMLElement>('[data-ball]')) b.setAttribute('aria-pressed', String(b.dataset.ball === current));
+    for (const b of document.querySelectorAll<HTMLElement>('[data-best]')) {
+      const score = this.saved.best[bestKey(b.dataset.best!, mode)];
+      b.textContent = score ? `Best ${number.format(score)}` : 'Not tried yet';
+    }
+  }
+  playing(r: Round, rival: number | null, name: string): void {
+    this.rivalName = name;
     $('score').textContent = number.format(r.score);
     this.streak(r);
     $('rival').hidden = rival === null;
@@ -160,7 +177,7 @@ export class Ui {
     this.show('pause');
   }
   rival(score: number): void {
-    $('rival').textContent = `Friend ${number.format(score)}`;
+    $('rival').textContent = `${this.rivalName} ${number.format(score)}`;
   }
   hint(text: string | null): void {
     $('hint').textContent = text ?? '';
@@ -184,15 +201,29 @@ export class Ui {
     document.body.classList.toggle('ending', left === 1);
   }
   private streak(r: Round): void {
-    $('streak').textContent = r.streak ? `${r.streak} in a row, next ×${r.multiplier}` : '';
+    $('streak').textContent = !r.streak ? '' : r.ball.climbs ? `Climbing: beat the line for ×${r.multiplier}` : `${r.streak} in a row, next ×${r.multiplier}`;
   }
-  score(r: Round, e: Extract<SimEvent, { type: 'score' }>, at: { x: number; y: number }): void {
+  score(r: Round, e: Extract<SimEvent, { type: 'score' }>, at: { x: number; y: number } | null): void {
     $('score').textContent = number.format(r.score);
     this.streak(r);
-    const pop = $('pop');
+    if (!at) return;
     const ring = RINGS[r.board.ring];
-    const extra = [e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? 'knot ×2' : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
-    pop.innerHTML = `<b>${e.buzzer ? 'Buzzer beater' : GRADES[e.grade]} ${number.format(e.points)}</b>${extra ? `<span>${extra}</span>` : ''}`;
+    const { ball } = r;
+    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : 'called it';
+    const extra = [e.trick > 1 ? `${trick} ×${Math.round(e.trick * 10) / 10}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? 'knot ×2' : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
+    this.say(`${e.buzzer ? 'Buzzer beater' : GRADES[e.grade]} ${number.format(e.points)}`, extra, at);
+  }
+  /** What a shot is worth right now, above a ball with its own shot clock. */
+  pay(times: number, at: { x: number; y: number } | null): void {
+    const e = $('pay'), text = at ? `×${times.toFixed(1)}` : '';
+    if (e.textContent === text) return;
+    e.textContent = text;
+    if (at) Object.assign(e.style, { left: `${at.x}px`, top: `${at.y}px`, scale: String(0.8 + times * 0.14) });
+  }
+  /** Big words at a place on the court. */
+  say(title: string, detail: string, at: { x: number; y: number }): void {
+    const pop = $('pop');
+    pop.innerHTML = `<b>${title}</b>${detail ? `<span>${detail}</span>` : ''}`;
     pop.style.left = `${Math.max(130, Math.min(innerWidth - 130, at.x))}px`;
     // Near the left edge, stay below the score and streak
     pop.style.top = `${Math.max(at.x < 330 ? 128 : 64, at.y)}px`;
@@ -229,11 +260,17 @@ export class Ui {
     $('pull-from').setAttribute('r', String(8 + p.power * 10));
   }
 
-  results(r: Round, before: number, best: boolean, c: Challenge | null, mine: Challenge | null): void {
+  results(r: Round, before: number, best: boolean, versus: Versus | null, mine: Challenge | null): void {
     const s = r.stats;
+    const gap = r.score - (versus?.run.score ?? 0), by = number.format(Math.abs(gap));
+    const [mineName, theirs] = [r.ball.name, versus?.ball];
+    this.markBalls(r.ball.id, r.mode);
     $('final').textContent = number.format(r.score);
-    $('verdict').textContent = c
-      ? r.score > c.score ? `You beat your friend by ${number.format(r.score - c.score)}` : r.score === c.score ? 'A dead heat with your friend' : `${number.format(c.score - r.score)} short of your friend`
+    $('verdict').textContent = theirs
+      ? theirs === mineName ? (gap > 0 ? `${by} better than last time, on the same rings` : gap ? `${by} short of last time, on the same rings` : 'Exactly the same score as last time')
+        : gap > 0 ? `${mineName} beat ${theirs} by ${by} on the same rings` : gap ? `${theirs} still leads by ${by} on these rings` : `${mineName} and ${theirs} tie on these rings`
+      : versus
+      ? gap > 0 ? `You beat your friend by ${by}` : gap ? `${by} short of your friend` : 'A dead heat with your friend'
       : !r.score ? 'No makes this time' : best ? (before ? `New best with ${r.ball.name}, up from ${number.format(before)}` : `Your first score with ${r.ball.name} in this mode`) : `Best with ${r.ball.name} in ${MODES[r.mode]}: ${number.format(before)}`;
     const rows: [string, string][] = [
       ['Made', `${s.makes} of ${s.throws}`],

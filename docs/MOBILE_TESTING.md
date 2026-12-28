@@ -4,7 +4,7 @@
 
 | Device | Browser | Status |
 | --- | --- | --- |
-| Pixel 11 Pro Fold, folded | Chrome | Not tested |
+| Pixel 11 Pro Fold, folded | Chrome | Played, 5 runs named in the logs. WebGL 2, 79 to 111 fps |
 | Any iPhone | Safari | Not tested |
 | A mid-range Android phone | Chrome | Not tested |
 

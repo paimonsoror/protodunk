@@ -39,3 +39,12 @@ export function crosses(ax: number, ay: number, bx: number, by: number, p: Float
   }
   return false;
 }
+
+/** Does any part of this string come within reach of a point? */
+export function isNear(x: number, y: number, p: Float32Array, reach: number): boolean {
+  for (let i = 0; i < p.length; i += 2) {
+    const dx = p[i]! - x, dy = p[i + 1]! - y;
+    if (dx * dx + dy * dy < reach * reach) return true;
+  }
+  return false;
+}

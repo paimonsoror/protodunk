@@ -70,6 +70,12 @@ async function start(): Promise<void> {
     },
     title: () => game.toTitle(),
     ball: (id) => game.setBall(id),
+    rematch: (id) => {
+      void fillScreen();
+      audio.wake();
+      history.replaceState(null, '', location.pathname + location.search);
+      game.rematch(id);
+    },
     mode: (m) => game.setMode(m),
     theme: (id) => game.setTheme(id),
     sound: (on) => game.setSound(on),

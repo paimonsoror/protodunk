@@ -4,9 +4,9 @@ Written by `npm run balance -- --write`. Do not edit by hand.
 
 A family is one idea you can feel. A ball is one trade-off within it.
 
-The last three columns compare average points with Reed, the starting ball, over 240 simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Movers are untested because the simulated player never taps.
+The last three columns compare average points with Reed, the starting ball, over 240 simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth is the exception, with a guess at how well people read a flight.
 
-Launch means the first 24, which include the 6 prototype balls. Add `?all` to the game address to try all 60.
+Launch means the first 24, which include the 11 prototype balls. Add `?all` to the game address to try all 65.
 
 ## Earthlings
 
@@ -15,9 +15,10 @@ Balls you know from home.
 | Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Basketball | Prototype | Swish streaks grow 50% faster | Big, so flat shots clip the rim | 10 | 10 | 1.13 | 0.99 | 0.89 |
+| Buzzer beater | Prototype | The later you let go, the more it pays | Four seconds to shoot. Too late is a miss | 5 | 5 | 1.05 | 1.02 | 1.00 |
 | Tennis ball | Later | Small, with plenty of room | Air slows it, and it leaps off the rim | 8 | 8 | 0.94 | 1.01 | 0.96 |
 | Golf ball | Later | Tiny, and backspin keeps it up | A touchy pull | 10 | 10 | 0.96 | 0.94 | 0.92 |
-| Beach ball | Launch | Slow to read, and every shot pays far more | Barely fits the ring | 15 | 15 | 0.89 | 0.98 | 1.03 |
+| Beach ball | Later | Slow to read, and every shot pays far more | Barely fits the ring | 15 | 15 | 0.89 | 0.98 | 1.03 |
 | Bowling ball | Later | Dies on the rim instead of bouncing away | Big, with a touchy pull | 9 | 9 | 0.88 | 0.96 | 1.06 |
 
 ## Heavies
@@ -75,7 +76,7 @@ Gravity changes at the top of the arc.
 | Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cinder | Launch | Falls hard and steep | Its aim guide bends sharply | 9 | 9 | 0.97 | 0.99 | 0.96 |
-| Kite | Launch | Glides a long way | Arrives flat | 11 | 11 | 0.95 | 0.97 | 1.00 |
+| Kite | Later | Glides a long way | Arrives flat | 11 | 11 | 0.95 | 0.97 | 1.00 |
 | Hailstone | Later | Small, slow up and fast down | Bends hard at the top | 9 | 9 | 1.00 | 1.02 | 1.01 |
 | Thistle | Later | Strings pay extra | Slow to land, and arrives flat | 7 | 12 | 0.94 | 0.94 | 0.93 |
 | Trapdoor | Later | Drops almost straight down | Swish streaks grow half as fast | 13 | 13 | 0.86 | 0.92 | 0.94 |
@@ -87,9 +88,10 @@ Get a second chance off the floor or walls.
 | Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Skip | Prototype | Bounces once off the floor | Swish streaks grow half as fast | 14 | 14 | 0.95 | 1.03 | 1.06 |
+| Bounce pass | Prototype | Slam it in off the floor for more, twice for ×4 | A straight shot pays less, and two bounces run wild | 11 | 11 | 1.07 | 1.00 | 0.93 |
 | Superball | Later | Three floor bounces | Wild on the rim | 12 | 12 | 1.13 | 1.00 | 0.90 |
 | Spring | Later | Bounces higher than it fell | A touchy pull | 10 | 10 | 1.02 | 0.99 | 0.94 |
-| Banker | Launch | Bounces off the side walls | A plain make pays less | 8 | 10 | 0.96 | 0.95 | 0.95 |
+| Banker | Later | Bounces off the side walls | A plain make pays less | 8 | 10 | 0.96 | 0.95 | 0.95 |
 | Squash ball | Later | Floor, walls and ceiling all help | Very high arcs hit the ceiling | 8 | 8 | 0.93 | 0.92 | 0.88 |
 
 ## Sizes
@@ -134,8 +136,9 @@ Tap once in flight to act.
 
 | Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Loudmouth | Prototype | Tap to call a swish. Sooner pays more, up to ×3 | Call it wrong: no points, and every string snaps | 10 | 10 | 1.08 | 0.98 | 0.96 |
 | Rocket | Later | Tap to surge forward | Every shot pays a little less | 9 | 9 |  |  |  |
-| Plummet | Launch | Tap to drop straight down | Every shot pays a little less | 9 | 9 |  |  |  |
+| Plummet | Later | Tap to drop straight down | Every shot pays a little less | 9 | 9 |  |  |  |
 | Frog | Launch | Tap to jump again in mid-air | Every shot pays a little less | 9 | 9 |  |  |  |
 | Halt | Later | Tap to stop dead, then fall | Every shot pays a little less | 9 | 9 |  |  |  |
 | Swerve | Later | Tap to turn back | Every shot pays a little less | 9 | 9 |  |  |  |
@@ -147,7 +150,9 @@ Change the strings themselves.
 | Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Reed | Prototype | No weakness. Everyone starts here | No special strength | 10 | 10 | 1.00 | 1.00 | 1.00 |
-| Twin | Launch | Leaves two strings per make | Old strings vanish twice as fast | 14 | 9 | 0.96 | 0.97 | 1.08 |
+| Firecracker | Prototype | Every swish pays far more | Blows up unless you swish, and burns the strings it reaches | 29 | 12 | 1.27 | 0.95 | 0.84 |
+| Goat | Prototype | Each arc that peaks higher than the last pays far more | Peak lower, or miss, and the climb starts again | 7 | 7 | 0.90 | 1.13 | 1.21 |
+| Twin | Later | Leaves two strings per make | Old strings vanish twice as fast | 14 | 9 | 0.96 | 0.97 | 1.08 |
 | Reaper | Later | Strings pay a fortune | Cuts every string it crosses | 13 | 60 | 0.89 | 0.96 | 1.13 |
 | Keeper | Later | Strings it crosses become new again | A plain make pays less | 8 | 10 | 0.96 | 0.97 | 0.96 |
 | Soloist | Later | A plain make pays a fortune | Leaves no strings and earns none | 68 | 0 | 0.86 | 0.94 | 1.13 |

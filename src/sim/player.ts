@@ -1,6 +1,6 @@
-import { AIM_SCALE, BANK_BONUS, FAST_BONUS, FAST_THROW, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RING_RADIUS } from './constants.ts';
+import { AIM_SCALE, BANK_BONUS, FAST_BONUS, FAST_THROW, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
 import { turn } from './board.ts';
-import { arrive, type Arrival } from './flight.ts';
+import { arrive, fly, type Arrival } from './flight.ts';
 import { RINGS } from './rings.ts';
 import { crosses } from './strings.ts';
 import type { Rng } from './rng.ts';
@@ -18,12 +18,18 @@ export interface Plan {
   /** What a bank, a high arc or a fast shot would multiply the points by. */
   bonus: number;
   banked: boolean;
+  /** The highest point of the arc. */
+  top: number;
+  /** Floor bounces on the way. */
+  bounces: number;
+  /** Seconds in the air. Long bounced throws magnify any slip of the hand. */
+  time: number;
 }
 /** read weighs strings against risk, safe ignores strings, casual picks any arc that fits, greedy always takes the biggest prize. */
 export type Style = 'read' | 'safe' | 'casual' | 'greedy';
 
 /** Turns an arc that lands in the ring into a plan, or null if this ball could not make it. */
-function judge(r: Round, vx: number, vy: number, a: Arrival): Plan | null {
+function judge(r: Round, vx: number, vy: number, a: Arrival, bounces = 0): Plan | null {
   const { ball, board: b } = r;
   if (a.top > (ball.ceiling ? 7.75 - ball.radius : 7.8) || vx * vx + vy * vy > r.maxSpeed * r.maxSpeed) return null;
   const face = turn(b, Math.round(a.time * HZ));
@@ -31,8 +37,8 @@ function judge(r: Round, vx: number, vy: number, a: Arrival): Plan | null {
   if (b.spin) steep = Math.abs(steep);
   const ring = RINGS[b.ring];
   if (steep < (ring.wall ? 0.76 : 0.15)) return null;
-  const bonus = (a.top > HIGH_ARC + 0.1 ? HIGH_BONUS : 1) * (Math.abs(vx) > FAST_THROW + 0.2 ? FAST_BONUS : 1) * (a.banked ? BANK_BONUS : 1);
-  return { vx, vy, bonus, banked: a.banked, crossed: 0, threads: false, room: RING_RADIUS * ring.size * steep - ball.radius };
+  const bonus = (a.top > HIGH_ARC + 0.1 ? HIGH_BONUS : 1) * (Math.abs(vx) > FAST_THROW + 0.2 ? FAST_BONUS : 1) * (a.banked ? BANK_BONUS : 1) * (bounces ? (ball.dribble?.[bounces - 1] ?? 1) : 1);
+  return { vx, vy, bonus, banked: a.banked, top: a.top, bounces, time: a.time, crossed: 0, threads: false, room: RING_RADIUS * ring.size * steep - ball.radius };
 }
 
 /** Finds a throw that reaches the ring off the panel for a given upward speed. */
@@ -76,9 +82,23 @@ function solve(r: Round, vy: number): Plan | null {
   return null;
 }
 
+/** Finds the sideways speed that bounces in off the floor. The upward speed is negative for a slam. */
+function solveFloor(r: Round, vy: number, bounces: number): Plan | null {
+  const { ball, board: b } = r;
+  let vx = (b.tx - b.ox) / 2;
+  for (let k = 0; k < 8; k++) {
+    const a = arrive(ball, b, vx, vy, undefined, bounces);
+    if (!a) return null;
+    const miss = a.x - b.tx;
+    if (Math.abs(miss) < 0.012) return judge(r, vx, vy, a, bounces);
+    vx -= miss / a.time;
+  }
+  return null;
+}
+
 function countCrossed(r: Round, p: Plan): void {
   const path: number[] = [];
-  arrive(r.ball, r.board, p.vx, p.vy, path);
+  arrive(r.ball, r.board, p.vx, p.vy, path, p.bounces);
   let count = 0;
   if (r.knot) {
     const reach = r.ball.radius + KNOT_REACH / 2;
@@ -118,8 +138,29 @@ export function options(r: Round, tries = 18): Plan[] {
     countCrossed(r, p);
     found.push(p);
   }
+  for (let n = 1; ball.dribble && n <= ball.floorBounces; n++) {
+    const hard = r.maxSpeed * 0.98;
+    for (let i = 0; i < tries * 2; i++) {
+      const p = solveFloor(r, -hard + ((high + hard) * i) / (tries * 2 - 1), n);
+      if (!p) continue;
+      countCrossed(r, p);
+      found.push(p);
+    }
+  }
   const clean = found.filter((p) => p.room > 0.05);
   return clean.length ? clean : found;
+}
+
+/** Peaks closer than this are too hard to tell apart by hand. */
+const SHAKE = 0.6;
+/** A bounced throw is harder than a direct one, more so the longer it takes. */
+const BOUNCED_CHANCE = 1.1;
+
+/** A climber takes the smallest step up it can be sure of, and leaves room above. */
+function climb(r: Round, p: Plan): number {
+  if (!r.ball.climbs) return 1;
+  const up = Math.max(0, Math.min(1, 0.5 + (p.top - r.flag) / SHAKE));
+  return (1 + up * r.ball.streakStep * Math.min(6, r.streak)) * (1 + Math.max(0, 7.8 - p.top) * (0.4 + up * r.streak));
 }
 
 /** Picks a throw the way a player of this style would. Used by the title screen and the balance checks. */
@@ -127,11 +168,11 @@ export function choose(r: Round, style: Style, rng: Rng, tries = 18): Plan | nul
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return all[Math.floor(rng.next() * all.length)]!;
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * (p.threads ? KNOT_BONUS : 1) * p.bonus;
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus;
   let best: Plan | null = null;
   let top = -1;
   for (const p of all) {
-    const chance = Math.min(1, Math.max(0.05, p.room / 0.4));
+    const chance = Math.min(1, Math.max(0.05, p.room / 0.4)) * (p.bounces ? BOUNCED_CHANCE / p.time : 1);
     const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * pays(p) * rng.range(0.95, 1.05);
     if (worth > top) {
       top = worth;
@@ -139,6 +180,24 @@ export function choose(r: Round, style: Style, rng: Rng, tries = 18): Plan | nul
     }
   }
   return best;
+}
+
+/** Reads the flight at one moment, blurrier the further out the ball is, and says whether to call a swish. A guess about people. */
+export function wouldCall(r: Round, rng: Rng): boolean {
+  const { ball, board: b } = r;
+  const left = (r.body.x - b.tx) / (b.ox - b.tx);
+  const s = { ...r.body };
+  const reach = RING_RADIUS * RINGS[b.ring].size + 0.07;
+  let closest = 9;
+  for (let i = 0; i < 400 && (s.vy > 0 || (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny > 0); i++) {
+    fly(s, ball, b, STEP);
+    for (let e = -1; e <= 1; e += 2) {
+      const dx = s.x - b.tx - b.ny * e * reach, dy = s.y - b.ty + b.nx * e * reach;
+      closest = Math.min(closest, Math.sqrt(dx * dx + dy * dy) - ball.radius - RIM_THICKNESS);
+    }
+  }
+  const across = Math.abs((s.x - b.tx) * b.ny - (s.y - b.ty) * b.nx);
+  return (across < reach ? closest : -0.5) + (rng.next() + rng.next() + rng.next() - 1.5) * 1.2 * left > 0;
 }
 
 const wobble = (rng: Rng): number => (rng.next() + rng.next() + rng.next() - 1.5) * 2;

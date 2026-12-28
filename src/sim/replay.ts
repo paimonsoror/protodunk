@@ -12,7 +12,7 @@ export interface Challenge {
 }
 
 /** Raise this whenever a rule or a ball changes, so links from older rules are ignored. */
-const VERSION = 2;
+const VERSION = 3;
 const MOST_THROWS = 400;
 const LONGEST = 8192;
 /** Checking a link replays all of it, so very long runs cannot be shared. */

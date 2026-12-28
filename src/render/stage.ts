@@ -17,6 +17,9 @@ const QUALITY = [
   { pixels: 0.75, grains: 0.45 },
 ] as const;
 const SLOW_FRAME = 20;
+/** Look at this many frames at a time. Two poor spells in a row lower the quality, so one hiccup does not. */
+const SPELL = 240;
+const POOR_SHARE = 0.04;
 
 export interface FrameReport { engine: string; fps: number; p95: number; quality: number; pixels: number }
 
@@ -34,6 +37,8 @@ export class Stage {
   private tall = COURT_H;
   private quality = 1;
   private slow = 0;
+  private spell = 0;
+  private poorSpells = 0;
   private settle = 30;
   private aside = 1;
   private kickX = 0;
@@ -132,12 +137,14 @@ export class Stage {
       return;
     }
     this.frames[this.frameCount++ % this.frames.length] = ms;
-    this.slow = ms > SLOW_FRAME ? this.slow + 1 : Math.max(0, this.slow - 0.5);
-    if (this.slow > 40 && this.quality < QUALITY.length - 1) {
-      this.quality++;
-      this.slow = 0;
-      this.resize();
-    }
+    if (ms > SLOW_FRAME) this.slow++;
+    if (++this.spell < SPELL) return;
+    this.poorSpells = this.slow > SPELL * POOR_SHARE ? this.poorSpells + 1 : 0;
+    this.slow = this.spell = 0;
+    if (this.poorSpells < 2 || this.quality >= QUALITY.length - 1) return;
+    this.poorSpells = 0;
+    this.quality++;
+    this.resize();
   }
 
   report(): FrameReport {

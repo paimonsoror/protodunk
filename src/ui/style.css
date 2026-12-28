@@ -78,6 +78,7 @@ button.main { min-height: 60px; padding: 0 38px; border-radius: 30px; font-size:
 #ring-name { position: fixed; transform: translate(-50%, 0); text-align: center; pointer-events: none; opacity: 0; white-space: nowrap; font-size: 17px; font-weight: 700; text-shadow: 0 0 3px var(--deep), 0 0 10px var(--deep); }
 #ring-name.on { animation: name 1.6s both; }
 @keyframes name { 0% { opacity: 0; } 12% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
+#pay { position: fixed; translate: -50% -50%; pointer-events: none; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px var(--deep), 0 0 10px var(--deep); }
 #hint { position: fixed; left: 50%; bottom: calc(var(--bottom) + 8px); translate: -50% 0; max-width: calc(100vw - 36px); padding: 9px 20px; border-radius: 22px; background: color-mix(in srgb, var(--deep) 82%, transparent); font-size: 18px; text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
 #hint.on { opacity: 1; }
 
@@ -116,6 +117,7 @@ dd { font-size: 20px; font-weight: 700; }
 .ball i { grid-row: 1 / 5; justify-self: center; border-radius: 50%; }
 .ball b { font-size: 19px; }
 .ball span { font-size: 15px; }
+.ball .best { opacity: 0.75; }
 .ball .plus::before { content: '+ '; }
 .ball .minus::before { content: '− '; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } #pop.on { animation-timing-function: linear; } }

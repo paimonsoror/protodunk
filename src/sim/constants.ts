@@ -32,3 +32,5 @@ export const FAST_BONUS = 1.25;
 /** Banking in off a panel multiplies the shot by this. */
 export const BANK_BONUS = 2;
 export const MAX_STREAK_STEPS = 6;
+/** Where balls that bounce meet the floor. */
+export const FLOOR = 0.35;

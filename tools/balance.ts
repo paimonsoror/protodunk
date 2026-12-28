@@ -2,33 +2,53 @@
 //   npm run balance            table for all balls
 //   npm run balance -- --tune  also rewrites the points in src/sim/balls.ts
 //   npm run balance -- --write also writes docs/BALLS.md
+//   npm run balance -- --balls the same for the 5 balls mode. With --tune, rewrites src/sim/run-pay.ts
+//   npm run balance -- --only firecracker,goat  a few balls against Reed, over more rounds. Works with the others
 // The players are invented: they aim well, never tap Movers and do not use the guide. This finds broken balls. It cannot say which are fun.
 import { fork } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { BALLS, FAMILIES } from '../src/sim/balls.ts';
 import { HZ } from '../src/sim/constants.ts';
-import { choose, throwPlan } from '../src/sim/player.ts';
+import { choose, throwPlan, wouldCall } from '../src/sim/player.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Round } from '../src/sim/round.ts';
+import { RUN_PAY } from '../src/sim/run-pay.ts';
 
 // Matched to the first real round: 62% made with about 2 seconds of aiming, close to Novice
 const LEVELS = [['Expert', 0.25], ['Middle', 0.45], ['Novice', 0.7]] as const;
 const AIM_SECONDS = 2;
+/** On a shot clock: how much time each level means to leave, and how far off their release is, in seconds. */
+const LEAVES: Record<number, readonly [number, number]> = { 0.25: [0.3, 0.08], 0.45: [0.4, 0.13], 0.7: [0.5, 0.2] };
+/** Loudmouth: the share of the flight still to go when the player decides. */
+const CALL_AT = 0.6;
 // Bonuses multiply, so single rounds swing widely. Fewer rounds than this gave misleading averages
-const ROUNDS = 240;
+const balls = process.argv.includes('--balls');
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1]!.split(',') : null;
+const ROUNDS = only ? 1200 : balls ? 320 : 240;
+/** Long enough to separate the balls, short enough that a perfect aim still finishes. */
+const MOST_THROWS = 120;
 interface Result { points: number; throws: number; swish: number; rim: number; knots: number; crossed: number; high: number; fast: number }
 
 function playBall(id: string, error: number, first: number, rounds: number): Result {
   const t: Result = { points: 0, throws: 0, swish: 0, rim: 0, knots: 0, crossed: 0, high: 0, fast: 0 };
   for (let k = first; k < first + rounds; k++) {
-    const r = new Round(k * 7919 + 13, id);
+    const r = new Round(k * 7919 + 13, id, { mode: balls ? 'balls' : 'time' });
     const rng = new Rng(k + 1);
+    const hand = new Rng(k + 77);
     let ready = 0;
-    while (r.phase !== 'over') {
-      if (r.phase === 'aim' && ready++ > HZ * AIM_SECONDS) {
+    let wait = AIM_SECONDS;
+    let judged = 0;
+    while (r.phase !== 'over' && r.stats.throws < MOST_THROWS) {
+      if (r.phase !== 'aim') ready = 0;
+      else if (!ready && r.ball.buzzer) wait = r.ball.buzzer - LEAVES[error]![0] + (hand.next() + hand.next() + hand.next() - 1.5) * 2 * LEAVES[error]![1];
+      if (r.phase === 'fly' && r.ball.tap === 'call' && judged < r.stats.throws && (r.body.x - r.board.tx) / (r.board.ox - r.board.tx) < CALL_AT) {
+        judged = r.stats.throws;
+        if (wouldCall(r, hand)) r.tap();
+      }
+      if (r.phase === 'aim' && ready++ > HZ * wait) {
         throwPlan(r, choose(r, 'read', rng, 7), error, rng);
-        ready = 0;
       }
       r.step();
     }
@@ -38,33 +58,51 @@ function playBall(id: string, error: number, first: number, rounds: number): Res
   return t;
 }
 
-const tested = BALLS.filter((b) => !b.tap);
+const tested = BALLS.filter((b) => (!b.tap || b.tap === 'call') && (!only || only.includes(b.id) || b.id === 'reed'));
+/** Small jobs, longest first, so the last one never keeps the rest waiting. Leaves two processor cores free. */
 async function run(first: number, rounds: number): Promise<Map<string, Result[]>> {
-  const SHARDS = 2;
-  const jobs = LEVELS.flatMap(([, error], level) => Array.from({ length: SHARDS }, (_, shard) => new Promise<[number, [string, Result][]]>((done, fail) => {
-    const p = fork(fileURLToPath(import.meta.url), ['worker', String(error), String(first), String(rounds), String(shard), String(SHARDS)]);
-    p.on('message', (m) => done([level, m as [string, Result][]]));
-    p.on('error', fail);
-    p.on('exit', (code) => code && fail(new Error(`worker stopped with ${code}`)));
-  })));
+  const shards = only ? only.length + 1 : 6;
+  const jobs = LEVELS.flatMap(([, error], level) => Array.from({ length: shards }, (_, shard) => ({ error, level, shard })));
   const all = new Map<string, Result[]>();
-  for (const [level, rows] of await Promise.all(jobs)) for (const [id, r] of rows) {
-    const row = all.get(id) ?? [];
-    row[level] = r;
-    all.set(id, row);
-  }
+  const work = async () => {
+    for (let job = jobs.shift(); job; job = jobs.shift()) {
+      const { error, level, shard } = job;
+      const rows = await new Promise<[string, Result][]>((done, fail) => {
+        const p = fork(fileURLToPath(import.meta.url), ['worker', String(error), String(first), String(rounds), String(shard), String(shards), ...process.argv.slice(2)]);
+        p.on('message', (m) => done(m as [string, Result][]));
+        p.on('error', fail);
+        p.on('exit', (code) => code && fail(new Error(`worker stopped with ${code}`)));
+      });
+      for (const [id, r] of rows) {
+        const row = all.get(id) ?? [];
+        row[level] = r;
+        all.set(id, row);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(6, cpus().length - 2)) }, work));
   return all;
 }
 const relative = (all: Map<string, Result[]>, id: string) => LEVELS.map((_, k) => all.get(id)![k]!.points / all.get('reed')![k]!.points);
 const average = (x: number[]) => Math.cbrt(x[0]! * x[1]! * x[2]!);
 
 if (process.argv[2] === 'worker') {
-  const [error, first, rounds, shard, shards] = process.argv.slice(3).map(Number) as [number, number, number, number, number];
+  const [error, first, rounds, shard, shards] = process.argv.slice(3, 8).map(Number) as [number, number, number, number, number];
   process.send!(tested.filter((_, i) => i % shards === shard).map((b) => [b.id, playBall(b.id, error, first, rounds)]));
 } else {
   const tune = process.argv.includes('--tune');
   const all = await run(tune ? 0 : 5000, ROUNDS);
-  if (tune) {
+  if (tune && balls) {
+    const file = fileURLToPath(new URL('../src/sim/run-pay.ts', import.meta.url));
+    const head = readFileSync(file, 'utf8').split('= {')[0]!;
+    const pay = new Map(BALLS.map((b) => [b.id, RUN_PAY[b.id] ?? RUN_PAY.reed ?? 1]));
+    for (const b of tested) pay.set(b.id, pay.get(b.id)! / average(relative(all, b.id)));
+    // The steadiest ball sets the floor, so the rest are paid more and none is paid less. Movers are untested and follow Reed.
+    const least = Math.min(...pay.values());
+    const rows = BALLS.map((b) => `  '${b.id}': ${(pay.get(b.tap && b.tap !== 'call' ? 'reed' : b.id)! / least).toFixed(2)},`);
+    writeFileSync(file, `${head}= {\n${rows.join('\n')}\n};\n`);
+    console.log('Run pay rewritten. Run again without --tune to check on fresh runs.');
+  } else if (tune) {
     const file = fileURLToPath(new URL('../src/sim/balls.ts', import.meta.url));
     let text = readFileSync(file, 'utf8');
     for (const b of tested) {
@@ -85,12 +123,12 @@ if (process.argv[2] === 'worker') {
       const when = { prototype: 'Prototype', launch: 'Launch', later: 'Later' } as const;
       const lines = ['# Balls', '', 'Written by `npm run balance -- --write`. Do not edit by hand.', '',
         'A family is one idea you can feel. A ball is one trade-off within it.', '',
-        `The last three columns compare average points with Reed, the starting ball, over ${ROUNDS} simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Movers are untested because the simulated player never taps.`, '',
-        'Launch means the first 24, which include the 6 prototype balls. Add `?all` to the game address to try all 60.'];
+        `The last three columns compare average points with Reed, the starting ball, over ${ROUNDS} simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth is the exception, with a guess at how well people read a flight.`, '',
+        `Launch means the first ${BALLS.filter((b) => b.stage !== 'later').length}, which include the ${BALLS.filter((b) => b.stage === 'prototype').length} prototype balls. Add \`?all\` to the game address to try all ${BALLS.length}.`];
       for (const [family, idea] of Object.entries(FAMILIES)) {
         lines.push('', `## ${family}`, '', idea, '', '| Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
         for (const b of BALLS.filter((x) => x.family === family)) {
-          const rel = b.tap ? ['', '', ''] : relative(all, b.id).map((x) => x.toFixed(2));
+          const rel = !all.has(b.id) ? ['', '', ''] : relative(all, b.id).map((x) => x.toFixed(2));
           lines.push(`| ${b.name} | ${when[b.stage]} | ${b.strength} | ${b.weakness} | ${b.makePoints} | ${b.stringPoints} | ${rel.join(' | ')} |`);
         }
       }

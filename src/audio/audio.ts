@@ -124,6 +124,15 @@ export class Audio {
   thud(): void {
     this.ring(150, 0.22, 0.2, [[1, 1], [1.6, 0.3]]);
   }
+  /** Firecracker: a crack, then a low boom. */
+  blast(): void {
+    this.air(5200, 160, 0.38, 0.5);
+    this.ring(52, 0.9, 0.42, [[1, 1], [1.7, 0.6], [2.9, 0.3]]);
+  }
+  /** A wrong call: every string snaps at once. */
+  snap(): void {
+    [9, 6, 4, 2].forEach((n, i) => this.ring(pitch(n) * 0.94, 0.16, 0.12, [[1, 1], [1.41, 0.7], [2.2, 0.4]], i * 0.045));
+  }
   miss(): void {
     this.ring(98, 0.35, 0.16, [[1, 1], [1.19, 0.4]]);
   }
