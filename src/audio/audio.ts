@@ -9,6 +9,17 @@ export class Audio {
   private hiss: AudioBuffer | null = null;
   on = true;
 
+  /** Opening the sound output can take most of a second, so do it while the game loads. It stays silent until a touch wakes it. */
+  prepare(): void {
+    if (!this.on || this.ctx) return;
+    try {
+      this.build();
+      this.sleep();
+    } catch {
+      // The first touch tries again
+      this.ctx = null;
+    }
+  }
   /** Browsers only allow sound after a touch, so call this from one. */
   wake(): void {
     if (!this.on) return;

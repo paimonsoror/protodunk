@@ -6,6 +6,7 @@ import { MIDDLE, sway, time, viewSize } from './shade.ts';
 import type { Theme } from './themes.ts';
 import { tsl } from './tsl.ts';
 import { measure, view } from '../ui/view.ts';
+import { QualityGuard, type QualityChange } from './quality.ts';
 
 const { Fn, clamp, dot, fract, max, pass, screenCoordinate, screenUV, sqrt, vec2, vec3, vec4 } = tsl;
 
@@ -17,10 +18,8 @@ const QUALITY = [
   { pixels: 1, grains: 0.6 },
   { pixels: 0.75, grains: 0.45 },
 ] as const;
-const SLOW_FRAME = 20;
-/** Look at this many frames at a time. Two poor spells in a row lower the quality, so one hiccup does not. */
-const SPELL = 240;
-const POOR_SHARE = 0.04;
+/** On the title screen, prepare one hidden thing every this many frames. */
+const WARM_EVERY = 4;
 
 export interface FrameReport { engine: string; fps: number; p95: number; quality: number; pixels: number }
 
@@ -36,10 +35,14 @@ export class Stage {
   private height = 1;
   private wide = COURT_W;
   private tall = COURT_H;
-  private quality = 1;
-  private slow = 0;
-  private spell = 0;
-  private poorSpells = 0;
+  private readonly quality = new QualityGuard(1, QUALITY.length);
+  /** Told whenever the picture quality changes. */
+  onQuality: (c: QualityChange) => void = () => {};
+  /** Nothing is flying, so a small hitch would go unnoticed. */
+  quiet = true;
+  /** Things not drawn yet, whose shaders would otherwise be prepared in the middle of a round. */
+  private cold: THREE.Mesh[] | null = null;
+  private warmIn = WARM_EVERY;
   private settle = 30;
   private aside = 1;
   private kickX = 0;
@@ -96,7 +99,7 @@ export class Stage {
     this.tall = Math.max(COURT_H, COURT_W / shape);
     this.wide = this.tall * shape;
     viewSize.value.set(this.wide, this.tall);
-    const q = QUALITY[this.quality]!;
+    const q = QUALITY[this.quality.level]!;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q.pixels));
     this.renderer.setSize(this.width, this.height, false);
     this.court.setGrains(q.grains);
@@ -133,10 +136,46 @@ export class Stage {
     this.camera.position.y = MIDDLE.y + y + this.kickY;
     this.camera.position.z = (this.tall / 2 / Math.tan((this.camera.fov * Math.PI) / 360)) * (1 + this.aside * 0.12);
     this.camera.lookAt(MIDDLE.x + shift + this.kickX * 0.7, MIDDLE.y + this.kickY * 0.7, 0);
+    const putBack = title ? this.warm() : null;
     this.pipeline.render();
+    putBack?.();
     this.watch(frameMs);
   }
 
+  /** Draws one hidden thing far off to the side, so that its shader is ready before a round needs it. Returns how to put it back. */
+  private warm(): (() => void) | null {
+    if (--this.warmIn > 0) return null;
+    this.warmIn = WARM_EVERY;
+    if (!this.cold) {
+      const seen = new Set<unknown>(), hidden: THREE.Mesh[] = [];
+      const look = (o: THREE.Object3D, shown: boolean) => {
+        const mesh = o as THREE.Mesh, visible = shown && o.visible;
+        if (mesh.material) visible ? seen.add(mesh.material) : hidden.push(mesh);
+        for (const c of o.children) look(c, visible);
+      };
+      look(this.court.scene, true);
+      this.cold = hidden.filter((m) => !seen.has(m.material) && seen.add(m.material));
+    }
+    const mesh = this.cold.pop();
+    if (!mesh) {
+      this.warmIn = Infinity;
+      return null;
+    }
+    // Whatever hides it is moved aside too, so nothing else of it shows
+    const hiding: THREE.Object3D[] = [];
+    for (let o: THREE.Object3D | null = mesh; o; o = o.parent) if (!o.visible) hiding.push(o);
+    const top = hiding[hiding.length - 1], culled = mesh.frustumCulled;
+    if (!top) return null;
+    for (const o of hiding) o.visible = true;
+    mesh.frustumCulled = false;
+    top.position.x += 1000;
+    this.settle = Math.max(this.settle, 3);
+    return () => {
+      for (const o of hiding) o.visible = false;
+      mesh.frustumCulled = culled;
+      top.position.x -= 1000;
+    };
+  }
   private watch(ms: number): void {
     if (ms > 250) return;
     if (this.settle > 0) {
@@ -144,13 +183,9 @@ export class Stage {
       return;
     }
     this.frames[this.frameCount++ % this.frames.length] = ms;
-    if (ms > SLOW_FRAME) this.slow++;
-    if (++this.spell < SPELL) return;
-    this.poorSpells = this.slow > SPELL * POOR_SHARE ? this.poorSpells + 1 : 0;
-    this.slow = this.spell = 0;
-    if (this.poorSpells < 2 || this.quality >= QUALITY.length - 1) return;
-    this.poorSpells = 0;
-    this.quality++;
+    const change = this.quality.frame(ms, this.quiet);
+    if (!change) return;
+    this.onQuality(change);
     this.resize();
   }
 
@@ -162,7 +197,7 @@ export class Stage {
       engine: (this.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL 2',
       fps: n ? Math.round(1000 / mean) : 0,
       p95: n ? Math.round(sorted[Math.floor(n * 0.95)]! * 10) / 10 : 0,
-      quality: this.quality,
+      quality: this.quality.level,
       pixels: this.renderer.getPixelRatio(),
     };
   }

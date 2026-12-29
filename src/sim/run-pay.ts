@@ -67,7 +67,7 @@ export const RUN_PAY: Readonly<Record<string, number>> = {
   'firecracker': 3.88,
   'goat': 2.02,
   'magpie': 1.55,
-  'triple-shot': 0.35,
+  'triple-shot': 1.00,
   'probe': 2.25,
   'fishbowl': 2.05,
   'aurora': 2.15,

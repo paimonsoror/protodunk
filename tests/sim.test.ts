@@ -8,7 +8,7 @@ import { decode, encode, Replay, toChallenge, verify } from '../src/sim/replay.t
 import { RINGS } from '../src/sim/rings.ts';
 import { gapTo, waysIn } from '../src/sim/rocks.ts';
 import { Rng } from '../src/sim/rng.ts';
-import { ALL_IN, BOUNCE_PAY, RIPPLE, ROUND_TICKS, Round, type OldRules, type SimEvent } from '../src/sim/round.ts';
+import { ALL_IN, BAR_RISES, BOUNCE_PAY, RIPPLE, ROUND_TICKS, Round, type OldRules, type SimEvent } from '../src/sim/round.ts';
 import { RUN_PAY } from '../src/sim/run-pay.ts';
 import { GALE, WIND_BONUS, windAt } from '../src/sim/wind.ts';
 
@@ -57,9 +57,8 @@ describe('balls', () => {
     const rules = BALLS.map(({ id: _i, name: _n, look: _l, strength: _s, weakness: _w, family: _f, stage: _t, makePoints: _m, stringPoints: _p, ...traits }) => JSON.stringify(traits));
     expect(new Set(rules).size).toBe(75);
   });
-  it('never pays any ball less in 5 balls than in 75 seconds, except Triple shot', () => {
-    // One ball of three going in keeps the ball, so its runs last several times longer than any other
-    for (const b of BALLS) if (!b.volley) expect(RUN_PAY[b.id], b.id).toBeGreaterThanOrEqual(1);
+  it('never pays any ball less in 5 balls than in 75 seconds', () => {
+    for (const b of BALLS) expect(RUN_PAY[b.id], b.id).toBeGreaterThanOrEqual(1);
   });
   it.each(BALLS.map((b) => b.id))('%s fits a plain ring and scores when aimed exactly', (id) => {
     const r = new Round(5, id, { endless: true });
@@ -1140,29 +1139,42 @@ describe('triple shot', () => {
     expect(full).toBeGreaterThan(5);
     expect(knocked).toBeGreaterThan(3);
   });
-  it('costs a ball only when none of a volley goes in. Links from before keep the older rule and pay', () => {
-    const r = new Round(4, 'triple-shot', { mode: 'balls' });
-    for (let i = 0; i < 3; i++) r.launch(-140, 60);
-    land(r);
-    expect(r.ballsLeft).toBe(4);
-    // Which ball goes in, and which land first, must not matter
-    const met = [0, 0, 0, 0];
-    for (let seed = 1; seed < 60; seed++) for (const bad of [[], [0], [2], [0, 1], [1, 2]]) {
-      const now = new Round(seed, 'triple-shot', { mode: 'balls' }), before = new Round(seed, 'triple-shot', { mode: 'balls', rules: 6 });
-      for (const q of [now, before]) for (let i = 0; i < 3; i++) {
-        if (bad.includes(i)) q.launch(-140, 60);
-        else load(q, [1 - i / 2]);
+  it('keeps the ball if enough of a volley go in: one, then two, then all three. Older links keep their rule and pay', () => {
+    const met = [1, 2, 3].map(() => [0, 0, 0, 0]), total = [0, 0, 0, 0, 0];
+    for (let seed = 1; seed < 60; seed++) for (const bad of [[], [0], [2], [0, 1], [1, 2], [0, 1, 2]]) {
+      // The rules now at each height of the bar, then the rules of two older versions
+      const rounds = [0, BAR_RISES, BAR_RISES * 2, 0, 0].map((at, k) => {
+        const r = new Round(seed, 'triple-shot', { mode: 'balls', ...(k > 2 && { rules: (k === 3 ? 7 : 6) as OldRules }) });
+        r.boardIndex = at;
+        return r;
+      });
+      // Which ball goes in, and which land first, must not matter
+      for (const r of rounds) for (let i = 0; i < 3; i++) {
+        if (bad.includes(i)) r.launch(-140, 60);
+        else load(r, [1 - i / 2]);
       }
-      if (now.phase !== 'fly') continue;
-      const seen = land(now), makes = seen.filter((e) => e.type === 'score').length;
-      land(before);
-      expect(now.ballsLeft).toBe(makes ? 5 : 4);
-      expect(seen.filter((e) => e.type === 'miss' && e.lost)).toHaveLength(makes ? 0 : 1);
-      expect(before.ballsLeft).toBe(makes === 3 ? 5 : 4);
-      if (makes) expect(before.score).toBeGreaterThan(now.score * 5);
-      met[makes]!++;
+      if (rounds.some((r) => r.phase !== 'fly')) continue;
+      const seen = rounds.map((r) => land(r)), makes = seen[0]!.filter((e) => e.type === 'score').length;
+      [1, 2, 3, 1, 3].forEach((need, k) => {
+        expect(rounds[k]!.ballsLeft).toBe(makes >= need ? 5 : 4);
+        expect(seen[k]!.filter((e) => e.type === 'miss' && e.lost)).toHaveLength(makes >= need ? 0 : 1);
+        if (k < 3) met[k]![makes]!++;
+      });
+      rounds.forEach((r, k) => (total[k]! += r.score));
     }
-    expect(Math.min(met[1]!, met[2]!, met[3]!)).toBeGreaterThan(5);
+    for (const m of met) expect(Math.min(...m)).toBeGreaterThan(5);
+    expect(total[3]! / total[0]!).toBeCloseTo(0.35, 1);
+    expect(total[4]! / total[0]!).toBeCloseTo(2.9, 1);
+  });
+  it('raises the bar after every 8 volleys, and never above three', () => {
+    const r = new Round(9, 'triple-shot', { mode: 'balls', endless: true }), needs: number[] = [];
+    for (let v = 0; v < 26; v++) {
+      needs.push(r.need);
+      r.ballsLeft = 5;
+      for (let i = 0; i < 3; i++) r.launch(-140, 60);
+      while (r.phase !== 'aim') r.step();
+    }
+    expect(needs).toEqual([...Array(8).fill(1), ...Array(8).fill(2), ...Array(10).fill(3)]);
   });
   it('forgives the first miss in a volley, and breaks the streak on the second', () => {
     let once = 0, twice = 0;

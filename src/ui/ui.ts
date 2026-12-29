@@ -180,6 +180,7 @@ export class Ui {
     if (rival !== null) this.rival(rival);
     document.body.dataset.mode = r.mode;
     this.lives(r);
+    this.need(r);
     this.show('play');
   }
   paused(): void {
@@ -208,6 +209,14 @@ export class Ui {
     $('lives').innerHTML = Array.from({ length: FIVE_BALLS }, (_, i) => `<i class="${i < left ? '' : i === left ? 'lost now' : 'lost'}"></i>`).join('');
     $('lives').setAttribute('aria-label', `${left} ${left === 1 ? 'ball' : 'balls'} left`);
     document.body.classList.toggle('ending', left === 1);
+  }
+  /** In 5 balls, how many of a volley must go in to keep the ball. Returns whether that has just gone up. */
+  need(r: Round): boolean {
+    const n = r.mode === 'balls' && r.ball.volley ? r.need : 0, el = $('need'), rose = n > 1 && n > Number(el.dataset.n);
+    el.textContent = ['', 'One in to keep a ball', 'Two in to keep a ball', 'All three to keep a ball'][n]!;
+    el.dataset.n = String(n);
+    el.classList.toggle('rose', rose);
+    return rose;
   }
   private streak(r: Round): void {
     $('streak').textContent = !r.streak ? '' : r.summit ? 'Top of the climb. Start again from low' : r.ball.climbs ? `Climbing: beat the line for ×${r.multiplier}` : `${r.streak} in a row, next ×${r.multiplier}`;

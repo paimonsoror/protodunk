@@ -25,6 +25,8 @@ const HINTS = {
   volley: 'Pull once for each ball. Each one is heavier',
   spread: 'Matching arcs collide. Mix high and low',
   kept: 'One in is enough to keep your ball',
+  two: 'From now on, two must go in',
+  all: 'From now on, all three must go in',
   cross: 'Your shot left a string. Cross it with the next one',
   knot: 'Thread the bright knot for extra points',
   tap: 'Tap once while the ball is in the air',
@@ -44,7 +46,7 @@ const HINTS = {
   rim: 'Hit the gold rim. A swish pays nothing',
 } as const;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -325,6 +327,7 @@ export class Game {
     this.snapRing = false;
     this.ui.pull(this.mode === 'play' ? this.aim.pull : null);
     if (this.mode === 'play') this.clock();
+    this.stage.quiet = r.phase !== 'fly';
     this.stage.render(now, still, ms, this.mode === 'title');
   }
 
@@ -449,11 +452,14 @@ export class Game {
         if (live && round.wind) audio.gust(Math.abs(round.wind));
         this.passHint();
         this.shownPay = 0;
+        const rose = live && this.ui.need(round);
+        if (rose) audio.rise();
         this.tooFull = this.everyArcSpills();
         if (round.ball.bands) this.inReach = new Set(options(round, 24).map((p) => round.band(p.top)));
         if (round.pot) this.hint(round.hammer ? 'rim' : 'hammer');
         else if (round.other) this.hint('pair');
-        else if (round.ball.volley && round.throws.length) this.hint(round.mode === 'balls' && this.saved.hints.includes('spread') ? 'kept' : 'spread');
+        else if (rose) this.hint(round.need > 2 ? 'all' : 'two');
+        else if (round.ball.volley && round.throws.length) this.hint(round.mode === 'balls' && round.need < 2 && this.saved.hints.includes('spread') ? 'kept' : 'spread');
         else if (round.ball.brim && round.strings.length) this.hint(this.tooFull ? 'pour' : 'bowl');
         else if (round.ball.bands) this.hint('bands');
         else if (round.ball.tap === 'slam') this.hint('slam');
@@ -707,7 +713,7 @@ export class Game {
         if (live) {
           if (!round.ball.blast && !round.gone) audio.miss();
           this.ui.missed(round);
-          log('miss', { ring: round.board.ring, blast: !!round.ball.blast });
+          log('miss', { ring: round.board.ring, blast: !!round.ball.blast, ...(round.mode === 'balls' && { lost: e.lost }) });
           if (e.lost && round.mode === 'balls' && round.ballsLeft === 1) audio.tick(true);
         }
         break;

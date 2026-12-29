@@ -63,7 +63,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 | Check | Result |
 | --- | --- |
-| 165 rule tests | Pass |
+| 170 tests of the rules and the picture quality control | Pass |
 | Fishbowl's and Aurora's previews against what then happened, simulated | Right on all but 1 of 12,714 Fishbowl shots and all 1,106 Aurora shots. In the one miss the ball brushed a raised edge too softly to count as a rim hit, but enough to reach one more string |
 | Old challenge links, 13 tried | All keep their scores |
 | Balls already live, new rules against the live ones | 480 rounds and 22,871 throws came out identical. All 273 links made with the live rules check out |
@@ -85,17 +85,18 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Magpie's ghost ring is clear on a small screen
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
-- Fishbowl and Aurora on a real phone: whether the water can be read at a glance, and whether the curtains get in the way of the strings
-- Slam on a real phone: whether people can time the tap, and whether they can tell in time that a throw is too long
-- Whether Triple shot's longer runs in 5 balls are fun
+- Fishbowl on a real phone: whether the water can be read at a glance
+- Aurora's dark band. In one 5 balls round on the Pixel (7,857 points), 5 of 21 baskets went through a dark band and paid nothing. Every time a lit band was in easy reach, four times the top one at ×6
+- Slam with more players. One round on the Pixel had six timed taps, 72 ms late on average and up to 183 ms. Two saved the shot, and none spoiled a good one. With that timing Slam scores 0.93 of Reed in 75 seconds and 0.86 in 5 balls, simulated
+- Triple shot's rising bar in 5 balls. One 75 second round on the Pixel sank 3 of 3 with whole arcs showing and 11 of 37 after. At that level a 5 balls run lasts about a minute, and scores far less than Reed
+- Why the Pixel ran slower during Triple shot. On a laptop slowed to phone speed it costs about the same per frame as Slam
 - Whether Piggy's new hint is clear, and whether Puffer's size choices are fun once players vary them
 - Trademark availability of the name
 
 ## Next
 
-1. Play Triple shot, Dandelion, Probe, Fishbowl, Aurora and Slam on the Pixel, and send the log from Slam, which records how early or late each tap was, then Comet and Laser.
-2. Smooth the first throw after opening the game. It holds one frame for about 0.1 seconds on a laptop, and longer the first time a new version is opened.
-3. Decide whether the spinning ring needs a timing cue.
-4. Choose the next ball from the three left that passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
-5. Agree the unlock ladder in the design document, then build it.
-6. Give it to 5 to 10 people and watch whether they press Again.
+1. Play Probe and Fishbowl on the Pixel, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
+2. Decide whether the spinning ring needs a timing cue.
+3. Choose the next ball from the three left that passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
+4. Agree the unlock ladder in the design document, then build it.
+5. Give it to 5 to 10 people and watch whether they press Again.

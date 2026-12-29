@@ -65,7 +65,9 @@ async function start(): Promise<void> {
   const saved = load();
   const audio = new Audio();
   audio.on = saved.sound;
+  audio.prepare();
   const stage = await Stage.create(canvas, flags.has('webgl'));
+  stage.onQuality = (c) => log('quality', { ...c });
   let game: Game;
   const ui = new Ui({
     play: () => {

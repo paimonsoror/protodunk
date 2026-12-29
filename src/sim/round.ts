@@ -79,7 +79,7 @@ export const BRIGHTEST = 6;
 /** An arc that peaks this close to a line between bands counts for the brighter one. */
 const ON_THE_LINE = 0.15;
 
-export type OldRules = 3 | 4 | 5 | 6;
+export type OldRules = 3 | 4 | 5 | 6 | 7;
 
 export interface RoundOptions {
   mode?: Mode;
@@ -89,6 +89,7 @@ export interface RoundOptions {
    * Follow older rules, for older links. In 3, a spinning ring ignored a ball that was still rising. In 3 and 4, a rim
    * touch too soft to see or hear still counted, and the knot paid double but could count only one of its two strings.
    * In 3 to 5, a high arc paid half as much again instead of double. In 6, any miss in a volley cost a ball in 5 balls.
+   * In 7, one of a volley going in always kept it.
    */
   rules?: OldRules;
 }
@@ -105,6 +106,8 @@ const SWAPPED = ['body', 'ball', 'touched', 'inRim', 'high', 'fast', 'banked', '
 export const RIPPLE = 16;
 /** Landing the whole volley multiplies the last ball by this. */
 export const ALL_IN = 3;
+/** In 5 balls, one of a volley going in keeps the ball at first. After every this many volleys, one more is needed. */
+export const BAR_RISES = 8;
 
 /** Steps before the ring from which a clean shot can no longer be slammed by a stray tap. */
 const ALL_BUT_IN = 0.2 * HZ;
@@ -115,8 +118,8 @@ export const ROUND_TICKS = ROUND_SECONDS * HZ;
 /** A shot let go exactly on its own shot clock pays 1 plus this. */
 const BUZZER_BONUS = 3;
 /** A puffer let go at its largest pays 1 plus this, if it swishes. A miss costs more in 5 balls, so size has to pay more there. */
-/** What a few balls paid in 5 balls before the given version, for older links. */
-const OLD_RUN_PAY: Readonly<Record<string, readonly [before: number, pay: number]>> = { reaper: [6, 2.36], soloist: [6, 2.36], 'triple-shot': [7, 2.9] };
+/** What a few balls paid in 5 balls before the given versions, oldest first, for older links. */
+const OLD_RUN_PAY: Readonly<Record<string, readonly (readonly [before: number, pay: number])[]>> = { reaper: [[6, 2.36]], soloist: [[6, 2.36]], 'triple-shot': [[7, 2.9], [8, 0.35]] };
 /** What a few balls paid under older rules, before the knot stopped paying double. */
 const OLD_POINTS: Readonly<Record<string, readonly [make: number, string: number]>> = { goat: [7, 7], reaper: [13, 60], soloist: [68, 0] };
 
@@ -245,6 +248,11 @@ export class Round {
   /** Whether this round follows rules from before the given version. */
   private older(than: number): boolean {
     return (this.options.rules ?? than) < than;
+  }
+  /** How many of a volley must go in to keep the ball, in 5 balls. */
+  get need(): number {
+    const most = this.thin.volley?.length ?? 1;
+    return this.older(7) ? most : this.older(8) ? 1 : Math.min(most, 1 + Math.floor(this.boardIndex / BAR_RISES));
   }
   private get clock(): boolean {
     return !this.options.endless && this.mode === 'time';
@@ -797,8 +805,8 @@ export class Round {
     // A slam saves the shot and the streak, but it is no swish
     const slam = clean && this.slammed, quality = slam ? 1 : grade === 'perfect' ? ball.perfectQuality : grade === 'swish' ? 2 : ball.rimQuality;
     const crossed = this.crossedNow.length;
-    const old = OLD_RUN_PAY[ball.id];
-    const pay = this.mode === 'balls' ? (old && this.older(old[0]) ? old[1] : (RUN_PAY[ball.id] ?? 1)) : 1;
+    const old = OLD_RUN_PAY[ball.id]?.find(([before]) => this.older(before));
+    const pay = this.mode === 'balls' ? (old?.[1] ?? RUN_PAY[ball.id] ?? 1) : 1;
     const bonus = pay * ring.bonus * (this.board.brave ? BRAVE_BONUS[this.mode] : 1) * (this.threaded ? (this.older(5) ? 2 : KNOT_BONUS) : 1) * (this.high ? (this.older(6) ? 1.5 : HIGH_BONUS) : 1) * (this.fast ? FAST_BONUS : 1) * (this.banked ? BANK_BONUS : 1);
     if (ball.climbs && this.top <= this.flag) this.streak = 0;
     // Size only pays for a clean swish. Off the rim, a funnel let huge ones in for nothing
@@ -906,10 +914,10 @@ export class Round {
     const { blast } = this.ball;
     if (this.phase === 'fly' && this.called) this.wrongCall();
     if (this.pot) this.breakOpen('lost');
-    // In a volley the first miss keeps the streak, and a second breaks it. It only costs a ball if none of them go in
+    // In a volley the first miss keeps the streak, and a second breaks it. It costs a ball once too few are left to clear the bar
     const out = this.volley.filter((f) => f.state === 'out').length;
     if (out || !this.volley.length) this.streak = this.flag = 0;
-    const lost = !this.volley.length || (this.older(7) ? !out : out === this.volley.length - 1);
+    const lost = !this.volley.length || out === this.volley.length - this.need;
     if (lost) this.ballsLeft--;
     this.phase = 'after';
     this.wait = blast ? AFTER_SCORE : AFTER_MISS;

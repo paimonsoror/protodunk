@@ -74,8 +74,11 @@ button.main { min-height: 60px; padding: 0 38px; border-radius: 30px; font-size:
 #time-left { height: 100%; background: var(--ink); transform-origin: right; }
 .ending #seconds { color: #ffb27a; transform: scale(1.25); transform-origin: right top; }
 
-#lives { display: none; gap: 7px; padding-top: 12px; }
+#lives { display: none; gap: 7px; padding-top: 12px; justify-content: flex-end; }
 [data-mode='balls'] #lives { display: flex; }
+#need { margin-top: 6px; font-weight: 700; text-align: right; }
+#need.rose { animation: rose 1.6s ease-out; transform-origin: right top; }
+@keyframes rose { 0%, 55% { transform: scale(1.3); color: #ffb27a; } 100% { transform: none; } }
 [data-mode='balls'] .time { display: none; }
 #lives i { width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 32% 26%, #fffb, #fff0 45%, #0006), var(--ball); box-shadow: 0 0 8px var(--deep); }
 #lives .lost { background: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink) 45%, transparent); }

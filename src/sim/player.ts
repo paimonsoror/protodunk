@@ -305,8 +305,12 @@ function planVolley(r: Round, style: Style, rng: Rng, tries: number): readonly (
       all *= chance;
     }
     worth += all * (ALL_IN - 1) * landing[2]!.pays * times(r.streak + 2);
-    // In 5 balls, one of them going in is enough to keep the ball
-    if (r.mode === 'balls') worth += (1 - landing.reduce((none, l) => none * (1 - l.chance), 1)) * A_BALL;
+    // In 5 balls, enough of them going in keeps the ball
+    if (r.mode === 'balls') {
+      let chances = [1];
+      for (const { chance } of landing) chances = [...chances, 0].map((c, n) => c * (1 - chance) + (chances[n - 1] ?? 0) * chance);
+      worth += chances.slice(r.need).reduce((sum, c) => sum + c, 0) * A_BALL;
+    }
     if (worth > top) {
       top = worth;
       best = [a.plan, b.plan, c.plan];
