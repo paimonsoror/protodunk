@@ -185,6 +185,24 @@ export class Audio {
     this.air(300 + index * 120, 1000 + index * 350, 0.15, 0.13);
     this.ring([196, 247, 294][index] ?? 294, 0.4, 0.1, [[1, 1], [2, 0.4]]);
   }
+  /** A stone skips off a string: a wet knock, and the string an octave up. Each one rings brighter. */
+  skip(note: number, count: number): void {
+    this.ring(380 + count * 90, 0.08, 0.3, [[1, 1], [2.4, 0.5], [4.1, 0.2]]);
+    this.air(1500, 500, 0.16, 0.12);
+    this.pluck(note + 7 * Math.min(count, 2), 0.2);
+  }
+  /** The ball knocks the ring on: the clack of two billiard balls, and a short roll. */
+  clack(): void {
+    this.ring(1850, 0.07, 0.22, [[1, 1], [1.57, 0.6], [2.8, 0.3]]);
+    this.ring(720, 0.1, 0.18, [[1, 1], [1.7, 0.4]], 0.004);
+    this.air(240, 120, 0.4, 0.12);
+  }
+  /** The ring goes down the black hole: a long fall, then a boom from far below. */
+  pot(): void {
+    [988, 784, 587, 440, 330, 247, 165, 110].forEach((f, i) => this.ring(f, 0.3, 0.05 + i * 0.012, [[1, 1], [2.01, 0.3]], 0.12 + i * 0.05));
+    this.ring(49, 1.3, 0.45, [[1, 1], [2.02, 0.6], [3.1, 0.25]], 0.52);
+    [587, 880, 1175].forEach((f, i) => this.ring(f, 1.3, 0.09, [[1, 1], [2.005, 0.35]], 0.6 + i * 0.06));
+  }
   /** Two balls knock together, like wood. */
   bump(): void {
     this.ring(640, 0.12, 0.24, [[1, 1], [1.63, 0.6], [2.9, 0.3]]);

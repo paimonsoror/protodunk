@@ -53,6 +53,8 @@ A theme adds about 1 KB or less to the download. The real cost is checking: ever
 - Space rocks are dark, cratered stone with a cold edge of light, so the ball is always the brightest round thing in the sky. They tumble slowly, jolt when struck, and fall to dust when the shot goes in.
 - Fishbowl holds real-looking water that sloshes, five marks on the glass, and a goldfish that stays under the surface. The aimed shot's water shows as pale blue, gold when it fills the bowl exactly, and red when it would spill.
 - Aurora hangs three curtains of light behind the strings: green, blue and pink, from low to high. Their bright hems are the real lines between bands, and move when a brighter band reaches into a dark one. A dark band keeps only a faint hem.
+- Eight ball's black hole is a dark disc with a ring of light that turns gold when the aimed shot would sink the ring. The ring tumbles as it rolls, and shrinks as it falls in.
+- Pebble is a flat stone that spins about its own middle. Each skip spreads two rings, as on water, and its string keeps the hops.
 - Slam's wall of air is a pane that flashes for the moment the ball strikes it. The string it leaves keeps the sharp corner.
 - Gold means money: the hammer, the coins, and the marks on the rim when the hammer is up.
 - One small noise texture, generated at start, feeds every sky. The game downloads no image files.

@@ -1,9 +1,12 @@
 import { AIM_SCALE, BANK_BONUS, BEAM_SPEED, BRAVE_BONUS, EDGES, FAST_BONUS, FAST_THROW, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
+import type { Ball } from './balls.ts';
 import { turn, type Board } from './board.ts';
 import { arrive, arriveStraight, fly, landing, MOST_BOUNCES, type Arrival } from './flight.ts';
 import { RINGS, type RingId } from './rings.ts';
 import { gapTo, trail } from './rocks.ts';
+import { skipper, type Seen } from './skips.ts';
 import { crosses } from './strings.ts';
+import { isPast, roll, type Roll } from './table.ts';
 import type { Rng } from './rng.ts';
 import { ALL_IN, BOUNCE_PAY, BRIGHTEST, RIPPLE, type Round } from './round.ts';
 import { RUN_PAY } from './run-pay.ts';
@@ -26,6 +29,9 @@ export interface Plan {
   bounces: number;
   /** Seconds in the air. Long bounced throws magnify any slip of the hand. */
   time: number;
+  /** Skips off strings on the way, and how often an arc like it goes in. Only for a ball that skips. */
+  skips?: number;
+  chance?: number;
 }
 /** read weighs strings against risk, safe ignores strings, casual picks any arc that fits, greedy always takes the biggest prize. */
 export type Style = 'read' | 'safe' | 'casual' | 'greedy';
@@ -150,8 +156,38 @@ function solveStraight(r: Round): Plan[] {
   return found;
 }
 
+/** Slips of the hand to try an arc with, to see how often it still goes in. */
+const SLIPS = [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4], [0.3, 0.3], [-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3]] as const;
+/** Finds arcs that skip off the strings on their way in, and judges them together with the plain ones. */
+function withSkips(r: Round, plain: readonly Plan[], tries: number): Plan[] {
+  const go = skipper(r), side = Math.min(14, tries), goes = new Map<number, { vx: number; vy: number; seen: Seen }>();
+  const plan = (vx: number, vy: number, seen: Seen): Plan => {
+    let good = 0;
+    for (const [x, y] of SLIPS) if ((go(vx + x, vy + y)?.room ?? -1) > 0) good++;
+    const bonus = (seen.top > HIGH_ARC ? HIGH_BONUS : 1) * (Math.abs(vx) > FAST_THROW ? FAST_BONUS : 1) * (seen.banked ? BANK_BONUS : 1);
+    return { vx, vy, bonus, banked: seen.banked, top: seen.top, bounces: 0, time: seen.time, crossed: seen.crossed, threads: seen.threads, room: seen.room, skips: seen.skips, chance: good / SLIPS.length };
+  };
+  for (let i = 0; i < side; i++) for (let j = 0; j < side; j++) {
+    const vx = -12.4 + (j * 10.8) / (side - 1), vy = 1.6 + (i * 12.4) / (side - 1);
+    if (vx * vx + vy * vy > r.maxSpeed * r.maxSpeed) continue;
+    const seen = go(vx, vy);
+    if (seen?.skips && seen.room > 0 && seen.top < 7.8) goes.set(i * 100 + j, { vx, vy, seen });
+  }
+  // The ones with company forgive a slip, so those come first
+  const company = (at: number) => [1, -1, 100, -100, 101, 99, -99, -101].filter((d) => goes.get(at + d)?.seen.skips === goes.get(at)!.seen.skips).length;
+  const best = [...goes].map(([at, g]) => ({ ...g, near: company(at) + g.seen.room })).sort((a, b) => b.near - a.near);
+  const skipping = [1, 2, 3].flatMap((n) => best.filter((g) => g.seen.skips === n).slice(0, n === 1 ? 5 : 3));
+  const direct = plain.flatMap((p) => {
+    const seen = go(p.vx, p.vy);
+    return seen && seen.room > 0 && !seen.skips ? [{ vx: p.vx, vy: p.vy, seen }] : [];
+  });
+  return [...direct, ...skipping].map((g) => plan(g.vx, g.vy, g.seen));
+}
+
 export function options(r: Round, tries = 18): Plan[] {
   const { ball, board: b } = r;
+  // So many arcs meet a string that a few more are needed to find a clear one
+  if (ball.skims) tries = Math.max(tries, 12);
   if (ball.straight) {
     const all = solveStraight(r), clear = all.filter((p) => p.room > 0.05);
     return clear.length ? clear : all;
@@ -180,6 +216,10 @@ export function options(r: Round, tries = 18): Plan[] {
       countCrossed(r, p);
       found.push(p);
     }
+  }
+  if (ball.skims && r.strings.length) {
+    const all = withSkips(r, found, tries);
+    if (all.length) return all;
   }
   if (r.way) {
     // Only what gets through the rocks counts, and the gap can be tighter than the ring
@@ -235,11 +275,39 @@ function leaves(r: Round, p: Plan): number {
   return (steps * GLOW_AHEAD * late * 3 * (r.ball.makePoints + 2.5 * r.ball.stringPoints)) / (RINGS[r.board.ring].bonus * r.multiplier);
 }
 
+/** Where throws tend to start, to judge how good a place on the table is without knowing the next throw. */
+const SPOTS = [9.6, 11.7, 13.8] as const;
+/** The chance that some arc on the next throw could knock a ring from here down the hole, given a throw from an ordinary place. */
+function sinkable(r: Round, x: number, y: number): number {
+  let ways = 0;
+  for (const from of SPOTS) for (let i = 0; i < 6; i++) {
+    const vy = Math.sqrt(2 * GRAVITY * (y + 0.6 + (i * (6.8 - y)) / 5 - 3)), fall = Math.sqrt(2 * GRAVITY * (0.6 + (i * (6.8 - y)) / 5));
+    if (!roll(x, y, (((x - from) * GRAVITY) / (vy + fall)) * r.ball.knocks!, -fall * r.ball.knocks!, r.hole!).potted) continue;
+    ways++;
+    break;
+  }
+  return ways / SPOTS.length;
+}
+/** How often a new ring can be sunk at once, and how much a pot next time is worth next to points now. Guesses about people. */
+const FRESH_START = 0.4, LOOKS_AHEAD = 0.6;
+/** What the place an arc leaves the ring in is worth to later throws. */
+function position(r: Round, to: Roll | null): number {
+  if (!to) return 0;
+  const chance = to.potted || isPast(to, r.hole!) ? FRESH_START : sinkable(r, to.x, to.y);
+  return LOOKS_AHEAD * chance * (r.ball.makePoints + 1.5 * r.ball.stringPoints) * (r.ball.potPay! - 1);
+}
+
+const skipPay = (ball: Ball, p: Plan): number => (ball.skims ? ball.skims.pay[Math.min(p.skips ?? 0, ball.skims.pay.length - 1)]! : 1);
+/** What a miss costs a careful player: the streak, and in 5 balls a ball. A long shot has to pay for that too. */
+const atStake = (r: Round): number => (r.ball.makePoints + 1.5 * r.ball.stringPoints) * (4 * (1 - 1 / r.multiplier) + (r.mode === 'balls' ? 8 : 0));
+
 function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; worth: number } | null {
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1);
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p);
+  // The guide shows where each arc would knock the ring
+  const rolls = new Map(r.hole ? all.map((p) => [p, r.knock(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE))]) : []);
   // One guess for each number of strings, so arcs that look alike are judged alike
   const slips = r.ball.brim ? Array.from({ length: 8 }, () => rng.next()) : [];
   // The bowl shows how many drops each arc would add
@@ -249,8 +317,8 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   // The longer a ball hangs in the wind, the more a wrong guess about it costs
   const slip = MISREAD * 0.65 * Math.abs(r.ball.breeze ?? 0);
   for (const p of all) {
-    const chance = r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / (0.4 + slip * p.time * p.time))) * (p.bounces ? BOUNCED_CHANCE / p.time : 1);
-    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * (pays(p) * rng.range(0.95, 1.05) + leaves(r, p)) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0);
+    const chance = p.chance ?? (r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / (0.4 + slip * p.time * p.time))) * (p.bounces ? BOUNCED_CHANCE / p.time : 1));
+    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * (pays(p) * rng.range(0.95, 1.05) + leaves(r, p) + (r.hole ? position(r, rolls.get(p)!) : 0)) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0) - (r.ball.skims ? (1 - chance) * atStake(r) : 0);
     if (worth > top) {
       top = worth;
       best = p;

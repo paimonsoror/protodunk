@@ -88,7 +88,7 @@ The aiming error is invented. This compares rings with each other and does not p
 
 ## Balls
 
-There are 75 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
+There are 77 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
 
 **Rules**
 
@@ -98,7 +98,7 @@ There are 75 balls so far. The goal was about 60 unlockable balls, each with its
 4. No ball is sold. Appearance can be.
 5. Any ball can be tried in practice before it is unlocked. (Proposed)
 
-**Balls with a trick.** The strongest ideas change a decision, not only a number. These fifteen are in the prototype. Comet has no trick: it is the usual arc at three times the speed, for quick play.
+**Balls with a trick.** The strongest ideas change a decision, not only a number. These seventeen are in the prototype. Comet has no trick: it is the usual arc at three times the speed, for quick play.
 
 | Ball | The rule | The decision |
 | --- | --- | --- |
@@ -117,6 +117,8 @@ There are 75 balls so far. The goal was about 60 unlockable balls, each with its
 | Fishbowl | Each string crossed on the way in adds a drop of water. Fill the bowl exactly to the brim and the shot pays ×6; one drop too many spills it, and the shot pays nothing. A tap pours it out. The bowl shows what the aimed shot would add | Take a small shot now, line up the exact one, or pour and start again |
 | Aurora | The sky splits into three glowing bands. A shot pays by how brightly the band it peaks in glows, up to ×6, then that band goes dark and pays nothing while the others keep brightening. The band an aimed shot would reach is always shown | Which band to spend, and when to let one brighten for later |
 | Slam | One tap in the air bounces it down off a leaning wall. At the top it drops straight, earlier it comes back, later it dives on. A slam keeps the streak but pays half a swish. It also works after a bounce off the rim | Trust the arc, or slam it. And when |
+| Eight ball | Every make knocks the ring the way the ball was going, and it stays where it stops. Roll it down the black hole for ×8 and a new ring. Roll it past the hole and you also start over, unpaid. The guide shows the way it would roll | Score now, or place the ring for the next shot |
+| Pebble | Skips off your strings if it comes down flat enough, with the same hop every time. Each skip doubles the shot, up to ×8. Gold rings mark the skips while you aim | A plain shot through a gap, or one, two or three skips |
 
 **Unlocking (proposed).** Feats, not grinding. The first ball in a family unlocks through a feat that hints at the family, such as "score off a raised edge" for Heavies. The other four unlock by doing well with that family.
 

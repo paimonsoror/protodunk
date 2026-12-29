@@ -1,6 +1,7 @@
 import { MAX_STRINGS } from './constants.ts';
+import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -61,6 +62,12 @@ export interface BallTraits {
   readonly brimStart?: number;
   /** Heights that split the sky into bands. A make pays by how brightly the band it peaks in glows, then leaves it dark. The others glow brighter. */
   readonly bands?: readonly number[];
+  /** Skips off its own strings like a stone on water. */
+  readonly skims?: Skims;
+  /** Every make knocks the ring on by this share of the ball's speed, and a black hole waits to swallow it. */
+  readonly knocks?: number;
+  /** What the shot that knocks the ring down the hole is multiplied by. */
+  readonly potPay?: number;
   /** How hard the wind over this sky pushes it, set by the round. */
   readonly breeze?: number;
   /** Thrown as a volley: one pull for each weight, then they all leave together. */
@@ -259,6 +266,10 @@ export const BALLS: readonly Ball[] = [
     "Bands of sky glow brighter the longer you leave them, up to ×6", "The band you just used is dark, and pays nothing", { bands: [5.6, 6.8] }),
   ball("Fishbowl", "Weavers", "prototype", [7, 8], ["#bfeaff", "#ff8a2b", "bowl", 0.1],
     "Each string adds a drop. Fill it exactly for ×6", "A drop too many spills it, and the shot pays nothing", { radius: 0.36, brim: 5, brimPay: 6, brimStart: 2, maxStrings: 3 }),
+  ball("Eight ball", "Weavers", "prototype", [3, 3], ["#0d0e14", "#fff6e4", "eight", 0.35],
+    "Each shot knocks the ring. Down the black hole pays ×8", "Roll it past the hole and you start over with a new ring", { knocks: 0.22, potPay: 8 }),
+  ball("Pebble", "Weavers", "prototype", [8, 8], ["#788d9b", "#f4f8fa", "stone", 0.08],
+    "Skips off your strings, and every skip doubles the shot", "Come down on a string by accident and it skips away", { radius: 0.24, skims: { flat: 0.85, hop: 3.5, pay: [1, 2, 4, 8] } }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],

@@ -24,7 +24,7 @@ const WARM_UP_THROWS = 3;
 const CHANGED_SHARE = 0.5;
 
 /** Can a plain ball get in cleanly? Decided without looking at the player's ball, so everyone gets the same boards. */
-function isFair(b: Board): boolean {
+export function isFair(b: Board): boolean {
   const wall = RINGS[b.ring].wall ?? 0;
   for (let apex = Math.max(b.oy, b.ty) + 0.6 + wall; apex < 7.4; apex += 0.3) {
     const vy = Math.sqrt(2 * GRAVITY * (apex - b.oy));

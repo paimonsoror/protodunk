@@ -6,7 +6,7 @@ A family is one idea you can feel. A ball is one trade-off within it.
 
 The last three columns compare average points with Reed, the starting ball, over 240 simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth and Slam are the exceptions, with a guess at how well people read a flight and time a tap.
 
-Launch means the first 25, which include the 22 prototype balls. Add `?all` to the game address to try all 75.
+Launch means the first 27, which include the 24 prototype balls. Add `?all` to the game address to try all 77.
 
 ## Earthlings
 
@@ -161,6 +161,8 @@ Change the strings themselves.
 | Probe | Prototype | Every shot pays far more | One way through the rocks, and you see only the start of your arc | 20 | 16 | 1.08 | 1.13 | 1.00 |
 | Aurora | Prototype | Bands of sky glow brighter the longer you leave them, up to ×6 | The band you just used is dark, and pays nothing | 6 | 5 | 0.95 | 1.00 | 1.00 |
 | Fishbowl | Prototype | Each string adds a drop. Fill it exactly for ×6 | A drop too many spills it, and the shot pays nothing | 7 | 8 | 0.95 | 1.05 | 1.04 |
+| Eight ball | Prototype | Each shot knocks the ring. Down the black hole pays ×8 | Roll it past the hole and you start over with a new ring | 3 | 3 | 1.08 | 1.10 | 0.99 |
+| Pebble | Prototype | Skips off your strings, and every skip doubles the shot | Come down on a string by accident and it skips away | 8 | 8 | 0.84 | 1.09 | 1.27 |
 | Piggy | Prototype | Saves every swish. Smash it on the rim to get paid | Gets fatter. Break it by accident and most is gone | 30 | 30 | 1.04 | 0.98 | 0.84 |
 | Twin | Later | Leaves two strings per make | Old strings vanish twice as fast | 14 | 9 | 1.00 | 1.05 | 1.10 |
 | Reaper | Later | Strings pay a fortune | Cuts every string it crosses | 10 | 48 | 1.04 | 1.10 | 1.20 |

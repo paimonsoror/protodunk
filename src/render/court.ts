@@ -6,6 +6,7 @@ import { PANEL_HALF, type Panel } from '../sim/panel.ts';
 import { RINGS } from '../sim/rings.ts';
 import { MOST_ROCKS, type Rock } from '../sim/rocks.ts';
 import type { HarpString } from '../sim/strings.ts';
+import { HOLE_REACH, type Hole, type Roll } from '../sim/table.ts';
 import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize } from './shade.ts';
 import { THEMES, type Theme, type Tint } from './themes.ts';
 import { tsl } from './tsl.ts';
@@ -17,7 +18,7 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone'];
 
 /** Colours for small lights: sparks, guide dots, the trail, pieces of the ball itself, and gold. */
 type Kind = 0 | 1 | 2 | 3 | 4;
@@ -33,6 +34,8 @@ interface RingLook {
 const GOLD = [1, 0.56, 0.1] as const;
 /** Between the lightest and the heaviest ball of a volley. */
 const COPPER = '#c9501f';
+/** The shape of a skipping stone, against a ball. */
+const FLAT = new THREE.Vector3(1.16, 0.7, 1.16);
 /** One ball of a volley, drawn with its own colour and its own trail. */
 interface PackBall { readonly orb: THREE.Mesh; readonly trail: { x: number; y: number }[]; spin: number }
 interface Shake { amp: number; age: number; x: number; y: number; fade: number }
@@ -90,6 +93,14 @@ export class Court {
   private readonly bandEdge = uniform(new THREE.Vector2());
   /** The wall of air a slam bounces off. It is drawn from the start but clear, so the first slam does not have to wait for it. */
   private pane: THREE.Mesh | null = null;
+  /** The black hole, built the first time it is needed. Its light: 1 when the aimed shot would sink the ring, and more for a moment when it swallows one. */
+  private pit: THREE.Mesh | null = null;
+  private readonly pitLight = uniform(0);
+  private pitAt: Hole | null = null;
+  private pitAge = 0;
+  /** A ring on its way across the table after a knock, and how big the ring is drawn: it shrinks into the hole, and a new one grows. */
+  private rolling: { readonly way: readonly number[]; readonly long: number; readonly end: 'stop' | 'hole' | 'away'; readonly nx: number; readonly ny: number; age: number } | null = null;
+  private ringSize = 1;
   private readonly paneLight = uniform(0);
   /** Built the first time a rocky sky is needed. */
   private stones: THREE.Mesh[] = [];
@@ -101,6 +112,8 @@ export class Court {
   private readonly spines: THREE.Mesh;
   /** A ball with a face starts each throw upright. */
   private upright = false;
+  private flat = false;
+  private splashes: { x: number; y: number; age: number }[] = [];
   /** Follows the real size exactly, for a ball whose size the player is timing. */
   private exact = true;
   /** Built the first time a ball that flies in a volley is picked. */
@@ -206,7 +219,11 @@ export class Court {
         .add(smoothstep(0.24, 0.2, abs(P.y)).mul(is(7)))
         .add(smoothstep(-0.12, -0.3, P.y).mul(is(9)))
         // Two arrowheads that point down
-        .add(smoothstep(0.15, 0.1, min(abs(P.y.sub(abs(P.x).mul(0.85)).add(0.62)), abs(P.y.sub(abs(P.x).mul(0.85)).add(0.08)))).mul(is(12)));
+        .add(smoothstep(0.15, 0.1, min(abs(P.y.sub(abs(P.x).mul(0.85)).add(0.62)), abs(P.y.sub(abs(P.x).mul(0.85)).add(0.08)))).mul(is(12)))
+        // An 8 made of two loops, on a round label
+        .add(smoothstep(0.68, 0.63, length(P.xy)).mul(step(0, P.z)).mul(smoothstep(0.07, 0.11, min(abs(length(P.xy.sub(vec2(0, 0.2))).sub(0.15)), abs(length(P.xy.add(vec2(0, 0.17))).sub(0.2))))).mul(is(13)))
+        // A pale vein through grey stone, and a few flecks
+        .add(max(smoothstep(0.13, 0.07, abs(P.y.add(P.x.mul(0.35)).sub(0.16))), smoothstep(0.66, 0.74, noise(P.xz.mul(0.9).add(P.y)).b).mul(0.45)).mul(is(14)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -407,7 +424,12 @@ export class Court {
     this.ballGlow.value = b.look.glow;
     this.ballSize = this.sizeTo = b.radius;
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
-    this.upright = b.look.pattern in this.faces;
+    this.flat = b.look.pattern === 'stone';
+    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight';
+    if (b.knocks && !this.pit) this.pit = this.digPit();
+    if (this.pit) this.pit.visible = !!b.knocks;
+    this.rolling = this.pitAt = null;
+    this.ringSize = 1;
     this.exact = !b.fattens;
     if (b.brim && !this.bowl) this.bowl = this.blowGlass(b);
     if (this.bowl) this.bowl.visible = !!b.brim;
@@ -452,6 +474,8 @@ export class Court {
     this.sparks.length = this.trail.length = 0;
     this.flash.age = 9;
     this.ringAge = 9;
+    this.rolling = this.pitAt = null;
+    this.ringSize = 1;
   }
   knock(id: number, x: number, y: number): void {
     const s = this.shakes.get(id);
@@ -590,13 +614,99 @@ export class Court {
 
   drawRing(b: Board, dt: number, snap: boolean): void {
     this.ringAge += dt;
-    const size = this.place(this.solid, b, dt, snap, 1 + this.ringForce * Math.exp(-5 * this.ringAge) * 0.07 * Math.sin(this.ringAge * 45));
+    if (this.rolling) b = this.roll(this.rolling, b, dt);
+    else this.ringSize = Math.min(1, this.ringSize + dt * 4.5);
+    const pop = this.ringSize * (1 + 0.5 * Math.sin(this.ringSize * Math.PI) * (this.rolling ? 0 : 1)), hum = Math.max(0.001, pop) * (1 + this.ringForce * Math.exp(-5 * this.ringAge) * 0.07 * Math.sin(this.ringAge * 45));
+    const size = this.place(this.solid, b, dt, snap || !!this.rolling, hum);
+    if (pop !== 1) for (const w of Object.values(this.solid.walls)) w.scale.multiplyScalar(Math.max(0.001, pop));
     const spread = size * (1 + this.ringAge * 1.5);
     this.rippleFade.value = Math.max(0, 1 - this.ringAge * 1.6) * this.ringForce;
     this.ripple.visible = this.rippleFade.value > 0;
     this.ripple.position.copy(this.solid.ring.position);
     this.ripple.quaternion.copy(this.solid.ring.quaternion);
     this.ripple.scale.set(spread, spread, 1);
+  }
+
+  /** Sends the ring rolling after a knock. It slows down like a ball on a table, unless the hole has it. */
+  rollRing(r: Roll, past: boolean): void {
+    let long = 0;
+    for (let i = 2; i < r.way.length; i += 2) long += Math.hypot(r.way[i]! - r.way[i - 2]!, r.way[i + 1]! - r.way[i - 1]!);
+    this.rolling = { way: r.way, long, end: r.potted ? 'hole' : past ? 'away' : 'stop', nx: this.solid.at.nx, ny: this.solid.at.ny, age: 0 };
+  }
+  /** Where the rolling ring is by now, as the board to draw. */
+  private roll(r: NonNullable<Court['rolling']>, b: Board, dt: number): Board {
+    r.age += dt;
+    const u = Math.min(1, r.age / 0.42), gone = r.end === 'hole' ? u ** 1.35 : 1 - (1 - u) ** 2.4;
+    let left = gone * r.long, x = r.way[0]!, y = r.way[1]!;
+    for (let i = 2; i < r.way.length && left > 0; i += 2) {
+      const dx = r.way[i]! - r.way[i - 2]!, dy = r.way[i + 1]! - r.way[i - 1]!, d = Math.hypot(dx, dy) || 1e-6, k = Math.min(1, left / d);
+      x = r.way[i - 2]! + dx * k;
+      y = r.way[i - 1]! + dy * k;
+      left -= d;
+    }
+    // It tumbles as it rolls
+    const turn = (gone * r.long) / RING_RADIUS, c = Math.cos(turn), s = Math.sin(turn);
+    if (r.end !== 'stop') this.ringSize = Math.max(0, r.end === 'hole' ? 1 - Math.max(0, r.age - 0.24) / 0.3 : 1 - Math.max(0, r.age - 0.36) / 0.22);
+    if (r.end === 'stop' ? u >= 1 : this.ringSize <= 0) {
+      this.rolling = null;
+      if (r.end === 'hole') {
+        this.pitLight.value = 3;
+        this.burst(x, y, 90, 7, 4);
+        this.burst(x, y, 40, 3);
+      } else if (r.end === 'away') this.burst(x, y, 40, 3);
+      // What comes next is a new ring in a new place
+      if (r.end !== 'stop') Object.assign(this.solid.at, { x: b.tx, y: b.ty, nx: b.nx, ny: b.ny });
+    }
+    return { ...b, tx: x, ty: y, nx: r.nx * c - r.ny * s, ny: r.nx * s + r.ny * c };
+  }
+  /** A ring on the water where a stone skips, or would skip. */
+  drawRipple(x: number, y: number, wide: number, strength: number, kind: Kind = 4): void {
+    for (let i = 0, n = 10 + Math.round(wide * 14); i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      this.sprite(x + Math.cos(a) * wide, y + Math.sin(a) * wide * 0.28, kind === 4 ? 0.19 : 0.13, strength, kind);
+    }
+  }
+  /** Rings that spread out from here after a skip. */
+  hop(x: number, y: number): void {
+    this.splashes.push({ x, y, age: 0 });
+    this.burst(x, y, 26, 3.4);
+  }
+  /** Where a knock would send the ring: a line of lights along its way. */
+  drawRoll(r: Roll): void {
+    const kind: Kind = r.potted ? 4 : 1;
+    let rest = 0.3;
+    for (let i = 2; i < r.way.length; i += 2) {
+      const x = r.way[i - 2]!, y = r.way[i - 1]!, dx = r.way[i]! - x, dy = r.way[i + 1]! - y, d = Math.hypot(dx, dy);
+      for (; rest < d; rest += 0.24) this.sprite(x + (dx * rest) / d, y + (dy * rest) / d, r.potted ? 0.3 : 0.2, 0.95, kind);
+      rest -= d;
+    }
+  }
+  private digPit(): THREE.Mesh {
+    const HALF = 1.9, q = uv().sub(0.5).mul(HALF * 2), far = length(q), L = this.pitLight as any, lit = clamp(L, 0, 1);
+    // A disc of light seen almost from the side, leaning a little. Its near half crosses in front of the dark
+    const lean = vec2(q.x.mul(0.96).add(q.y.mul(0.28)), q.y.mul(0.96).sub(q.x.mul(0.28))), flat = vec2(lean.x, lean.y.mul(3.4)), out = length(flat);
+    const streaks = noise(vec2(atan(flat.y, flat.x).mul(0.15915).sub(time.mul(0.09)), out.mul(0.32).sub(time.mul(0.02)))).r.mul(1.9);
+    const disc = smoothstep(0.56, 0.72, out).mul(smoothstep(1.75, 0.8, out)).mul(streaks), near = smoothstep(0.06, -0.06, lean.y);
+    const dark = smoothstep(HOLE_REACH - 0.1, HOLE_REACH - 0.15, far), halo = exp(abs(far.sub(HOLE_REACH - 0.06)).mul(-15)).mul(1.1).add(exp(abs(far.sub(HOLE_REACH)).mul(-4.5)).mul(0.3));
+    const light = disc.mul(max(near, dark.oneMinus())).add(halo.mul(max(near.mul(disc), 0).oneMinus())).mul(L.mul(0.3).add(1)).mul(dark.mul(near.mul(disc).oneMinus()).mul(0.6).oneMinus());
+    const hue = mix(mix(vec3(0.5, 0.2, 1.3), vec3(1, 0.8, 1.35), clamp(light.mul(0.7), 0, 1)), vec3(1.25, 0.66, 0.13), lit), cover = clamp(max(max(dark, smoothstep(1.5, 0.4, far).mul(0.6)), light), 0, 1);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), material({ colorNode: hue.mul(light).div(max(cover, 0.05)), opacityNode: cover.mul(smoothstep(HALF, HALF * 0.75, far)) }));
+    m.frustumCulled = false;
+    m.renderOrder = -0.5;
+    this.scene.add(m);
+    return m;
+  }
+  /** lit: the shot being aimed would sink the ring. The old hole stays until it has swallowed its ring. */
+  drawPit(hole: Hole | null, lit: boolean, dt: number): void {
+    if (!this.pit) return;
+    if (hole !== this.pitAt && !this.rolling) [this.pitAt, this.pitAge] = [hole, 0];
+    this.pit.visible = !!this.pitAt && !!hole;
+    this.pitAge += dt;
+    this.pitLight.value += ((lit ? 1 : 0) - this.pitLight.value) * Math.min(1, dt * (this.pitLight.value > 1 ? 4 : 12));
+    if (!this.pitAt || !hole) return;
+    const open = 1 - (1 - Math.min(1, this.pitAge / 0.45)) ** 3;
+    this.pit.position.set(this.pitAt.x, this.pitAt.y, -0.05);
+    this.pit.scale.setScalar(Math.max(0.001, open * (1 + 0.03 * Math.sin(this.starAge * 2.1) + this.pitLight.value * 0.07)));
   }
 
   /** The ring a tap would switch to. The ball passes straight through it, so it has to look like it. */
@@ -671,7 +781,11 @@ export class Court {
     this.orb.position.set(x, y, 0);
     const squash = this.gulp * 0.22 * Math.sin(this.gulp * 14);
     this.orb.scale.set(Math.max(0.001, size * (1 + squash)), Math.max(0.001, size * (1 - squash)), Math.max(0.001, size));
-    if (this.upright) this.orb.rotation.set(0.12, -0.5, this.spin, 'ZXY');
+    // A stone is flat, and spins about its own middle like one thrown over water
+    if (this.flat) {
+      this.orb.scale.multiply(FLAT);
+      this.orb.rotation.set(0.34, this.spin * 2.4, 0.1, 'ZXY');
+    } else if (this.upright) this.orb.rotation.set(0.12, -0.5, this.spin, 'ZXY');
     else this.orb.rotation.set(0.45, 0.5, this.spin, 'ZXY');
     const heat = 1 + Math.min(streak, 6) * 0.35, wide = this.ballSize / 0.3;
     const n = this.trail.length;
@@ -996,6 +1110,8 @@ export class Court {
     this.paneLight.value *= Math.exp(-dt * 6.5);
     const f = this.flash;
     f.age += dt;
+    this.splashes = this.splashes.filter((s) => (s.age += dt) < 0.7);
+    for (const s of this.splashes) for (const late of [0, 0.14]) if (s.age > late) this.drawRipple(s.x, s.y, 0.15 + (s.age - late) * 2.4, 0.8 * (1 - s.age / 0.7), 1);
     if (f.age < 0.3) this.sprite(f.x, f.y, 1.4 + f.age * 11, (1 - f.age / 0.3) ** 2, 2);
     for (let i = this.sparks.length; i--; ) {
       const p = this.sparks[i]!;

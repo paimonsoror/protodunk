@@ -4,6 +4,7 @@
 //   npm run balance -- --write also writes docs/BALLS.md
 //   npm run balance -- --balls the same for the 5 balls mode. With --tune, rewrites src/sim/run-pay.ts
 //   npm run balance -- --only firecracker,goat  a few balls against Reed, over more rounds. Works with the others
+//   npm run balance -- --only pebble --rounds 400  fewer rounds, for a ball whose player is slow to plan
 // The players are invented: they aim well, never tap Movers and do not use the guide. This finds broken balls. It cannot say which are fun.
 import { fork } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -28,7 +29,8 @@ const CALL_AT = 0.6;
 // Bonuses multiply, so single rounds swing widely. Fewer rounds than this gave misleading averages
 const balls = process.argv.includes('--balls');
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1]!.split(',') : null;
-const ROUNDS = only ? 1200 : balls ? 320 : 240;
+const asked = process.argv.includes('--rounds') ? +process.argv[process.argv.indexOf('--rounds') + 1]! : 0;
+const ROUNDS = asked || (only ? 1200 : balls ? 320 : 240);
 /** Long enough to separate the balls, short enough that a perfect aim still finishes. */
 const MOST_THROWS = 120;
 interface Result { points: number; throws: number; swish: number; rim: number; knots: number; crossed: number; high: number; fast: number }
@@ -66,7 +68,7 @@ function playBall(id: string, error: number, first: number, rounds: number): Res
       r.step();
     }
     const s = r.stats;
-    t.points += r.score; t.throws += s.throws; t.swish += s.swishes; t.rim += s.makes - s.swishes; t.knots += s.knots; t.high += s.highs; t.fast += s.fasts; t.crossed += s.crossed / Math.max(1, s.makes) / rounds;
+    t.points += r.score; t.throws += s.throws; t.swish += s.swishes; t.rim += s.makes - s.swishes; t.knots += s.knots; t.high += s.highs; t.fast += s.fasts; t.crossed += s.crossed / Math.max(1, s.makes) / ROUNDS;
   }
   return t;
 }
@@ -77,20 +79,24 @@ const tested = BALLS.filter((b) => guessed(b) && (!only || only.includes(b.id) |
 /** Small jobs, longest first, so the last one never keeps the rest waiting. Leaves two processor cores free. */
 async function run(first: number, rounds: number): Promise<Map<string, Result[]>> {
   const shards = only ? only.length + 1 : 6;
-  const jobs = LEVELS.flatMap(([, error], level) => Array.from({ length: shards }, (_, shard) => ({ error, level, shard })));
+  // One slow ball would otherwise keep a single core busy while the rest wait
+  const slices = only ? 4 : 1, size = Math.ceil(rounds / slices);
+  const jobs = LEVELS.flatMap(([, error], level) => Array.from({ length: shards * slices }, (_, i) => ({ error, level, shard: i % shards, from: Math.floor(i / shards) * size })));
   const all = new Map<string, Result[]>();
   const work = async () => {
     for (let job = jobs.shift(); job; job = jobs.shift()) {
-      const { error, level, shard } = job;
+      const { error, level, shard, from } = job;
       const rows = await new Promise<[string, Result][]>((done, fail) => {
-        const p = fork(fileURLToPath(import.meta.url), ['worker', String(error), String(first), String(rounds), String(shard), String(shards), ...process.argv.slice(2)]);
+        const p = fork(fileURLToPath(import.meta.url), ['worker', String(error), String(first + from), String(Math.min(size, rounds - from)), String(shard), String(shards), ...process.argv.slice(2)]);
         p.on('message', (m) => done(m as [string, Result][]));
         p.on('error', fail);
         p.on('exit', (code) => code && fail(new Error(`worker stopped with ${code}`)));
       });
       for (const [id, r] of rows) {
         const row = all.get(id) ?? [];
-        row[level] = r;
+        const sum = row[level];
+        if (sum) for (const k of Object.keys(r) as (keyof Result)[]) sum[k] += r[k];
+        else row[level] = r;
         all.set(id, row);
       }
     }
