@@ -191,6 +191,10 @@ export class Audio {
     this.ring(f, 0.16, 0.07, [[1, 1], [1.03, 0.9], [2.51, 0.5], [3.97, 0.4]]);
     this.air(5200, 2400, 0.1, 0.07);
   }
+  /** Lightning is within reach: a few dry ticks from the cloud. */
+  crackle(): void {
+    [0, 0.05, 0.13, 0.17].forEach((at, i) => this.ring(2900 - i * 420, 0.035, 0.05, [[1, 1], [1.7, 0.7]], at));
+  }
   /** Lightning: a crack, then thunder that rolls longer the more strings it ran through. */
   thunder(strings: number): void {
     this.air(9000, 700, 0.2, 0.6);

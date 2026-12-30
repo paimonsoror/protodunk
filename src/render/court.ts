@@ -703,7 +703,7 @@ export class Court {
     }
   }
   private brew() {
-    const light = uniform(new THREE.Vector4()), all = new THREE.Group(), W = 3.4, H = 2.3;
+    const light = uniform(new THREE.Vector4()), charged = uniform(0), all = new THREE.Group(), W = 3.4, H = 2.3;
     const q = uv().sub(0.5).mul(vec2(W, H)), drift = time.mul(0.012);
     const puff = (x: number, y: number, r: number) => length(q.sub(vec2(x, y)).mul(vec2(1, 1.12))).div(r).oneMinus();
     const rough = noise(q.mul(0.17).add(vec2(drift, 0))).r.sub(0.5), fine = noise(q.mul(0.5).sub(vec2(drift.mul(1.7), 0.3))).r.sub(0.5);
@@ -711,11 +711,11 @@ export class Court {
     const cover = smoothstep(0.02, 0.3, body), top = smoothstep(-0.45, 0.75, q.y.add(rough.mul(1.1)).add(fine.mul(0.8)));
     // It flickers inside on its own, and glows when the aimed string would touch it
     const flick = pow(noise(vec2(time.mul(0.31), 0.37)).g, 7).mul(9).add(pow(noise(vec2(time.mul(0.23), 0.81)).b, 7).mul(9));
-    const inside = exp(length(q.sub(vec2(fine.mul(1.4), -0.12))).mul(-1.9)).mul(flick.mul(0.35).add(light.x.mul(0.4)).add(light.z.mul(3)));
+    const inside = exp(length(q.sub(vec2(fine.mul(1.4), -0.12))).mul(-1.9)).mul(flick.mul(charged.mul(0.45).add(0.35)).add(charged.mul(0.1)).add(light.x.mul(0.4)).add(light.z.mul(3)));
     const tone = mix(vec3(0.012, 0.018, 0.04), vec3(0.3, 0.37, 0.52), top).add(vec3(0.45, 0.95, 2.4).mul(inside));
     const cloud = new THREE.Mesh(new THREE.PlaneGeometry(W, H), material({ colorNode: tone, opacityNode: cover.mul(0.96).mul(light.w) }));
     const steel = solid(lit(vec3(0.4, 0.42, 0.46), vec3(0.05, 0.055, 0.07), this.tints.ballEdge, this.tints.light, 0.9, 50)), mast = new THREE.Group();
-    const tip = solid(vec3(0.5, 0.34, 0.12).add(vec3(2.6, 1.4, 0.2).mul(light.y.mul(0.8).add(light.z).add(0.12))));
+    const tip = solid(vec3(0.5, 0.34, 0.12).add(vec3(2.6, 1.4, 0.2).mul(light.y.mul(0.8).add(light.z).add(charged.mul(sin(time.mul(7)).mul(0.25).add(0.55))).add(0.12))));
     const put = (g: THREE.BufferGeometry, m: THREE.Material, y: number) => {
       const p = new THREE.Mesh(g, m);
       p.position.y = y;
@@ -741,7 +741,7 @@ export class Court {
     ribbon.renderOrder = 3;
     ribbon.visible = false;
     this.scene.add(all, ribbon);
-    return { all, cloud, mast, rings, ribbon, light, volts, points: N };
+    return { all, cloud, mast, rings, ribbon, light, charged, volts, points: N };
   }
   /** Lays the bolt along a way through the sky, with a fresh shake each time. */
   private lay(way: readonly number[], shake: number, wide: number): void {
@@ -775,8 +775,8 @@ export class Court {
     this.burst(way[0]!, way[1]!, 40, 4, 5);
     for (const h of burnt) for (let i = 0; i < h.points.length; i += 6) this.burst(h.points[i]!, h.points[i + 1]!, 3, 2.2, i % 4 ? 0 : 5);
   }
-  /** side: what the aimed string would touch, 1 for the cloud and 2 for the mast. way: the lightning it would set off. */
-  drawStorm(storm: Storm | null, side: number, way: readonly number[] | null, dt: number): void {
+  /** side: what the aimed string would touch, 1 for the cloud and 2 for the mast. way: the lightning it would set off. near: some arc would set one off. */
+  drawStorm(storm: Storm | null, side: number, way: readonly number[] | null, near: boolean, dt: number): void {
     const s = this.storm;
     if (!s) return;
     const b = this.bolt;
@@ -792,6 +792,12 @@ export class Court {
     L.y += ((side >> 1) - L.y) * ease;
     L.z = this.bolt ? Math.max(0, 1 - this.bolt.age / 0.5) : 0;
     L.w = come;
+    s.charged.value += ((near ? 1 : 0) - s.charged.value) * Math.min(1, dt * 6);
+    // Small sparks jump off both ends while a bolt is within reach
+    if (near && Math.random() < dt * 5) {
+      const at = Math.random() < 0.5 ? { x: cloud.x + random(-0.6, 0.6), y: cloud.y - 0.35 } : mast;
+      this.burst(at.x, at.y, 3, 1.3, 5);
+    }
     s.cloud.position.set(cloud.x + (1 - come) * 0.8, cloud.y, -0.04);
     s.mast.position.set(mast.x, mast.y - (1 - come) * 2.5, -0.06);
     s.rings[0]!.position.set(cloud.x, cloud.y, 0);

@@ -44,6 +44,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Long throws are no longer a weak spot: 22 of 31 went in.
 - Magpie: 8 of 11 throws were at the marked ring, and 4 of those went in. No throw was aimed at the ghost by mistake. No swaps after the fourth throw. One run cannot say more.
 - High arcs: 1 throw in 80, though one was open on nearly all of them. In simulation, chasing them at ×1.5 costs 7 to 22%, so the bonus is too small to tempt anyone. At ×2 it is about even in 75 seconds, so ×2 is what it now pays.
+- Five balls on the same rings, 75 seconds each, on the owner's PC with a mouse (Intel Iris Plus, 60 Hz, WebGPU): Reed 4,879 (14 of 15), Eight ball 3,929 (11 of 14, 8 of them down the hole), Fishbowl 2,706 (10 of 17), Lodestone 2,670 (18 of 20), Live wire 1,469 (13 of 15, two bolts). "What a fun couple of rounds." There was not one high arc in 81 throws. In Live wire that left nearly every string on the mast. 55 to 59 fps, with the picture lowered to the last or next to last step, while simulations were using the same processor
 - Loudmouth: called once in 24 throws. The same throws with every one called at once would have scored 9,314.
 - Buzzer beater: the first throw was lost while the phone was still turning. Fixed.
 
@@ -87,7 +88,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Magpie's ghost ring is clear on a small screen
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
-- Live wire on a real phone: whether building towards a bolt is fun, and whether the sky stays readable with five glowing strings. Its scores swing a lot: in simulation the biggest bolt is about half of a round's points, and one round in five in 5 balls has no bolt at all
+- Live wire with more players, and whether the sky stays readable with five glowing strings. The owner says it "plays really nicely", and likes the lightning and the chance to score extra. In the first logged round three easy bolts were passed up, which is why the game now says when one is within reach. Its scores swing a lot: in simulation the biggest bolt is about half of a round's points, and one round in five in 5 balls has no bolt at all
 - Whether planning is fun with Eight ball, and whether Pebble's skips feel aimed. Both have been played on the Pixel (7,584 and 7,223 points in 5 balls), and the owner called the new balls "amazing"
 - Whether Fishbowl's new wording gets people to pour. One 5 balls round on the Pixel (3,108 points) spilled three times and never poured, though on those three throws every way in would spill
 - Aurora's dark band. In one 5 balls round on the Pixel (7,857 points), 5 of 21 baskets went through a dark band and paid nothing. Every time a lit band was in easy reach, four times the top one at ×6
@@ -99,7 +100,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 ## Next
 
-1. Play Live wire on the Pixel, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
+1. Play Live wire again and see whether "Bolt in reach" helps, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
 2. Decide whether the spinning ring needs a timing cue.
 3. Three inventor agents are working on the next balls, and giving Cue ball and Popcorn one more try. Three more passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
 4. Agree the unlock ladder in the design document, then build it.

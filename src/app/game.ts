@@ -8,7 +8,7 @@ import { BRAVE_BONUS, AIM_SCALE, EDGES, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, ST
 import { marks, type Mark } from '../sim/marks.ts';
 import { sides, strikePay, wire } from '../sim/storm.ts';
 import { beamOut, bounceOffFloor, fly, glance } from '../sim/flight.ts';
-import { choose, options, slamMoment, throwPlan } from '../sim/player.ts';
+import { choose, options, slamMoment, throwPlan, type Plan } from '../sim/player.ts';
 import { canShare, encode, Replay, toChallenge, type Challenge } from '../sim/replay.ts';
 import { Rng } from '../sim/rng.ts';
 import { ALL_IN, BRIGHTEST, RIPPLE, Round, type Mode, type SimEvent } from '../sim/round.ts';
@@ -48,11 +48,15 @@ const HINTS = {
   hammer: 'Tap to raise the hammer, then hit the rim to get paid',
   rim: 'Hit the gold rim. A swish pays nothing',
   wire: 'Link the cloud to the mast with your strings',
+  higher: 'The cloud needs a string too. Throw higher',
+  lower: 'The mast needs a string too. Throw lower',
   skip: 'Skip off your strings. Each skip doubles the shot',
   pot: 'Each shot knocks the ring. Roll it down the hole',
 } as const;
+/** A bolt only counts as within reach if the arc for it has at least this much room in the ring. */
+const EASY_ROOM = 0.2;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'wire', 'pot'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'wire', 'higher', 'lower', 'pot'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -98,6 +102,9 @@ export class Game {
   /** The skips the aimed throw would make, and the pull they were worked out for. */
   private skipsAhead: Mark[] = [];
   private skipsAt = '';
+  /** Arcs still to be tried for a bolt, one a frame so no frame has to wait, and whether one was found. */
+  private scout: Plan[] = [];
+  private boltNear = false;
   private charge: { key: string; side: number; way: number[] | null; times: number } | null = null;
   private wired: { key: string; sides: readonly number[]; newest: number } = { key: '', sides: [], newest: -1 };
   private readonly stage: Stage;
@@ -310,7 +317,8 @@ export class Game {
     const still = running ? dt : 0;
     const over = this.mode === 'results';
     const charge = pull && r.phase === 'aim' && r.storm ? this.readCharge(pull) : null;
-    court.drawStorm(over ? null : r.storm, charge?.side ?? 0, charge?.way ?? null, still);
+    this.lookForBolt();
+    court.drawStorm(over ? null : r.storm, charge?.side ?? 0, charge?.way ?? null, this.boltNear && r.phase === 'aim', still);
     court.drawStrings(over ? [] : r.strings, still, !!pull && r.phase === 'aim', (h) => r.atRisk(h), this.readSides());
     court.drawRing(r.board, still, this.snapRing);
     // The ring's own way and where it would stop, so the leave can be planned. It is drawn wherever the shot is aimed, in or out
@@ -389,10 +397,11 @@ export class Game {
     } else if (r.hole && live && r.phase === 'aim') {
       const { x: hx, y: hy } = r.hole, past = !!knock && !knock.potted && isPast(knock, r.hole);
       this.ui.tag(knock?.potted ? `Down the hole ×${r.ball.potPay}` : past ? 'Past it, new ring' : `×${r.ball.potPay}`, this.stage.toScreen(hx, r.board.ty > hy ? hy - 1.15 : hy + 1.15), knock?.potted ? 1.25 : past ? 1 : 0.85);
-    } else if (r.storm && live && this.charge?.way && this.aim.pull?.live && r.phase === 'aim') {
+    } else if (r.storm && live && r.phase === 'aim' && (this.boltNear || (this.charge?.way && this.aim.pull?.live))) {
+      const aimed = this.aim.pull?.live && this.charge?.way ? this.charge.times : 0;
       const { cloud } = r.storm, { tx, ty } = r.board, under = Math.abs(tx - cloud.x) < 2.2 && cloud.y - ty < 2.7;
       // Beside the cloud if the ring hangs right below it, on the side away from the score or the clock
-      this.ui.tag(`Lightning ×${this.charge.times}`, under ? this.stage.toScreen(cloud.x + (cloud.x > 7.6 ? -2.7 : 2.7), cloud.y - 0.1) : this.stage.toScreen(cloud.x, cloud.y - 1.15), 1 + Math.min(0.5, this.charge.times / 60));
+      this.ui.tag(aimed ? `Lightning ×${aimed}` : 'Bolt in reach', under ? this.stage.toScreen(cloud.x + (cloud.x > 7.6 ? -2.7 : 2.7), cloud.y - 0.1) : this.stage.toScreen(cloud.x, cloud.y - 1.15), aimed ? 1 + Math.min(0.5, aimed / 60) : 0.8);
     } else if (r.ball.skims && live && this.skipsAt && this.skipsAhead.length) {
       const last = this.skipsAhead[this.skipsAhead.length - 1]!, { pay } = r.ball.skims;
       this.ui.tag(`×${pay[Math.min(this.skipsAhead.length, pay.length - 1)]}`, this.stage.toScreen(last.x, last.y - 0.55), 0.9 + this.skipsAhead.length * 0.15);
@@ -443,6 +452,19 @@ export class Game {
       this.guide.push(s.x, s.y);
     }
     this.stage.court.drawGuide(this.guide, strength);
+  }
+  /** Is there a fair arc that would set off lightning? The player is told that there is one, never which. */
+  private lookForBolt(): void {
+    const p = this.round.phase === 'aim' ? this.scout.pop() : undefined;
+    if (!p || !this.round.charge(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE))?.route) return;
+    this.scout = [];
+    this.boltNear = true;
+    this.audio.crackle();
+  }
+  /** With several strings up and all of them on one side, the other side is what is missing. */
+  private hintStorm(): void {
+    const all = this.readSides() ?? [], cloud = all.some((s) => s & 1), mast = all.some((s) => s & 2);
+    this.hint(all.length < 2 || cloud === mast ? 'wire' : cloud ? 'lower' : 'higher');
   }
   /** What the aimed string would do to the storm. Worked out again only when the aim moves. */
   private readCharge(pull: Pull): NonNullable<Game['charge']> {
@@ -515,6 +537,8 @@ export class Game {
         const rose = live && this.ui.need(round);
         if (rose) audio.rise();
         this.tooFull = this.everyArcSpills();
+        this.boltNear = false;
+        this.scout = live && round.storm ? options(round, 14).filter((p) => p.room > EASY_ROOM) : [];
         if (round.ball.bands) this.inReach = new Set(options(round, 24).map((p) => round.band(p.top)));
         if (round.pot) this.hint(round.hammer ? 'rim' : 'hammer');
         else if (round.other) this.hint('pair');
@@ -523,7 +547,7 @@ export class Game {
         else if (round.ball.brim && round.strings.length) this.hint(this.tooFull ? 'pour' : 'bowl');
         else if (round.ball.bands) this.hint('bands');
         else if (round.ball.tap === 'slam') this.hint('slam');
-        else if (round.storm) this.hint('wire');
+        else if (round.storm) this.hintStorm();
         else if (round.ball.skims && round.strings.length) this.hint('skip');
         else if (round.hole) this.hint('pot');
         else if (round.rocks.length) this.hint('rocks');
