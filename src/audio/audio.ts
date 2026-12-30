@@ -191,6 +191,10 @@ export class Audio {
     this.ring(f, 0.16, 0.07, [[1, 1], [1.03, 0.9], [2.51, 0.5], [3.97, 0.4]]);
     this.air(5200, 2400, 0.1, 0.07);
   }
+  /** The ball flies through a star: its strings ring out together, one after the other. */
+  star(notes: readonly number[]): void {
+    [...notes].sort((a, b) => a - b).forEach((n, i) => this.ring(pitch(n) * 2, 0.8 + notes.length * 0.15, 0.07, [[1, 1], [2.003, 0.45], [3.01, 0.15]], i * 0.045));
+  }
   /** Lightning is within reach: a few dry ticks from the cloud. */
   crackle(): void {
     [0, 0.05, 0.13, 0.17].forEach((at, i) => this.ring(2900 - i * 420, 0.035, 0.05, [[1, 1], [1.7, 0.7]], at));

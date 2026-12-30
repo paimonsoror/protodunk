@@ -88,7 +88,7 @@ The aiming error is invented. This compares rings with each other and does not p
 
 ## Balls
 
-There are 78 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
+There are 79 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
 
 **Rules**
 
@@ -120,6 +120,7 @@ There are 78 balls so far. The goal was about 60 unlockable balls, each with its
 | Eight ball | Every make knocks the ring the way the ball was going, and it stays where it stops. Roll it down the black hole for ×8 and a new ring. Roll it past the hole and you also start over, unpaid. The guide shows the way it would roll | Score now, or place the ring for the next shot |
 | Pebble | Skips off your strings if it comes down flat enough, with the same hop every time. Each skip doubles the shot, up to ×8. Gold rings mark the skips while you aim | A plain shot through a gap, or one, two or three skips |
 | Live wire | Link a cloud to a mast with your strings. The shot that completes the link pays ×3 for each string the lightning runs through, up to ×243, and burns them. Strings glow blue on the cloud and gold on the mast, and a thread of light shows the bolt an aimed shot would set off. The game says when a bolt is within reach, but not which arc | Take the short bolt now, or hang strings for a longer one |
+| Starfish | A star burns where strings cross. Fly through it and score, and the shot doubles for every string in it, up to ×16. Your string joins the star, so it grows until its oldest string fades | Which arc through the star, and is a full star in a hard ring worth the risk |
 
 **Unlocking (proposed).** Feats, not grinding. The first ball in a family unlocks through a feat that hints at the family, such as "score off a raised edge" for Heavies. The other four unlock by doing well with that family.
 

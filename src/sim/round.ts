@@ -12,6 +12,7 @@ import { RINGS } from './rings.ts';
 import { GALE, WIND_BONUS, WIND_PUSH, windAt } from './wind.ts';
 import { gapTo, makeField, type Rock, type Way } from './rocks.ts';
 import { crosses, isNear, meets, resample, skim, type HarpString, type Skims } from './strings.ts';
+import { findStars, type Star } from './stars.ts';
 import { conduct, makeStorm, sides, strikePay, wire, type Charge, type Storm } from './storm.ts';
 import { isPast, makeHole, makeTable, roll, settle, type Hole, type Roll } from './table.ts';
 
@@ -44,6 +45,7 @@ export type SimEvent =
   | { type: 'load'; count: number }
   | { type: 'leave'; index: number }
   | { type: 'bump'; x: number; y: number }
+  | { type: 'star'; x: number; y: number; size: number }
   | { type: 'lightning'; bolt: readonly number[]; burnt: readonly HarpString[] }
   | { type: 'skip'; x: number; y: number; id: number; note: number; count: number }
   | { type: 'knock'; roll: Roll; past: boolean }
@@ -76,6 +78,7 @@ export interface RoundStats {
   slams: number;
   skips: number;
   strikes: number;
+  starred: number;
   /** Rings knocked down the black hole. */
   potted: number;
 }
@@ -167,7 +170,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -235,6 +238,9 @@ export class Round {
   rocks: readonly Rock[] = [];
   way: Way | null = null;
   private struck = 0;
+  /** The stars where strings cross, and the biggest one this throw has flown through. */
+  stars: readonly Star[] = [];
+  taken: Star | null = null;
   /** The cloud and the mast that strings can link. */
   storm: Storm | null = null;
   /** The strings this throw has skipped off. */
@@ -338,6 +344,7 @@ export class Round {
     this.sent = { vx: this.body.vx, vy: this.body.vy };
     this.crossedNow = [];
     this.skips = [];
+    this.taken = null;
     this.stats.throws++;
     this.events.push({ type: 'launch', fast: this.fast });
     return true;
@@ -447,17 +454,18 @@ export class Round {
     }
     return this.glow[high]! > this.glow[low]! ? high : low;
   }
-  /** The strings a throw would cross on its way in and how high it would climb, worked out just as the flight does it. */
-  foresee(x: number, y: number): { crossed: number; top: number } {
+  /** The strings a throw would cross on its way in, how high it would climb and the biggest star it would fly through, worked out just as the flight does it. */
+  foresee(x: number, y: number): { crossed: number; top: number; star: Star | null } {
     // A copy of the ring, because a spinning one turns while the ball is in the air
     const b = { ...this.board }, s = { x: b.ox, y: b.oy, ...this.leaving(x, y) }, seen = new Set<HarpString>();
-    let top = 0, lastX = s.x, lastY = s.y, before = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+    let star: Star | null = null, top = 0, lastX = s.x, lastY = s.y, before = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
     for (let i = 1; i < 6 * HZ && (s.vy > 0 || s.y > b.ty - 1); i++) {
       const px = s.x, py = s.y;
       if (b.spin) Object.assign(b, turn(b, 1));
       fly(s, this.ball, b, STEP);
       if (b.panel) bounceOffPanel(s, this.ball.radius, b.panel);
       top = Math.max(top, Math.min(COURT_H, s.y));
+      star = this.starAt(s.x, s.y, star);
       if (this.knot) {
         // Threading a knot crosses both of its strings
         const dx = s.x - this.knot.x, dy = s.y - this.knot.y, reach = this.ball.radius + KNOT_REACH;
@@ -478,7 +486,7 @@ export class Round {
       }
       before = after;
     }
-    return { crossed: seen.size, top };
+    return { crossed: seen.size, top, star };
   }
 
   /** A copy of this round with this pull already let go, to look ahead with. Stepping it changes nothing here. */
@@ -640,7 +648,9 @@ export class Round {
       this.ball = { ...this.thin, breeze: this.wind * WIND_PUSH };
     }
     this.volley = [];
-    this.knot = findKnot(this.board, this.strings, this.seed, this.boardIndex);
+    // Stars take the place of the knot
+    if (this.thin.stars) this.stars = findStars(this.strings, this.ball.radius);
+    else this.knot = findKnot(this.board, this.strings, this.seed, this.boardIndex);
     // A knot off the only way through would just lead into a rock
     if (this.way && this.knot && gapTo({ x: this.knot.x, y: this.knot.y, r: 0 }, this.way.path) > this.ball.radius + KNOT_REACH) this.knot = null;
     this.events.push({ type: 'board' });
@@ -686,6 +696,7 @@ export class Round {
       }
     }
     this.touchKnot();
+    if (this.stars.length && !this.touched) this.touchStar();
     if (this.flightTicks % 4 === 0) this.touchStrings();
     // A spinning ring can sweep past the ball, so each moment uses the way the ring faced then. It counts from either side
     const before = (px - b.tx) * this.lastNx + (py - b.ty) * this.lastNy;
@@ -852,6 +863,20 @@ export class Round {
     if (!this.older(5)) for (const h of [k.a, k.b]) if (!this.crossedNow.includes(h)) this.cross(h, k.x, k.y);
   }
 
+  /** The biggest star a ball here covers the middle of, or the one it already had. */
+  private starAt(x: number, y: number, had: Star | null): Star | null {
+    const reach = this.ball.radius;
+    for (const k of this.stars) if (k.strings.length > (had?.strings.length ?? 0) && (x - k.x) * (x - k.x) + (y - k.y) * (y - k.y) <= reach * reach) had = k;
+    return had;
+  }
+  private touchStar(): void {
+    const star = this.starAt(this.body.x, this.body.y, this.taken);
+    if (!star || star === this.taken) return;
+    this.taken = star;
+    this.trick = this.ball.stars![star.strings.length]!;
+    this.events.push({ type: 'star', x: star.x, y: star.y, size: star.strings.length });
+  }
+
   private addString(lift: number): number {
     const b = this.board;
     const dx = b.ox - b.tx;
@@ -938,6 +963,7 @@ export class Round {
     if (this.roll?.potted) st.potted++;
     st.skips += this.skips.length;
     if (route) st.strikes++;
+    if (this.taken) st.starred++;
     this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, high: this.high, fast: this.fast, banked: this.banked, trick, buzzer: this.buzzer, saved, note });
     if (this.roll) this.events.push({ type: 'knock', roll: this.roll, past: !this.roll.potted && isPast(this.roll, this.hole!) });
     if (route && this.storm) {

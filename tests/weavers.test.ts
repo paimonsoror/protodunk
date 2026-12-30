@@ -294,3 +294,67 @@ describe('live wire', () => {
     expect(whole('reed', 'time', 43).storm).toBe(null);
   });
 });
+
+describe('starfish', () => {
+  const PAY = BALLS.find((b) => b.id === 'starfish')!.stars!;
+  it('takes just the star the guide showed, and doubles the shot for every string in it after the first', () => {
+    const sizes = new Set<number>();
+    let taken = 0, none = 0, rims = 0;
+    shots('starfish', 60, 14, (r, x, y) => {
+      const said = r.foresee(x, y).star, stars = r.stars;
+      expect(stars.length).toBeLessThanOrEqual(3);
+      return (seen) => {
+        const e = of(seen, 'score'), stops = seen.filter((v): v is Of<'star'> => v.type === 'star');
+        if (!e) return;
+        const last = stops[stops.length - 1];
+        expect(e.trick).toBe(last ? 2 ** (last.size - 1) : 1);
+        if (last) expect(e.trick).toBe(PAY[last.size]);
+        if (e.grade === 'rim' || r.board.spin) return void rims++;
+        expect(last && [last.x, last.y, last.size]).toEqual(said ? [said.x, said.y, said.strings.length] : undefined);
+        if (!said) return void none++;
+        taken++;
+        sizes.add(said.strings.length);
+      };
+    });
+    expect(taken).toBeGreaterThan(150);
+    expect(none).toBeGreaterThan(50);
+    expect(rims).toBeGreaterThan(0);
+    expect([...sizes].sort()).toEqual([2, 3, 4, 5]);
+  });
+  it('lights stars only where strings really meet, well apart, and the string of a shot through one joins it', () => {
+    let grew = 0, looked = 0;
+    shots('starfish', 40, 14, (r) => {
+      for (const s of r.stars) {
+        expect(s.strings.length).toBeGreaterThan(1);
+        for (const h of s.strings) {
+          let least = 9;
+          for (let i = 0; i < h.points.length; i += 2) least = Math.min(least, Math.hypot(h.points[i]! - s.x, h.points[i + 1]! - s.y));
+          expect(least).toBeLessThan(r.ball.radius + 0.12);
+        }
+        for (const o of r.stars) if (o !== s) expect(Math.hypot(o.x - s.x, o.y - s.y)).toBeGreaterThanOrEqual(1);
+      }
+      expect(r.knot).toBe(null);
+      const full = r.strings.length === 5;
+      return (seen) => {
+        const e = of(seen, 'score'), star = r.taken;
+        if (!e || !star || e.grade === 'rim' || full) return;
+        looked++;
+        const mine = r.strings[r.strings.length - 1]!;
+        if (r.stars.some((s) => s.strings.includes(mine) && s.strings.length > star.strings.length)) grew++;
+      };
+    });
+    expect(looked).toBeGreaterThan(40);
+    expect(grew / looked).toBeGreaterThan(0.9);
+  });
+  it('replays from a link in both modes, and leaves other balls their knots', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('starfish', mode, 43);
+      expect(w.stats.starred).toBeGreaterThan(0);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    expect(BALLS.filter((b) => b.stars).map((b) => b.id)).toEqual(['starfish']);
+    const reed = whole('reed', 'time', 43);
+    expect(reed.stars).toEqual([]);
+    expect(reed.stats.starred).toBe(0);
+  });
+});

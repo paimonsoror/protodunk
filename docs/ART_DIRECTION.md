@@ -56,6 +56,7 @@ A theme adds about 1 KB or less to the download. The real cost is checking: ever
 - Eight ball's black hole is a dark disc with a ring of light that turns gold when the aimed shot would sink the ring. The ring tumbles as it rolls, and shrinks as it falls in.
 - Pebble is a flat stone that spins about its own middle. Each skip spreads two rings, as on water, and its string keeps the hops.
 - Live wire's cloud is lit from inside and flickers. Blue means the cloud's side and gold the mast's, on the circles as well as on the strings. The bolt is a thin thread while aiming and a white glare when it strikes, with a new shape about twenty times a second. Small sparks on both ends mean that some shot could set it off.
+- Starfish's stars have one arm of light along each string in them, so their size can be counted. Two strings glow coral, three amber, four gold, and a full star burns white. Flying through one rings its strings as a chord.
 - Slam's wall of air is a pane that flashes for the moment the ball strikes it. The string it leaves keeps the sharp corner.
 - Gold means money: the hammer, the coins, and the marks on the rim when the hammer is up.
 - One small noise texture, generated at start, feeds every sky. The game downloads no image files.

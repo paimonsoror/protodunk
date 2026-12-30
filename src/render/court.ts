@@ -6,6 +6,7 @@ import { PANEL_HALF, type Panel } from '../sim/panel.ts';
 import { RINGS } from '../sim/rings.ts';
 import { MOST_ROCKS, type Rock } from '../sim/rocks.ts';
 import type { HarpString } from '../sim/strings.ts';
+import type { Star } from '../sim/stars.ts';
 import { TOUCH, type Storm } from '../sim/storm.ts';
 import { HOLE_REACH, type Hole, type Roll } from '../sim/table.ts';
 import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize } from './shade.ts';
@@ -19,7 +20,7 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish'];
 
 /** Colours for small lights: sparks, guide dots, the trail, pieces of the ball itself, and gold. */
 type Kind = 0 | 1 | 2 | 3 | 4 | 5;
@@ -114,6 +115,8 @@ export class Court {
   /** A ball with a face starts each throw upright. */
   private upright = false;
   private flat = false;
+  /** The stars where strings cross, built the first time they are needed. */
+  private lights: ReturnType<Court['light']>[] = [];
   /** The cloud, the mast and the lightning between them, built the first time they are needed. */
   private storm: ReturnType<Court['brew']> | null = null;
   private stormAt: Storm | null = null;
@@ -238,7 +241,9 @@ export class Court {
         // A pale vein through grey stone, and a few flecks
         .add(max(smoothstep(0.13, 0.07, abs(P.y.add(P.x.mul(0.35)).sub(0.16))), smoothstep(0.66, 0.74, noise(P.xz.mul(0.9).add(P.y)).b).mul(0.45)).mul(is(14)))
         // A flash of lightning in three strokes
-        .add(smoothstep(0.11, 0.06, min(min(stroke(P, 0.2, 0.62, -0.22, 0.04), stroke(P, -0.22, 0.04, 0.24, 0.04)), stroke(P, 0.24, 0.04, -0.18, -0.62))).mul(step(0, P.z)).mul(is(15)));
+        .add(smoothstep(0.11, 0.06, min(min(stroke(P, 0.2, 0.62, -0.22, 0.04), stroke(P, -0.22, 0.04, 0.24, 0.04)), stroke(P, 0.24, 0.04, -0.18, -0.62))).mul(step(0, P.z)).mul(is(15)))
+        // Five soft arms, and a row of dots down each
+        .add(smoothstep(0.05, -0.03, length(P.xy).sub(pow(abs(cos(atan(P.x, P.y).mul(2.5))), 1.7).mul(0.6).add(0.24))).mul(step(0, P.z)).mul(is(16)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -440,7 +445,9 @@ export class Court {
     this.ballSize = this.sizeTo = b.radius;
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
     this.flat = b.look.pattern === 'stone';
-    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt';
+    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish';
+    if (b.stars && !this.lights.length) this.lights = Array.from({ length: 3 }, () => this.light());
+    for (const l of this.lights) [l.mesh.visible, l.star, l.show.value.w] = [false, null, 0];
     if (b.current && !this.storm) this.storm = this.brew();
     if (this.storm) this.storm.all.visible = false;
     this.stormAt = this.bolt = null;
@@ -701,6 +708,65 @@ export class Court {
       for (; rest < d; rest += 0.24) this.sprite(x + (dx * rest) / d, y + (dy * rest) / d, r.potted ? 0.3 : 0.2, 0.95, kind);
       rest -= d;
     }
+  }
+  /** One star: an arm of light along each string in it, and a circle as big as the ball that has to cover its middle. */
+  private light() {
+    const WIDE = 3.2, arms = uniformArray(vectors(5), 'vec4'), show = uniform(new THREE.Vector4());
+    const q = uv().sub(0.5).mul(WIDE), d = length(q), size = show.x, long = size.mul(0.24).add(0.36);
+    let rays: any = float(0);
+    for (let k = 0; k < 5; k++) {
+      const a = arms.element(k), along = abs(dot(q, a.xy)), off = abs(dot(q, vec2(a.y.negate(), a.x)));
+      rays = rays.add(pow(clamp(along.div(long).oneMinus(), 0, 1), 1.6).mul(exp(off.mul(-19).div(along.mul(-0.6).add(1).max(0.4)))).mul(a.z));
+    }
+    // Two strings glow coral, three amber, four gold, and a full star burns white
+    const hue = mix(mix(vec3(2.1, 0.62, 0.3), vec3(2.5, 1.45, 0.3), smoothstep(2, 3.6, size)), vec3(2.7, 2.6, 2.4), smoothstep(3.8, 5, size));
+    const beat = sin(time.mul(3.4)).mul(0.1).add(0.9);
+    const heart = exp(d.mul(d).mul(size.mul(6).sub(60))), circle = smoothstep(0.03, 0, abs(d.sub(0.3))).mul(show.y.mul(0.6).add(0.4));
+    const power = show.y.mul(0.7).add(size.mul(0.12)).add(0.35).add(show.z.mul(2));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(WIDE, WIDE), material({ colorNode: hue, opacityNode: rays.mul(0.75).add(heart.mul(0.9)).mul(power).mul(beat).add(circle).mul(show.w).clamp(0, 1.3) }, ADD));
+    mesh.renderOrder = 2;
+    mesh.frustumCulled = mesh.visible = false;
+    this.scene.add(mesh);
+    return { mesh, arms, show, star: null as Star | null, age: 0 };
+  }
+  /** aimed: the star the aimed shot would fly through. taken: the one the ball has just flown through. fading: the string that goes with the next basket, whose arms are dim. */
+  drawStars(stars: readonly Star[], aimed: Star | null, taken: Star | null, fading: HarpString | null, dt: number): void {
+    this.lights.forEach((l, i) => {
+      const star = stars[i] ?? null, v = l.show.value, ease = Math.min(1, dt * 12);
+      if (star && (star !== l.star)) {
+        // The same star may have moved up the list or grown an arm, so it only bursts open if it is somewhere new
+        if (!l.star || Math.hypot(star.x - l.star.x, star.y - l.star.y) > 0.3) l.age = v.w = 0;
+        l.star = star;
+        l.mesh.position.set(star.x, star.y, 0.035);
+        for (let k = 0; k < 5; k++) {
+          const h = star.strings[k], a = l.arms.array[k] as THREE.Vector4;
+          if (!h) a.set(1, 0, 0, 0);
+          else {
+            const p = h.points;
+            let near = 2, least = Infinity;
+            for (let j = 2; j + 3 < p.length; j += 2) {
+              const m = Math.hypot(p[j]! - star.x, p[j + 1]! - star.y);
+              if (m < least) [least, near] = [m, j];
+            }
+            const dx = p[near + 2]! - p[near - 2]!, dy = p[near + 3]! - p[near - 1]!, m = Math.hypot(dx, dy) || 1;
+            a.set(dx / m, dy / m, h === fading ? 0.3 : 1, 0);
+          }
+        }
+      }
+      l.age += dt;
+      v.x += ((l.star?.strings.length ?? 2) - v.x) * ease;
+      v.y += ((star && star === aimed ? 1 : 0) - v.y) * ease;
+      v.z = star && star === taken ? Math.max(v.z, 1) * Math.exp(-dt * 2.2) : v.z * Math.exp(-dt * 6);
+      v.w += ((star ? 1 : 0) - v.w) * ease;
+      l.mesh.visible = v.w > 0.01;
+      l.mesh.scale.setScalar(1 + 1.2 * Math.exp(-l.age * 8) + v.z * 0.35);
+    });
+  }
+  /** The ball flies through a star. */
+  starBurst(x: number, y: number, size: number, calm: boolean): void {
+    this.burst(x, y, 10 + size * 9, 1.6 + size * 0.8);
+    this.burst(x, y, size * 6, 1 + size * 0.5, 4);
+    if (size > 3 && !calm) Object.assign(this.flash, { x, y, age: 0 });
   }
   private brew() {
     const light = uniform(new THREE.Vector4()), charged = uniform(0), all = new THREE.Group(), W = 3.4, H = 2.3;
