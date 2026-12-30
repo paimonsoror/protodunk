@@ -88,8 +88,8 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Magpie's ghost ring is clear on a small screen
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
-- Snowglass on a real phone: whether a typical round pays enough, since half of the points come from one shot
-- Eclipse on a real phone: whether planning the last leap is clear, and whether the first throws still feel slow. There are few strings to cross then, so the first moon starts nearer
+- Snowglass on a real phone: whether saying what is in reach helps people see the big smashes. The first 5 balls round on the Pixel made 4,407 points, over half of them from two smashes, and nine better ones went unseen
+- Eclipse with more players. The first 5 balls round on the Pixel made 7,052 points, with two ×8 leaps that were both set up a throw earlier, so planning the last leap seems clear. Whether the first throws still feel slow is open
 - Starfish on a real phone: whether there is enough to decide, since the playtester agent found the best shot obvious on about half of its throws, and whether missing a star but scoring feels fair
 - Live wire with more players, and whether the sky stays readable with five glowing strings. The owner says it "plays really nicely", and likes the lightning and the chance to score extra. In the first logged round three easy bolts were passed up, which is why the game now says when one is within reach. Its scores swing a lot: in simulation the biggest bolt is about half of a round's points, and one round in five in 5 balls has no bolt at all
 - Whether planning is fun with Eight ball, and whether Pebble's skips feel aimed. Both have been played on the Pixel (7,584 and 7,223 points in 5 balls), and the owner called the new balls "amazing"

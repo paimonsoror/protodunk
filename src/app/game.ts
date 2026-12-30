@@ -118,6 +118,9 @@ export class Game {
   /** Arcs still to be tried for a bolt, one a frame so no frame has to wait, and whether one was found. */
   private scout: Plan[] = [];
   private boltNear = false;
+  /** The biggest star and the most ice that a fair arc could take from here. Known once the scout is done. */
+  private starReach: Star | null = null;
+  private iceReach = 0;
   private charge: { key: string; side: number; way: number[] | null; times: number } | null = null;
   private wired: { key: string; sides: readonly number[]; newest: number } = { key: '', sides: [], newest: -1 };
   private readonly stage: Stage;
@@ -330,7 +333,7 @@ export class Game {
     const still = running ? dt : 0;
     const over = this.mode === 'results';
     const charge = pull && r.phase === 'aim' && r.storm ? this.readCharge(pull) : null;
-    this.lookForBolt();
+    this.lookAround();
     court.drawStorm(over ? null : r.storm, charge?.side ?? 0, charge?.way ?? null, this.boltNear && r.phase === 'aim', still);
     // The bowl shows what the aimed shot would add, the sky which band it would peak in, and strings whether they would freeze or break, so nobody has to guess
     const ahead = (r.ball.brim || r.ball.bands || r.stars.length || r.moon || r.ball.frosts) && pull && r.phase === 'aim' ? r.foresee(pull.x, pull.y) : null, adds = ahead && ahead.crossed;
@@ -417,12 +420,12 @@ export class Game {
       const { x: hx, y: hy } = r.hole, past = !!knock && !knock.potted && isPast(knock, r.hole);
       this.ui.tag(knock?.potted ? `Down the hole ×${r.ball.potPay}` : past ? 'Past it, new ring' : `×${r.ball.potPay}`, this.stage.toScreen(hx, r.board.ty > hy ? hy - 1.15 : hy + 1.15), knock?.potted ? 1.25 : past ? 1 : 0.85);
     } else if (r.stars.length && live && r.phase === 'aim') {
-      // The star an aimed shot takes, else one it only just misses, else the biggest there is
-      const star = this.starAimed ?? this.starNear ?? r.stars[0]!, pay = r.ball.stars![star.strings.length]!;
-      this.ui.tag(`${this.starAimed ? 'Star ' : this.starNear ? 'Just past ' : ''}×${pay}`, this.stage.toScreen(star.x, star.y > 6.7 ? star.y - 0.8 : star.y + 0.8), this.starAimed ? 1 + pay / 40 : 0.85);
+      // The star an aimed shot takes, else one it only just misses, else the biggest in reach, else the biggest there is
+      const reach = this.scout.length ? null : this.starReach, star = this.starAimed ?? this.starNear ?? reach ?? r.stars[0]!, pay = r.ball.stars![star.strings.length]!;
+      this.ui.tag(`${this.starAimed ? 'Star ' : this.starNear ? 'Just past ' : ''}×${pay}${star === reach && !this.starAimed && !this.starNear ? ' in reach' : ''}`, this.stage.toScreen(star.x, star.y > 6.7 ? star.y - 0.8 : star.y + 0.8), this.starAimed ? 1 + pay / 40 : 0.85);
     } else if (r.ball.frosts && live && r.phase === 'aim' && (r.ice.length || this.cold?.freeze)) {
       const c = this.cold, times = c?.smash ? r.ball.frosts ** c.smash : 1;
-      this.ui.tag(c?.smash ? `Smash ${c.smash} ×${times}` : c?.freeze ? `Freeze ${c.freeze}${c.past ? ', just past ice' : ''}` : c?.past ? 'Just past the ice' : `${r.ice.length} frozen`, this.stage.toScreen(x, y - r.ball.radius - 0.55), c?.smash ? 1 + Math.min(0.4, c.smash * 0.12) : 0.9);
+      this.ui.tag(c?.smash ? `Smash ${c.smash} ×${times}` : c?.freeze ? `Freeze ${c.freeze}${c.past ? ', just past ice' : ''}` : c?.past ? 'Just past the ice' : this.iceReach && !this.scout.length ? `×${r.ball.frosts ** this.iceReach} in reach` : `${r.ice.length} frozen`, this.stage.toScreen(x, y - r.ball.radius - 0.55), c?.smash ? 1 + Math.min(0.4, c.smash * 0.12) : 0.9);
     } else if (r.moon && live && r.phase === 'aim' && court.moonUp(r.moon)) {
       // Under the sun when the shot would reach it, else under where it would leave the moon
       const steps = this.leap, covers = cover(r.moon, steps), to = r.moon.left - steps, at = court.moonSpot(covers ? 0 : Math.max(0, to)), { edge, leap } = r.ball.eclipse!;
@@ -483,10 +486,23 @@ export class Game {
     }
     this.stage.court.drawGuide(this.guide, strength);
   }
-  /** Is there a fair arc that would set off lightning? The player is told that there is one, never which. */
-  private lookForBolt(): void {
-    const p = this.round.phase === 'aim' ? this.scout.pop() : undefined;
-    if (!p || !this.round.charge(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE))?.route) return;
+  /** Is there a fair arc that would set off lightning, and what is the most that stars or ice could pay? The player is told that there is one, never which. */
+  private lookAround(): void {
+    const { round } = this;
+    if (round.phase !== 'aim') return;
+    // A few arcs a frame, so the answer is there in a fifth of a second and no frame is late
+    for (const p of this.scout.splice(round.storm ? -1 : -3)) {
+      const x = Math.round(p.vx * AIM_SCALE), y = Math.round(p.vy * AIM_SCALE);
+      if (round.storm) {
+        if (round.charge(x, y)?.route) this.foundBolt();
+        continue;
+      }
+      const { star, seen } = round.foresee(x, y);
+      if (star && star.strings.length > (this.starReach?.strings.length ?? 0)) this.starReach = star;
+      this.iceReach = Math.max(this.iceReach, [...seen].filter((h) => round.ice.includes(h.id)).length);
+    }
+  }
+  private foundBolt(): void {
     this.scout = [];
     this.boltNear = true;
     this.audio.crackle();
@@ -568,7 +584,9 @@ export class Game {
         if (rose) audio.rise();
         this.tooFull = this.everyArcSpills();
         this.boltNear = false;
-        this.scout = live && round.storm ? options(round, 14).filter((p) => p.room > EASY_ROOM) : [];
+        this.starReach = null;
+        this.iceReach = 0;
+        this.scout = live && (round.storm || round.stars.length || round.ice.length) ? options(round, round.storm ? 14 : 24).filter((p) => p.room > EASY_ROOM) : [];
         if (round.ball.bands) this.inReach = new Set(options(round, 24).map((p) => round.band(p.top)));
         if (round.pot) this.hint(round.hammer ? 'rim' : 'hammer');
         else if (round.other) this.hint('pair');
