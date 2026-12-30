@@ -1121,13 +1121,16 @@ describe('triple shot', () => {
       }
     }
   });
-  it('triples the last ball when all three go in, and a knock is never a swish', () => {
+  it('pays extra when all three go in, or triples the last ball under older rules. A knock is never a swish', () => {
     let full = 0, knocked = 0;
     for (let seed = 1; seed < 80; seed++) {
-      const r = new Round(seed, 'triple-shot', { endless: true });
-      if (!load(r, seed % 2 ? [1, 0.5, 0] : [0.5, 0.5, 0.5])) continue;
+      const r = new Round(seed, 'triple-shot', { endless: true }), then = new Round(seed, 'triple-shot', { endless: true, rules: 8 }), arcs = seed % 2 ? [1, 0.5, 0] : [0.5, 0.5, 0.5];
+      if (!load(r, arcs) || !load(then, arcs)) continue;
       const flown = r.volley, seen = land(r), scores = seen.flatMap((e) => (e.type === 'score' ? [e] : [])), bumps = seen.filter((e) => e.type === 'bump').length;
-      scores.forEach((e, i) => expect(e.trick).toBe(i === 2 ? ALL_IN : 1));
+      scores.forEach((e, i) => expect([e.trick, e.prize]).toEqual([1, i === 2 ? ALL_IN : 0]));
+      const before = land(then).flatMap((e) => (e.type === 'score' ? [e] : []));
+      expect(before.map((e) => [e.trick, e.prize])).toEqual(scores.map((_, i) => [i === 2 ? 3 : 1, 0]));
+      scores.forEach((e, i) => expect(Math.abs((e.points - e.prize) * (i === 2 ? 3 : 1) - before[i]!.points)).toBeLessThanOrEqual(1.5));
       expect(scores.reduce((a, e) => a + e.points, 0)).toBe(r.haul);
       if (scores.length === 3) full++;
       if (bumps && scores.length) {
@@ -1140,11 +1143,11 @@ describe('triple shot', () => {
     expect(knocked).toBeGreaterThan(3);
   });
   it('keeps the ball if enough of a volley go in: one, then two, then all three. Older links keep their rule and pay', () => {
-    const met = [1, 2, 3].map(() => [0, 0, 0, 0]), total = [0, 0, 0, 0, 0];
+    const met = [1, 2, 3].map(() => [0, 0, 0, 0]), total = [0, 0, 0, 0, 0, 0];
     for (let seed = 1; seed < 60; seed++) for (const bad of [[], [0], [2], [0, 1], [1, 2], [0, 1, 2]]) {
-      // The rules now at each height of the bar, then the rules of two older versions
-      const rounds = [0, BAR_RISES, BAR_RISES * 2, 0, 0].map((at, k) => {
-        const r = new Round(seed, 'triple-shot', { mode: 'balls', ...(k > 2 && { rules: (k === 3 ? 7 : 6) as OldRules }) });
+      // The rules now at each height of the bar, then the rules of three older versions
+      const rounds = [0, BAR_RISES, BAR_RISES * 2, 0, 0, 0].map((at, k) => {
+        const r = new Round(seed, 'triple-shot', { mode: 'balls', ...(k > 2 && { rules: [7, 6, 8][k - 3] as OldRules }) });
         r.boardIndex = at;
         return r;
       });
@@ -1155,7 +1158,7 @@ describe('triple shot', () => {
       }
       if (rounds.some((r) => r.phase !== 'fly')) continue;
       const seen = rounds.map((r) => land(r)), makes = seen[0]!.filter((e) => e.type === 'score').length;
-      [1, 2, 3, 1, 3].forEach((need, k) => {
+      [1, 2, 3, 1, 3, 1].forEach((need, k) => {
         expect(rounds[k]!.ballsLeft).toBe(makes >= need ? 5 : 4);
         expect(seen[k]!.filter((e) => e.type === 'miss' && e.lost)).toHaveLength(makes >= need ? 0 : 1);
         if (k < 3) met[k]![makes]!++;
@@ -1163,8 +1166,8 @@ describe('triple shot', () => {
       rounds.forEach((r, k) => (total[k]! += r.score));
     }
     for (const m of met) expect(Math.min(...m)).toBeGreaterThan(5);
-    expect(total[3]! / total[0]!).toBeCloseTo(0.35, 1);
-    expect(total[4]! / total[0]!).toBeCloseTo(2.9, 1);
+    expect(total[3]! / total[5]!).toBeCloseTo(0.35, 1);
+    expect(total[4]! / total[5]!).toBeCloseTo(2.9, 1);
   });
   it('raises the bar after every 8 volleys, and never above three', () => {
     const r = new Round(9, 'triple-shot', { mode: 'balls', endless: true }), needs: number[] = [];
@@ -1211,8 +1214,8 @@ describe('triple shot', () => {
         seen.push(...r.takeEvents());
       }
       expect(seen.filter((e) => e.type === 'leave')).toHaveLength(loaded);
-      // Only a full volley earns the triple
-      for (const e of seen) if (e.type === 'score') expect(e.trick).toBe(1);
+      // Only a full volley earns the prize
+      for (const e of seen) if (e.type === 'score') expect(e.prize).toBe(0);
       expect(seen.filter((e) => e.type === 'score').every((e) => e.type === 'score' && e.buzzer)).toBe(true);
       expect(verify(decode(encode(toChallenge(r)))!)).toBe(true);
     }

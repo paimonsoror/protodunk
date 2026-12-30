@@ -14,8 +14,8 @@ export interface Challenge {
 }
 
 /** Raise this whenever a rule or a ball changes. Links from older rules are ignored, unless a round can still follow them. */
-const VERSION = 8;
-const STILL_PLAYS: readonly number[] = [3, 4, 5, 6, 7] satisfies OldRules[];
+const VERSION = 9;
+const STILL_PLAYS: readonly number[] = [3, 4, 5, 6, 7, 8] satisfies OldRules[];
 const MOST_THROWS = 400;
 const LONGEST = 8192;
 /** Checking a link replays all of it, so very long runs cannot be shared. */

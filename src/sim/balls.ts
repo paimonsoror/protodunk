@@ -267,7 +267,7 @@ export const BALLS: readonly Ball[] = [
   ball("Magpie", "Weavers", "prototype", [7, 7], ["#12141f", "#f4f7ff", "halves", 0.22],
     "Two rings to choose from. The harder one pays more", "Each shot pays a little less", { pair: true }),
   ball("Triple shot", "Weavers", "prototype", [2, 5], ["#ffe3b3", "#2b1a4d", "band", 0.12],
-    "Three balls fly at once. Land them all for a big bonus", "Each is heavier, and matching arcs collide", { volley: [0.8, 1, 1.2], guide: 4 }),
+    "Three balls fly at once. Land all three for 500 extra", "Each is heavier, and matching arcs collide", { volley: [0.8, 1, 1.2], guide: 4 }),
   ball("Probe", "Weavers", "prototype", [20, 16], ["#c9d3e2", "#e8963a", "band", 0.08],
     "Every shot pays far more", "One way through the rocks, and you see only the start of your arc", { rocky: true, guide: 4 }),
   ball("Aurora", "Weavers", "prototype", [6, 5], ["#0e2a3f", "#5dffb0", "swirl", 0.5],

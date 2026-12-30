@@ -366,7 +366,7 @@ function passes(a: readonly number[], b: readonly number[], later: number, reach
 const volleys = new WeakMap<Round, { board: number; plans: readonly (Plan | null)[] }>();
 /** What keeping a ball is worth in 5 balls, next to the points in one volley. */
 const A_BALL = 15;
-/** Plans every ball of a volley together, so that they miss each other and the best shot lands last. */
+/** Plans every ball of a volley together, so that they miss each other. */
 function planVolley(r: Round, style: Style, rng: Rng, tries: number): readonly (Plan | null)[] {
   const sets = r.ball.volley!.map((_, i) => {
     const all = options(Object.create(r, { ball: { value: r.weigh(i) } }) as Round, Math.min(tries, 9));
@@ -389,7 +389,7 @@ function planVolley(r: Round, style: Style, rng: Rng, tries: number): readonly (
       streak = (streak + 1) * chance;
       all *= chance;
     }
-    worth += all * (ALL_IN - 1) * landing[2]!.pays * times(r.streak + 2);
+    worth += all * ALL_IN;
     // In 5 balls, enough of them going in keeps the ball
     if (r.mode === 'balls') {
       let chances = [1];

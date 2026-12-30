@@ -77,7 +77,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 | Frame rate on a laptop | About 55 fps in headless Chrome, on WebGPU and WebGL 2 |
 | Next ball ready after a miss | About 120 ms, target 250 ms |
 | Ball balance in 5 balls, simulated | Every ball averages 0.83 to 1.12 times Reed. It was 0.47 to 2.07 before 5 balls had its own pay |
-| Ball balance in 75 seconds, simulated | Every ball averages 0.87 to 1.14 times Reed |
+| Ball balance in 75 seconds, simulated | Averages 0.87 to 1.14 times Reed for most balls. Triple shot reaches 1.23 since its 500 extra, though real rounds with it score far below Reed. The simulated player undersells Starfish, Eclipse and Snowglass |
 
 ## Not checked
 
@@ -96,7 +96,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Fishbowl's new wording gets people to pour. One 5 balls round on the Pixel (3,108 points) spilled three times and never poured, though on those three throws every way in would spill
 - Aurora's dark band. In one 5 balls round on the Pixel (7,857 points), 5 of 21 baskets went through a dark band and paid nothing. Every time a lit band was in easy reach, four times the top one at ×6
 - Slam with more players. One round on the Pixel had six timed taps, 72 ms late on average and up to 183 ms. Two saved the shot, and none spoiled a good one. With that timing Slam scores 0.93 of Reed in 75 seconds and 0.86 in 5 balls, simulated
-- Triple shot's rising bar in 5 balls. One 75 second round on the Pixel sank 3 of 3 with whole arcs showing and 11 of 37 after. At that level a 5 balls run lasts about a minute, and scores far less than Reed
+- Triple shot's rising bar in 5 balls. One 75 second round on the Pixel sank 3 of 3 with whole arcs showing and 11 of 37 after. A 5 balls round sank 15 of 39 for 304 points, with one full volley in 13. At that level a run lasts about a minute, and scores far less than Reed, even with 500 extra for a full volley
 - Why the Pixel ran slower during Triple shot. On a laptop slowed to phone speed it costs about the same per frame as Slam
 - Whether Piggy's new hint is clear, and whether Puffer's size choices are fun once players vary them
 - Trademark availability of the name
@@ -105,6 +105,6 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 1. Play Live wire again and see whether "Bolt in reach" helps, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
 2. Decide whether the spinning ring needs a timing cue.
-3. Three inventor agents are working on the next balls, and giving Cue ball and Popcorn one more try. Three more passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
+3. Two inventor agents are working on the next balls: one about the ring and the court, one about how a ball flies or lands. Three more passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
 4. Agree the unlock ladder in the design document, then build it.
 5. Give it to 5 to 10 people and watch whether they press Again.

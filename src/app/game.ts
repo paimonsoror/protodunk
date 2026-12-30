@@ -439,9 +439,9 @@ export class Game {
       const last = this.skipsAhead[this.skipsAhead.length - 1]!, { pay } = r.ball.skims;
       this.ui.tag(`×${pay[Math.min(this.skipsAhead.length, pay.length - 1)]}`, this.stage.toScreen(last.x, last.y - 0.55), 0.9 + this.skipsAhead.length * 0.15);
     } else if (r.lastOne && live) {
-      // Two are in, so this one is worth triple
+      // Two are in, so this one brings the prize
       const { x: bx, y: by } = r.lastOne.body;
-      this.ui.tag(`×${ALL_IN}`, this.stage.toScreen(bx, Math.min(7.4, by + 0.85)), 1.3);
+      this.ui.tag(`+${ALL_IN}`, this.stage.toScreen(bx, Math.min(7.4, by + 0.85)), 1.3);
     } else this.ui.tag('', null);
   }
 
@@ -836,15 +836,15 @@ export class Game {
           if (e.high || e.fast) this.finishHint('arc');
           if (e.banked) this.finishHint('bank');
           if (round.board.spin) this.finishHint('spin');
-          if (round.volley.length && e.trick > 1) {
+          if (e.prize) {
             this.finishHint('spread');
             audio.allIn();
             court.burst(e.x, e.y, 90, 6.5);
             court.ringOut(1.8);
           }
-          log('score', { grade: e.grade, points: e.points, crossed: e.crossed, knot: e.threaded, high: e.high, fast: e.fast, bank: e.banked, trick: Math.round(e.trick * 100) / 100, ring: round.board.ring });
+          log('score', { grade: e.grade, points: e.points, crossed: e.crossed, knot: e.threaded, high: e.high, fast: e.fast, bank: e.banked, trick: Math.round(e.trick * 100) / 100, ...(e.prize && { prize: e.prize }), ring: round.board.ring });
         }
-        buzz(round.slammed && clean ? [30, 20, 60] : clean ? 14 : 8);
+        buzz(e.prize ? [20, 40, 20, 40, 90] : round.slammed && clean ? [30, 20, 60] : clean ? 14 : 8);
         break;
       }
       case 'star':

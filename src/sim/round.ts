@@ -35,7 +35,7 @@ export type SimEvent =
   | { type: 'late' }
   | { type: 'wrong'; x: number; y: number; snapped: readonly HarpString[] }
   | { type: 'cross'; x: number; y: number; id: number; note: number; count: number }
-  | { type: 'score'; x: number; y: number; grade: Grade; points: number; crossed: number; streak: number; threaded: boolean; high: boolean; fast: boolean; banked: boolean; trick: number; buzzer: boolean; saved: boolean; note: number }
+  | { type: 'score'; x: number; y: number; grade: Grade; points: number; crossed: number; streak: number; threaded: boolean; high: boolean; fast: boolean; banked: boolean; trick: number; prize: number; buzzer: boolean; saved: boolean; note: number }
   | { type: 'knot'; x: number; y: number; notes: [number, number] }
   | { type: 'hammer'; up: boolean }
   | { type: 'swap' }
@@ -97,7 +97,7 @@ export const BRIGHTEST = 6;
 /** An arc that peaks this close to a line between bands counts for the brighter one. */
 const ON_THE_LINE = 0.15;
 
-export type OldRules = 3 | 4 | 5 | 6 | 7;
+export type OldRules = 3 | 4 | 5 | 6 | 7 | 8;
 
 export interface RoundOptions {
   mode?: Mode;
@@ -107,7 +107,7 @@ export interface RoundOptions {
    * Follow older rules, for older links. In 3, a spinning ring ignored a ball that was still rising. In 3 and 4, a rim
    * touch too soft to see or hear still counted, and the knot paid double but could count only one of its two strings.
    * In 3 to 5, a high arc paid half as much again instead of double. In 6, any miss in a volley cost a ball in 5 balls.
-   * In 7, one of a volley going in always kept it.
+   * In 7, one of a volley going in always kept it. In 3 to 8, a full volley tripled its last ball instead of paying extra.
    */
   rules?: OldRules;
 }
@@ -122,8 +122,10 @@ export interface Flyer {
 const SWAPPED = ['body', 'ball', 'touched', 'inRim', 'high', 'fast', 'banked', 'threaded', 'trick', 'top', 'path', 'lastX', 'lastY', 'crossedNow', 'flightTicks'] as const;
 /** Steps between one ball of a volley leaving and the next. Without the gap a heavier ball always gets there first, and they never meet. */
 export const RIPPLE = 16;
-/** Landing the whole volley multiplies the last ball by this. */
-export const ALL_IN = 3;
+/** Landing the whole volley pays this much extra. A fixed sum, so it is worth the most while the sky is still empty. */
+export const ALL_IN = 500;
+/** What it multiplied the last ball by before that. */
+const OLD_ALL_IN = 3;
 /** In 5 balls, one of a volley going in keeps the ball at first. After every this many volleys, one more is needed. */
 export const BAR_RISES = 8;
 
@@ -936,7 +938,8 @@ export class Round {
     const bonus = pay * ring.bonus * (this.board.brave ? BRAVE_BONUS[this.mode] : 1) * (this.threaded ? (this.older(5) ? 2 : KNOT_BONUS) : 1) * (this.high ? (this.older(6) ? 1.5 : HIGH_BONUS) : 1) * (this.fast ? FAST_BONUS : 1) * (this.banked ? BANK_BONUS : 1);
     if (ball.climbs && this.top <= this.flag) this.streak = 0;
     // Size only pays for a clean swish. Off the rim, a funnel let huge ones in for nothing
-    if (this.lastOne) this.trick = ALL_IN;
+    const full = !!this.lastOne, prize = full && !this.older(9) ? ALL_IN : 0;
+    if (full && !prize) this.trick = OLD_ALL_IN;
     const left = (ball.brim ?? 0) - this.level - this.drops;
     if (ball.brim) this.trick = left < 0 ? 0 : left ? 1 : ball.brimPay!;
     if (ball.bands) {
@@ -963,7 +966,7 @@ export class Round {
     }
     const trick = ball.puffs && !clean ? 1 : this.trick;
     const wrong = this.called && !clean;
-    const points = wrong || this.hammer ? 0 : Math.round(quality * (ball.makePoints + ball.stringPoints * crossed) * bonus * trick * this.multiplier);
+    const points = wrong || this.hammer ? 0 : Math.round(quality * (ball.makePoints + ball.stringPoints * crossed) * bonus * trick * this.multiplier) + prize;
     // With the hammer up a swish is no use: nothing is saved, and the pig stays whole
     const saved = !!ball.fattens;
     this.haul += points;
@@ -1009,7 +1012,7 @@ export class Round {
     if (route) st.strikes++;
     if (this.taken) st.starred++;
     if (this.leapt?.covered === 2) st.eclipses++;
-    this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, high: this.high, fast: this.fast, banked: this.banked, trick, buzzer: this.buzzer, saved, note });
+    this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, high: this.high, fast: this.fast, banked: this.banked, trick, prize, buzzer: this.buzzer, saved, note });
     if (this.roll) this.events.push({ type: 'knock', roll: this.roll, past: !this.roll.potted && isPast(this.roll, this.hole!) });
     if (route && this.storm) {
       // Every string it ran through burns, the new one with them, and the storm moves on

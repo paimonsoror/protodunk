@@ -157,7 +157,7 @@ Change the strings themselves.
 | Firecracker | Prototype | Every swish pays far more | Blows up unless you swish, and burns the strings it reaches | 29 | 12 | 1.26 | 1.03 | 0.94 |
 | Goat | Prototype | Each arc that peaks higher than the last pays far more | Peak lower, or miss, and the climb starts again | 6 | 6 | 0.80 | 1.03 | 1.03 |
 | Magpie | Prototype | Two rings to choose from. The harder one pays more | Each shot pays a little less | 7 | 7 | 1.07 | 1.08 | 1.02 |
-| Triple shot | Prototype | Three balls fly at once. Land them all for a big bonus | Each is heavier, and matching arcs collide | 2 | 5 | 1.07 | 1.12 | 0.94 |
+| Triple shot | Prototype | Three balls fly at once. Land all three for 500 extra | Each is heavier, and matching arcs collide | 2 | 5 | 0.97 | 1.23 | 1.16 |
 | Probe | Prototype | Every shot pays far more | One way through the rocks, and you see only the start of your arc | 20 | 16 | 1.08 | 1.13 | 1.00 |
 | Aurora | Prototype | Bands of sky glow brighter the longer you leave them, up to ×6 | The band you just used is dark, and pays nothing | 6 | 5 | 0.95 | 1.00 | 1.00 |
 | Fishbowl | Prototype | Each string adds a drop. Fill it exactly for ×6 | A drop too many spills it, and the shot pays nothing | 7 | 8 | 0.95 | 1.05 | 1.04 |
