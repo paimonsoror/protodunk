@@ -3,6 +3,7 @@ import type { Ball } from './balls.ts';
 import { turn, type Board } from './board.ts';
 import { arrive, arriveStraight, fly, landing, MOST_BOUNCES, type Arrival } from './flight.ts';
 import { RINGS, type RingId } from './rings.ts';
+import { forecast } from './bolts.ts';
 import { gapTo, trail } from './rocks.ts';
 import { skipper, type Seen } from './skips.ts';
 import { crosses } from './strings.ts';
@@ -297,6 +298,8 @@ function position(r: Round, to: Roll | null): number {
   return LOOKS_AHEAD * chance * (r.ball.makePoints + 1.5 * r.ball.stringPoints) * (r.ball.potPay! - 1);
 }
 
+/** How much a better sky for the next bolt is worth next to points now. */
+const WAITS = 1.4;
 const skipPay = (ball: Ball, p: Plan): number => (ball.skims ? ball.skims.pay[Math.min(p.skips ?? 0, ball.skims.pay.length - 1)]! : 1);
 /** What a miss costs a careful player: the streak, and in 5 balls a ball. A long shot has to pay for that too. */
 const atStake = (r: Round): number => (r.ball.makePoints + 1.5 * r.ball.stringPoints) * (4 * (1 - 1 / r.multiplier) + (r.mode === 'balls' ? 8 : 0));
@@ -305,7 +308,8 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p);
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1);
+  const bolts = r.storm ? forecast(r, all) : null;
   // The guide shows where each arc would knock the ring
   const rolls = new Map(r.hole ? all.map((p) => [p, r.knock(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE))]) : []);
   // One guess for each number of strings, so arcs that look alike are judged alike
@@ -318,7 +322,7 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const slip = MISREAD * 0.65 * Math.abs(r.ball.breeze ?? 0);
   for (const p of all) {
     const chance = p.chance ?? (r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / (0.4 + slip * p.time * p.time))) * (p.bounces ? BOUNCED_CHANCE / p.time : 1));
-    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * (pays(p) * rng.range(0.95, 1.05) + leaves(r, p) + (r.hole ? position(r, rolls.get(p)!) : 0)) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0) - (r.ball.skims ? (1 - chance) * atStake(r) : 0);
+    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * (pays(p) * rng.range(0.95, 1.05) + leaves(r, p) + (r.hole ? position(r, rolls.get(p)!) : 0) + (bolts ? (WAITS * bolts.get(p)!.gain) / RINGS[r.board.ring].bonus : 0)) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0) - (r.ball.skims || bolts ? (1 - chance) * atStake(r) : 0);
     if (worth > top) {
       top = worth;
       best = p;

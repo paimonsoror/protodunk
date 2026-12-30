@@ -7,6 +7,7 @@ import { choose, options, throwPlan, type Plan } from '../src/sim/player.ts';
 import { decode, encode, toChallenge, verify } from '../src/sim/replay.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Round, type SimEvent } from '../src/sim/round.ts';
+import { conduct, makeStorm, sides, strikePay, touches, wire } from '../src/sim/storm.ts';
 import { HOLE_EDGE, TABLE } from '../src/sim/table.ts';
 
 type Of<T extends SimEvent['type']> = Extract<SimEvent, { type: T }>;
@@ -204,5 +205,92 @@ describe('pebble', () => {
     }
     expect(BALLS.filter((b) => b.skims).map((b) => b.id)).toEqual(['pebble']);
     expect(whole('reed', 'time', 43).stats.skips).toBe(0);
+  });
+});
+
+describe('live wire', () => {
+  const PAY = BALLS.find((b) => b.id === 'live-wire')!.current!;
+  it('hangs every storm in reach, and never one that the strings link already', () => {
+    let linked = 0, storms = 0;
+    shots('live-wire', 30, 14, (r) => {
+      const { cloud, mast } = r.storm!, was = r.storm;
+      expect(cloud.y).toBeGreaterThan(6.7);
+      expect(mast.y).toBeLessThan(4.3);
+      expect(mast.x).toBeGreaterThan(7.3);
+      return () => {
+        if (r.storm === was) return;
+        storms++;
+        if (conduct(r.strings, r.storm!)) linked++;
+      };
+    });
+    expect(storms).toBeGreaterThan(40);
+    expect(linked).toBe(0);
+    expect(makeStorm(9, 2, [])).toEqual(makeStorm(9, 2, []));
+  });
+  it('strikes just when the guide says so, triples for each string in the bolt, and burns those strings only', () => {
+    const lengths = new Set<number>();
+    let bolts = 0, quiet = 0, rims = 0;
+    shots('live-wire', 60, 14, (r, x, y) => {
+      const said = r.charge(x, y)!, before = [...r.strings], storm = r.storm!, strikes = r.stats.strikes;
+      return (seen) => {
+        const e = of(seen, 'score'), bolt = of(seen, 'lightning');
+        if (!e) return void expect([bolt, r.storm, r.strings]).toEqual([undefined, storm, before]);
+        expect(e.trick).toBe(bolt ? strikePay(PAY, bolt.burnt.length) : 1);
+        // A ball that rattles on the rim leaves another string than the one that was aimed
+        if (e.grade === 'rim' || r.board.spin) return void rims++;
+        expect(!!bolt).toBe(!!said.route);
+        if (!bolt) {
+          expect(r.storm).toBe(storm);
+          return void quiet++;
+        }
+        bolts++;
+        lengths.add(bolt.burnt.length);
+        expect(bolt.burnt.map((h) => h.id).sort()).toEqual(said.route!.map((h) => h.id).sort());
+        expect(e.trick).toBe(3 ** bolt.burnt.length);
+        expect(r.strings.some((h) => bolt.burnt.includes(h))).toBe(false);
+        expect(r.strings.length + bolt.burnt.length).toBe(Math.min(5, before.length + 1));
+        expect(r.stats.strikes).toBe(strikes + 1);
+        expect(r.storm).not.toBe(storm);
+      };
+    });
+    expect(bolts).toBeGreaterThan(60);
+    expect(quiet).toBeGreaterThan(200);
+    expect(rims).toBeGreaterThan(0);
+    expect(lengths.size).toBeGreaterThanOrEqual(3);
+  });
+  it('draws the bolt from the cloud to the mast without a gap, along the strings it burns', () => {
+    let drawn = 0;
+    shots('live-wire', 40, 14, (r, x, y) => {
+      const storm = r.storm!, { route } = r.charge(x, y)!;
+      if (route) {
+        const way = wire(route, storm), end = way.length - 2;
+        expect([way[0], way[1], way[end], way[end + 1]]).toEqual([storm.cloud.x, storm.cloud.y, storm.mast.x, storm.mast.y]);
+        for (let i = 2; i < way.length; i += 2) expect(Math.hypot(way[i]! - way[i - 2]!, way[i + 1]! - way[i - 1]!)).toBeLessThan(1);
+        expect(touches(route[0]!, storm.cloud) && touches(route[route.length - 1]!, storm.mast)).toBe(true);
+        expect(sides(route, storm).every((s) => s === 3)).toBe(true);
+        drawn++;
+      }
+      return () => {};
+    });
+    expect(drawn).toBeGreaterThan(40);
+  });
+  it('changes nothing by looking ahead, replays from a link in both modes, and no other ball has a storm', () => {
+    const r = new Round(61, 'live-wire', { endless: true }), plain = new Round(61, 'live-wire', { endless: true }), rng = new Rng(3);
+    for (let i = 0; i < 20; i++) {
+      while (r.phase !== 'aim') [r, plain].forEach((x) => x.step());
+      const p = options(r, 7)[0] ?? { vx: -6, vy: 9 } as Plan;
+      for (let k = 0; k < 4; k++) r.charge(Math.round(rng.range(-10, 2) * AIM_SCALE), Math.round(rng.range(4, 12) * AIM_SCALE));
+      r.launch(...pull(p));
+      plain.launch(...pull(p));
+      while ((r.phase as string) === 'fly') [r, plain].forEach((x) => x.step());
+      expect([r.score, r.storm, r.body]).toEqual([plain.score, plain.storm, plain.body]);
+    }
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('live-wire', mode, 43);
+      expect(w.stats.strikes).toBeGreaterThan(0);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    expect(BALLS.filter((b) => b.current).map((b) => b.id)).toEqual(['live-wire']);
+    expect(whole('reed', 'time', 43).storm).toBe(null);
   });
 });

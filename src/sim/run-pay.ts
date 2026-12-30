@@ -73,6 +73,7 @@ export const RUN_PAY: Readonly<Record<string, number>> = {
   'fishbowl': 2.05,
   'eight-ball': 1.74,
   'pebble': 2.60,
+  'live-wire': 2.00,
   'piggy': 4.21,
   'twin': 2.19,
   'reaper': 1.97,

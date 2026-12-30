@@ -1,7 +1,7 @@
 import { MAX_STRINGS } from './constants.ts';
 import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -64,6 +64,8 @@ export interface BallTraits {
   readonly bands?: readonly number[];
   /** Skips off its own strings like a stone on water. */
   readonly skims?: Skims;
+  /** A storm hangs in the sky. The shot whose string links the cloud to the mast is multiplied by one of these: the first if lightning runs through one string, the second for two, and so on. Those strings burn. */
+  readonly current?: readonly number[];
   /** Every make knocks the ring on by this share of the ball's speed, and a black hole waits to swallow it. */
   readonly knocks?: number;
   /** What the shot that knocks the ring down the hole is multiplied by. */
@@ -270,6 +272,8 @@ export const BALLS: readonly Ball[] = [
     "Each shot knocks the ring. Down the black hole pays ×8", "Roll it past the hole and you start over with a new ring", { knocks: 0.22, potPay: 8 }),
   ball("Pebble", "Weavers", "prototype", [8, 8], ["#788d9b", "#f4f8fa", "stone", 0.08],
     "Skips off your strings, and every skip doubles the shot", "Come down on a string by accident and it skips away", { radius: 0.24, skims: { flat: 0.85, hop: 3.5, pay: [1, 2, 4, 8] } }),
+  ball("Live wire", "Weavers", "prototype", [3, 2], ["#16223f", "#8df6ff", "bolt", 0.35],
+    "Link cloud to mast: ×3 for each string in the bolt", "A shortcut makes a short bolt. The strings in it burn", { current: [3, 9, 27, 81, 243] }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],

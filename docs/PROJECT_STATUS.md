@@ -51,30 +51,31 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 - Two modes: 75 seconds, and 5 balls
 - Rematch: the same rings with another ball
-- 24 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
+- 25 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
 - Special shots: bank, high arc, fast
-- Weather for Dandelion, rock fields for Probe, water for Fishbowl, three bands of light for Aurora and a black hole for Eight ball
+- Weather for Dandelion, rock fields for Probe, water for Fishbowl, three bands of light for Aurora, a black hole for Eight ball and a storm for Live wire
 - Challenge links that carry a full round, with no server
 - Stardust and Ember Dust skies, all sound made in code, vibration on Android
 - Pause when the game loses focus, touch cancelling, safe areas, reduced motion
-- `?tune` for feel settings and frame times, `?all` for all 77 balls, `?webgl` for the older graphics path
+- `?tune` for feel settings and frame times, `?all` for all 78 balls, `?webgl` for the older graphics path
 
 ## Checked
 
 | Check | Result |
 | --- | --- |
-| 182 tests of the rules and the picture quality control | Pass |
+| 187 tests of the rules and the picture quality control | Pass |
 | Fishbowl's and Aurora's previews against what then happened, simulated | Right on all but 1 of 12,714 Fishbowl shots and all 1,106 Aurora shots. In the one miss the ball brushed a raised edge too softly to count as a rim hit, but enough to reach one more string |
 | Eight ball's roll and Pebble's skips against what the guide showed, simulated and by touch | Right on every clean shot: 4,664 rolls in simulation, and every roll and skip in a touch test |
+| Live wire's bolt against what the guide showed, simulated and by touch | Right on all 4,954 makes on still rings, rim shots included, and 274 of 275 on spinning ones. Right on every throw of a touch test |
 | Old challenge links, 13 tried | All keep their scores |
-| Balls already live, new rules against the live ones | 480 rounds and 22,871 throws came out identical. All 273 links made with the live rules check out |
+| Balls already live, new rules against the live ones | 524 rounds and 24,865 throws came out identical. All 300 links made with the live rules check out |
 | Probe's rock fields | One clean gap in every sky tried. All 1,662 secret arcs thrown at still rings went in. A second route is very rare, and only by clipping the rim |
 | Upright phone that cannot lock the screen, in Chrome and the Safari engine: throws, scrolling, turning mid-round, layout | Pass |
 | The same round in Node, Chrome and the Safari engine | Same score for the balls tried |
 | Touch, pause, results, saving and challenge links in Chrome with emulated touch | Pass |
 | Frame rate on a laptop | About 55 fps in headless Chrome, on WebGPU and WebGL 2 |
 | Next ball ready after a miss | About 120 ms, target 250 ms |
-| Ball balance in 5 balls, simulated | Every ball averages 0.84 to 1.12 times Reed. It was 0.47 to 2.07 before 5 balls had its own pay |
+| Ball balance in 5 balls, simulated | Every ball averages 0.83 to 1.12 times Reed. It was 0.47 to 2.07 before 5 balls had its own pay |
 | Ball balance in 75 seconds, simulated | Every ball averages 0.87 to 1.14 times Reed |
 
 ## Not checked
@@ -86,8 +87,9 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Magpie's ghost ring is clear on a small screen
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
-- Eight ball and Pebble on a real phone: whether planning the next shot is fun, whether a skip feels aimed, and whether the marks are clear on a small screen
-- Fishbowl on a real phone: whether the water can be read at a glance
+- Live wire on a real phone: whether building towards a bolt is fun, and whether the sky stays readable with five glowing strings. Its scores swing a lot: in simulation the biggest bolt is about half of a round's points, and one round in five in 5 balls has no bolt at all
+- Whether planning is fun with Eight ball, and whether Pebble's skips feel aimed. Both have been played on the Pixel (7,584 and 7,223 points in 5 balls), and the owner called the new balls "amazing"
+- Whether Fishbowl's new wording gets people to pour. One 5 balls round on the Pixel (3,108 points) spilled three times and never poured, though on those three throws every way in would spill
 - Aurora's dark band. In one 5 balls round on the Pixel (7,857 points), 5 of 21 baskets went through a dark band and paid nothing. Every time a lit band was in easy reach, four times the top one at ×6
 - Slam with more players. One round on the Pixel had six timed taps, 72 ms late on average and up to 183 ms. Two saved the shot, and none spoiled a good one. With that timing Slam scores 0.93 of Reed in 75 seconds and 0.86 in 5 balls, simulated
 - Triple shot's rising bar in 5 balls. One 75 second round on the Pixel sank 3 of 3 with whole arcs showing and 11 of 37 after. At that level a 5 balls run lasts about a minute, and scores far less than Reed
@@ -97,8 +99,8 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 ## Next
 
-1. Play Eight ball and Pebble on the Pixel, then Probe, Fishbowl, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
+1. Play Live wire on the Pixel, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
 2. Decide whether the spinning ring needs a timing cue.
-3. Live wire is being reworked by its inventor. Cue ball and Popcorn need another round too. Three more passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
+3. Three inventor agents are working on the next balls, and giving Cue ball and Popcorn one more try. Three more passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
 4. Agree the unlock ladder in the design document, then build it.
 5. Give it to 5 to 10 people and watch whether they press Again.

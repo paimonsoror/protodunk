@@ -6,6 +6,7 @@ import { BALLS } from '../sim/balls.ts';
 import { bounceOffPanel } from '../sim/panel.ts';
 import { BRAVE_BONUS, AIM_SCALE, EDGES, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
 import { marks, type Mark } from '../sim/marks.ts';
+import { sides, strikePay, wire } from '../sim/storm.ts';
 import { beamOut, bounceOffFloor, fly, glance } from '../sim/flight.ts';
 import { choose, options, slamMoment, throwPlan } from '../sim/player.ts';
 import { canShare, encode, Replay, toChallenge, type Challenge } from '../sim/replay.ts';
@@ -46,11 +47,12 @@ const HINTS = {
   pair: 'Tap to switch rings. The marked one pays more',
   hammer: 'Tap to raise the hammer, then hit the rim to get paid',
   rim: 'Hit the gold rim. A swish pays nothing',
+  wire: 'Link the cloud to the mast with your strings',
   skip: 'Skip off your strings. Each skip doubles the shot',
   pot: 'Each shot knocks the ring. Roll it down the hole',
 } as const;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'pot'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'wire', 'pot'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -96,6 +98,8 @@ export class Game {
   /** The skips the aimed throw would make, and the pull they were worked out for. */
   private skipsAhead: Mark[] = [];
   private skipsAt = '';
+  private charge: { key: string; side: number; way: number[] | null; times: number } | null = null;
+  private wired: { key: string; sides: readonly number[]; newest: number } = { key: '', sides: [], newest: -1 };
   private readonly stage: Stage;
   private readonly ui: Ui;
   private readonly audio: Audio;
@@ -305,7 +309,9 @@ export class Game {
     const pull = this.aim.pull?.live ? this.aim.pull : null;
     const still = running ? dt : 0;
     const over = this.mode === 'results';
-    court.drawStrings(over ? [] : r.strings, still, !!pull && r.phase === 'aim', (h) => r.atRisk(h));
+    const charge = pull && r.phase === 'aim' && r.storm ? this.readCharge(pull) : null;
+    court.drawStorm(over ? null : r.storm, charge?.side ?? 0, charge?.way ?? null, still);
+    court.drawStrings(over ? [] : r.strings, still, !!pull && r.phase === 'aim', (h) => r.atRisk(h), this.readSides());
     court.drawRing(r.board, still, this.snapRing);
     // The ring's own way and where it would stop, so the leave can be planned. It is drawn wherever the shot is aimed, in or out
     const knock = pull && r.phase === 'aim' ? r.knock(pull.x, pull.y) : null;
@@ -377,12 +383,16 @@ export class Game {
       this.ui.tag(r.wind ? `${r.wind < 0 ? `${push} ` : ''}${name} ×${r.windPay}${r.wind > 0 ? ` ${push}` : ''}` : name, this.stage.toScreen(x, y - 0.95), 0.9 + Math.abs(r.wind) * 0.08);
     } else if (r.ball.brim && live && r.phase === 'aim') {
       const left = r.ball.brim - r.level, after = left - (adds ?? 0);
-      this.ui.tag(after < 0 ? 'Spills' : !after ? `Fills it ×${r.ball.brimPay}` : adds ? `+${adds}, ${after} to go` : this.tooFull ? 'Too full, tap to pour' : `${left} to fill`, this.stage.toScreen(x, y - r.ball.radius - 0.5), after ? 1 : 1.25);
+      this.ui.tag(after < 0 ? (this.tooFull ? 'Every shot spills, tap to pour' : 'Spills') : !after ? `Fills it ×${r.ball.brimPay}` : adds ? `+${adds}, ${after} to go` : this.tooFull ? 'Too full, tap to pour' : `${left} to fill`, this.stage.toScreen(x, y - r.ball.radius - 0.5), !after ? 1.25 : this.tooFull ? 1.2 : 1);
     } else if (band >= 0 && live) {
       this.ui.tag(!r.glow[band] ? 'Dark, pays nothing' : `×${r.glow[band]}${high ? `, high ×${HIGH_BONUS}` : ''}`, this.stage.toScreen(x, y - r.ball.radius - 0.55), 1 + r.glow[band]! * 0.07);
     } else if (r.hole && live && r.phase === 'aim') {
       const { x: hx, y: hy } = r.hole, past = !!knock && !knock.potted && isPast(knock, r.hole);
       this.ui.tag(knock?.potted ? `Down the hole ×${r.ball.potPay}` : past ? 'Past it, new ring' : `×${r.ball.potPay}`, this.stage.toScreen(hx, r.board.ty > hy ? hy - 1.15 : hy + 1.15), knock?.potted ? 1.25 : past ? 1 : 0.85);
+    } else if (r.storm && live && this.charge?.way && this.aim.pull?.live && r.phase === 'aim') {
+      const { cloud } = r.storm, { tx, ty } = r.board, under = Math.abs(tx - cloud.x) < 2.2 && cloud.y - ty < 2.7;
+      // Beside the cloud if the ring hangs right below it, on the side away from the score or the clock
+      this.ui.tag(`Lightning ×${this.charge.times}`, under ? this.stage.toScreen(cloud.x + (cloud.x > 7.6 ? -2.7 : 2.7), cloud.y - 0.1) : this.stage.toScreen(cloud.x, cloud.y - 1.15), 1 + Math.min(0.5, this.charge.times / 60));
     } else if (r.ball.skims && live && this.skipsAt && this.skipsAhead.length) {
       const last = this.skipsAhead[this.skipsAhead.length - 1]!, { pay } = r.ball.skims;
       this.ui.tag(`×${pay[Math.min(this.skipsAhead.length, pay.length - 1)]}`, this.stage.toScreen(last.x, last.y - 0.55), 0.9 + this.skipsAhead.length * 0.15);
@@ -433,6 +443,25 @@ export class Game {
       this.guide.push(s.x, s.y);
     }
     this.stage.court.drawGuide(this.guide, strength);
+  }
+  /** What the aimed string would do to the storm. Worked out again only when the aim moves. */
+  private readCharge(pull: Pull): NonNullable<Game['charge']> {
+    const r = this.round, key = `${pull.x} ${pull.y} ${r.throws.length}`;
+    if (this.charge?.key === key) return this.charge;
+    const c = r.charge(pull.x, pull.y), route = c?.route ?? null;
+    return (this.charge = { key, side: route ? 3 : c?.side ?? 0, way: route && wire(route, r.storm!), times: route ? strikePay(r.ball.current!, route.length) : 1 });
+  }
+  /** Which side of the storm each string hangs on. A new string that joins it buzzes. */
+  private readSides(): readonly number[] | null {
+    const { storm, strings } = this.round;
+    if (!storm) return null;
+    const newest = strings[strings.length - 1], key = `${strings.map((h) => h.id).join()} ${storm.cloud.x} ${storm.mast.x}`;
+    if (this.wired.key !== key) {
+      const all = sides(strings, storm);
+      if (newest && newest.id > this.wired.newest && all[all.length - 1] && this.mode === 'play') this.audio.zap(all[all.length - 1]!);
+      this.wired = { key, sides: all, newest: newest?.id ?? this.wired.newest };
+    }
+    return this.wired.sides;
   }
   /** Marks where the stone would skip, and the start of each hop. */
   private drawSkips(pull: Pull): void {
@@ -494,6 +523,7 @@ export class Game {
         else if (round.ball.brim && round.strings.length) this.hint(this.tooFull ? 'pour' : 'bowl');
         else if (round.ball.bands) this.hint('bands');
         else if (round.ball.tap === 'slam') this.hint('slam');
+        else if (round.storm) this.hint('wire');
         else if (round.ball.skims && round.strings.length) this.hint('skip');
         else if (round.hole) this.hint('pot');
         else if (round.rocks.length) this.hint('rocks');
@@ -740,6 +770,19 @@ export class Game {
           log('score', { grade: e.grade, points: e.points, crossed: e.crossed, knot: e.threaded, high: e.high, fast: e.fast, bank: e.banked, trick: Math.round(e.trick * 100) / 100, ring: round.board.ring });
         }
         buzz(round.slammed && clean ? [30, 20, 60] : clean ? 14 : 8);
+        break;
+      }
+      case 'lightning': {
+        const n = e.burnt.length;
+        court.strike(e.bolt, e.burnt, stage.calm);
+        stage.kick(0.1, -0.24);
+        if (live) {
+          audio.thunder(n);
+          this.slowFor = stage.calm ? 0 : 0.2;
+          log('lightning', { strings: n });
+        }
+        buzz([30, 30, 50 + n * 20]);
+        this.finishHint('wire');
         break;
       }
       case 'skip':

@@ -47,6 +47,7 @@ function swatch(b: Ball): string {
     band: `linear-gradient(${a} 38%,${c} 38% 62%,${a} 62%)`,
     chevrons: `linear-gradient(45deg,#0000 38%,${c} 38% 47%,#0000 47% 55%,${c} 55% 64%,#0000 64%) 0 0/50% 100% no-repeat,linear-gradient(-45deg,#0000 38%,${c} 38% 47%,#0000 47% 55%,${c} 55% 64%,#0000 64%) 100% 0/50% 100% no-repeat,${a}`,
     eight: `radial-gradient(circle at 50% 41%,#0000 4%,${a} 6% 10.5%,#0000 12.5%),radial-gradient(circle at 50% 60%,#0000 6%,${a} 8% 13.5%,#0000 15.5%),radial-gradient(circle at 50% 51%,${c} 39%,#0000 42%),${a}`,
+    bolt: `linear-gradient(118deg,#0000 45%,${c} 46% 55%,#0000 56%) 50% 24%/52% 42% no-repeat,linear-gradient(118deg,#0000 45%,${c} 46% 55%,#0000 56%) 50% 76%/52% 42% no-repeat,linear-gradient(${c},${c}) 52% 50%/38% 8% no-repeat,${a}`,
     stone: `linear-gradient(-14deg,#0000 46%,${c} 49% 57%,#0000 60%),${a}`,
     bowl: `radial-gradient(ellipse 25% 15% at 48% 66%,${c} 94%,#0000),radial-gradient(ellipse 12% 13% at 25% 66%,${c} 92%,#0000),linear-gradient(#26515f 42%,${a} 43% 47%,#0d6a92 48%)`,
     puff: `radial-gradient(circle,#0000 58%,#0d2127 72%),repeating-conic-gradient(${c} 0 7deg,#c9b98a 7deg 15deg)`,
@@ -233,14 +234,14 @@ export class Ui {
     const { ball } = r;
     if (ball.bands && !e.trick) return this.say('Dark sky', 'No points. You just used that band', at);
     if (ball.brim && !e.trick) return this.say('Spilt', 'No points. Too many drops', at);
-    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : ball.puffs ? 'size' : ball.windy ? 'wind' : ball.brim ? 'full bowl' : ball.bands ? 'aurora' : ball.volley ? 'all three' : ball.knocks ? 'black hole' : ball.skims ? (r.skips.length > 1 ? `${r.skips.length} skips` : 'one skip') : ball.straight ? `${r.glances} bounces` : 'called it';
+    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : ball.puffs ? 'size' : ball.windy ? 'wind' : ball.brim ? 'full bowl' : ball.bands ? 'aurora' : ball.volley ? 'all three' : ball.current ? `${ball.current.indexOf(e.trick) + 1} ${e.trick > 3 ? 'strings' : 'string'} in the bolt` : ball.knocks ? 'black hole' : ball.skims ? (r.skips.length > 1 ? `${r.skips.length} skips` : 'one skip') : ball.straight ? `${r.glances} bounces` : 'called it';
     const lost = ball.brim ? e.crossed - r.drops : 0;
     // The way the guide showed is only kept by a clean shot
     const veered = !!ball.knocks && e.grade === 'rim' && !!r.sent && !r.roll?.potted && !!r.knock(Math.round(r.sent.vx * AIM_SCALE), Math.round(r.sent.vy * AIM_SCALE))?.potted;
     const extra = [veered ? 'the rim knocked the ring off course' : '', r.slammed && e.grade !== 'rim' && r.streak ? 'streak saved' : '', lost > 0 ? `${lost} ${lost === 1 ? 'drop' : 'drops'} lost off the rim` : '', ball.puffs && e.grade === 'rim' && r.trick > 1.5 ? 'off the rim, no size bonus' : '', e.trick > 1 ? `${trick} ×${Math.round(e.trick * 100) / 100}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? `knot ×${KNOT_BONUS}` : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', r.board.brave ? `harder ring ×${BRAVE_BONUS[r.mode]}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
     // A volley lands in quick succession, so the words count it up
     const landed = r.volley.filter((f) => f.state === 'in').length;
-    const title = ball.volley && e.trick > 1 ? `All three! ${number.format(r.haul)}` : landed > 1 ? `Two in ${number.format(r.haul)}` : `${e.buzzer ? 'Buzzer beater' : r.slammed && e.grade !== 'rim' ? 'Slam dunk' : r.roll?.potted ? 'Potted!' : GRADES[e.grade]} ${number.format(e.points)}${e.saved ? ' saved' : ''}`;
+    const title = ball.volley && e.trick > 1 ? `All three! ${number.format(r.haul)}` : landed > 1 ? `Two in ${number.format(r.haul)}` : `${e.buzzer ? 'Buzzer beater' : r.slammed && e.grade !== 'rim' ? 'Slam dunk' : r.roll?.potted ? 'Potted!' : ball.current && e.trick > 1 ? 'Lightning!' : GRADES[e.grade]} ${number.format(e.points)}${e.saved ? ' saved' : ''}`;
     this.say(title, extra, at);
   }
   /** A label that stays by the ball: what a shot is worth right now, or what the pig is holding. */
@@ -342,7 +343,7 @@ export class Ui {
       ['Swishes', String(s.swishes)],
       ['Best streak', String(s.bestStreak)],
       ['Knots', String(s.knots)],
-      r.ball.tap === 'slam' ? ['Slams', String(s.slams)] : r.ball.fattens ? ['Smashed', String(s.smashes)] : r.ball.knocks ? ['Potted', String(s.potted)] : r.ball.skims ? ['Skips', String(s.skips)] : ['Bank shots', String(s.banks)],
+      r.ball.tap === 'slam' ? ['Slams', String(s.slams)] : r.ball.fattens ? ['Smashed', String(s.smashes)] : r.ball.knocks ? ['Potted', String(s.potted)] : r.ball.current ? ['Lightning', String(s.strikes)] : r.ball.skims ? ['Skips', String(s.skips)] : ['Bank shots', String(s.banks)],
       ['High arcs', String(s.highs)],
       ['Fast shots', String(s.fasts)],
       ['Most strings', String(s.mostCrossed)],

@@ -185,6 +185,18 @@ export class Audio {
     this.air(300 + index * 120, 1000 + index * 350, 0.15, 0.13);
     this.ring([196, 247, 294][index] ?? 294, 0.4, 0.1, [[1, 1], [2, 0.4]]);
   }
+  /** A string joins the storm: a buzz, higher for the mast than for the cloud. */
+  zap(side: number): void {
+    const f = side === 3 ? 1480 : side === 2 ? 1110 : 740;
+    this.ring(f, 0.16, 0.07, [[1, 1], [1.03, 0.9], [2.51, 0.5], [3.97, 0.4]]);
+    this.air(5200, 2400, 0.1, 0.07);
+  }
+  /** Lightning: a crack, then thunder that rolls longer the more strings it ran through. */
+  thunder(strings: number): void {
+    this.air(9000, 700, 0.2, 0.6);
+    this.ring(2350, 0.12, 0.2, [[1, 1], [1.37, 0.8], [1.93, 0.6]]);
+    [58, 47, 41, 36, 33].slice(0, strings + 1).forEach((f, i) => this.ring(f, 0.9 + i * 0.25, 0.42 - i * 0.05, [[1, 1], [1.49, 0.6], [2.2, 0.35]], 0.05 + i * 0.17));
+  }
   /** A stone skips off a string: a wet knock, and the string an octave up. Each one rings brighter. */
   skip(note: number, count: number): void {
     this.ring(380 + count * 90, 0.08, 0.3, [[1, 1], [2.4, 0.5], [4.1, 0.2]]);

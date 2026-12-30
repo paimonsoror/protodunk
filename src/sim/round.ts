@@ -12,6 +12,7 @@ import { RINGS } from './rings.ts';
 import { GALE, WIND_BONUS, WIND_PUSH, windAt } from './wind.ts';
 import { gapTo, makeField, type Rock, type Way } from './rocks.ts';
 import { crosses, isNear, meets, resample, skim, type HarpString, type Skims } from './strings.ts';
+import { conduct, makeStorm, sides, strikePay, wire, type Charge, type Storm } from './storm.ts';
 import { isPast, makeHole, makeTable, roll, settle, type Hole, type Roll } from './table.ts';
 
 export type Grade = 'miss' | 'rim' | 'swish' | 'perfect';
@@ -43,6 +44,7 @@ export type SimEvent =
   | { type: 'load'; count: number }
   | { type: 'leave'; index: number }
   | { type: 'bump'; x: number; y: number }
+  | { type: 'lightning'; bolt: readonly number[]; burnt: readonly HarpString[] }
   | { type: 'skip'; x: number; y: number; id: number; note: number; count: number }
   | { type: 'knock'; roll: Roll; past: boolean }
   | { type: 'smash'; x: number; y: number; how: Smash; points: number; saved: number }
@@ -73,6 +75,7 @@ export interface RoundStats {
   smashes: number;
   slams: number;
   skips: number;
+  strikes: number;
   /** Rings knocked down the black hole. */
   potted: number;
 }
@@ -164,7 +167,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -232,6 +235,8 @@ export class Round {
   rocks: readonly Rock[] = [];
   way: Way | null = null;
   private struck = 0;
+  /** The cloud and the mast that strings can link. */
+  storm: Storm | null = null;
   /** The strings this throw has skipped off. */
   skips: HarpString[] = [];
   /** The black hole, how the ring rolled after the last make, and how many rings there have been. */
@@ -254,6 +259,7 @@ export class Round {
     if (ball.bands) this.glow = [1, ...ball.bands.map(() => 1)];
     this.board = makeBoard(seed, 0, this.mode === 'balls');
     if (ball.knocks) this.newRing();
+    if (ball.current) this.storm = makeStorm(seed, 0, []);
     this.body = { x: 0, y: 0, vx: 0, vy: 0 };
     this.place();
   }
@@ -887,6 +893,8 @@ export class Round {
       this.roll = (clean && this.sent && this.push(this.sent.vx, this.sent.vy)) || roll(this.board.tx, this.board.ty, vx * ball.knocks, vy * ball.knocks, this.hole);
       this.trick = this.roll.potted ? ball.potPay! : 1;
     }
+    const route = this.storm && this.conducts(this.path);
+    if (this.storm) this.trick = route ? strikePay(ball.current!, route.length) : 1;
     const trick = ball.puffs && !clean ? 1 : this.trick;
     const wrong = this.called && !clean;
     const points = wrong || this.hammer ? 0 : Math.round(quality * (ball.makePoints + ball.stringPoints * crossed) * bonus * trick * this.multiplier);
@@ -929,10 +937,39 @@ export class Round {
     if (this.banked) st.banks++;
     if (this.roll?.potted) st.potted++;
     st.skips += this.skips.length;
+    if (route) st.strikes++;
     this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, high: this.high, fast: this.fast, banked: this.banked, trick, buzzer: this.buzzer, saved, note });
     if (this.roll) this.events.push({ type: 'knock', roll: this.roll, past: !this.roll.potted && isPast(this.roll, this.hole!) });
+    if (route && this.storm) {
+      // Every string it ran through burns, the new one with them, and the storm moves on
+      const burnt = this.strings.filter((h) => route.some((k) => k.id === h.id));
+      this.events.push({ type: 'lightning', bolt: wire(route, this.storm), burnt });
+      this.strings = this.strings.filter((h) => !burnt.includes(h));
+      this.storm = makeStorm(this.seed, st.strikes, this.strings);
+    }
     this.phase = 'after';
     this.wait = AFTER_SCORE;
+  }
+  /** The strings lightning would run through if this path hung in the sky as well, or null. */
+  private conducts(path: readonly number[]): readonly HarpString[] | null {
+    return conduct(this.with(path), this.storm!);
+  }
+  private with(path: readonly number[]): HarpString[] {
+    return [...this.strings.slice(-this.ball.maxStrings + 1), { id: this.nextId, points: resample(path, 0), note: 0 }];
+  }
+  /** What the string from this pull would do to the storm. It is worked out in or out, and says nothing about whether the shot goes in. */
+  charge(x: number, y: number): Charge | null {
+    const storm = this.storm, ahead = storm && this.rehearse(x, y);
+    if (!storm || !ahead) return null;
+    const b = ahead.board, s = ahead.body;
+    let path = ahead.path;
+    // A make ends at the ring's plane, not at its height, and the string must be just as long here
+    for (let i = 0; i < 5 * HZ && ahead.phase === 'fly' && !ahead.touched && (s.vy > 0 || s.y > b.ty || (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny > 0); i++) {
+      ahead.step();
+      path = ahead.path;
+    }
+    const web = this.with(path);
+    return { route: conduct(web, storm), side: sides(web, storm)[web.length - 1]! };
   }
 
   /**

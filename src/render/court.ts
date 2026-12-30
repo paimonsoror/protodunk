@@ -6,6 +6,7 @@ import { PANEL_HALF, type Panel } from '../sim/panel.ts';
 import { RINGS } from '../sim/rings.ts';
 import { MOST_ROCKS, type Rock } from '../sim/rocks.ts';
 import type { HarpString } from '../sim/strings.ts';
+import { TOUCH, type Storm } from '../sim/storm.ts';
 import { HOLE_REACH, type Hole, type Roll } from '../sim/table.ts';
 import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize } from './shade.ts';
 import { THEMES, type Theme, type Tint } from './themes.ts';
@@ -18,10 +19,10 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt'];
 
 /** Colours for small lights: sparks, guide dots, the trail, pieces of the ball itself, and gold. */
-type Kind = 0 | 1 | 2 | 3 | 4;
+type Kind = 0 | 1 | 2 | 3 | 4 | 5;
 
 interface RingLook {
   readonly ring: THREE.Mesh;
@@ -113,6 +114,12 @@ export class Court {
   /** A ball with a face starts each throw upright. */
   private upright = false;
   private flat = false;
+  /** The cloud, the mast and the lightning between them, built the first time they are needed. */
+  private storm: ReturnType<Court['brew']> | null = null;
+  private stormAt: Storm | null = null;
+  private stormAge = 0;
+  /** The last lightning, which stays in the sky for a moment. */
+  private bolt: { way: readonly number[]; age: number; roll: number } | null = null;
   private splashes: { x: number; y: number; age: number }[] = [];
   /** Follows the real size exactly, for a ball whose size the player is timing. */
   private exact = true;
@@ -200,7 +207,9 @@ export class Court {
       const edge = uv().sub(0.5).length().mul(2);
       mesh(this.grains, material({
         positionNode: vec3(positionLocal.xy.mul(r.z.mul(r.z).mul(0.05).add(0.022)).add(place), 0.01),
-        colorNode: mix(mix(mix(tints.grain, tints.grainAlt, step(0.72, r.y)), tints.grainHot, clamp(push.mul(1.4), 0, 1)), vec3(1.9, 0.3, 0.05), this.fades.element(s).y),
+        colorNode: mix(mix(mix(tints.grain, tints.grainAlt, step(0.72, r.y)), tints.grainHot, clamp(push.mul(1.4), 0, 1)), vec3(1.9, 0.3, 0.05), this.fades.element(s).y).mul(clamp(this.fades.element(s).z.add(this.fades.element(s).w), 0, 1).mul(0.85).oneMinus())
+          // Strings on the cloud glow blue, those on the mast gold
+          .add(vec3(0.42, 0.95, 2.6).mul(this.fades.element(s).z)).add(vec3(2.3, 1.25, 0.16).mul(this.fades.element(s).w)),
         opacityNode: pow(clamp(edge.oneMinus(), 0, 1), 1.3).mul(this.fades.element(s).x).mul(0.85),
       }, ADD), 0);
     }
@@ -209,6 +218,10 @@ export class Court {
     const skin = Fn(() => {
       const P = normalize(positionLocal), around = atan(P.z, P.x);
       const is = (k: number) => smoothstep(0.5, 0.4, abs(this.ballPattern.sub(k)));
+      const stroke = (p: any, ax: number, ay: number, bx: number, by: number) => {
+        const d = vec2(bx - ax, by - ay), f = p.xy.sub(vec2(ax, ay));
+        return length(f.sub(d.mul(clamp(dot(f, d).div(dot(d, d)), 0, 1))));
+      };
       const curve = (x: number) => abs(length(vec2(P.x.add(x), P.z)).sub(0.92));
       const marks = smoothstep(0.06, 0.028, min(min(abs(P.y), abs(P.x)), min(curve(1.3), curve(-1.3)))).mul(is(1))
         .add(smoothstep(-0.12, 0.12, sin(P.y.mul(11))).mul(is(2)))
@@ -223,7 +236,9 @@ export class Court {
         // An 8 made of two loops, on a round label
         .add(smoothstep(0.68, 0.63, length(P.xy)).mul(step(0, P.z)).mul(smoothstep(0.07, 0.11, min(abs(length(P.xy.sub(vec2(0, 0.2))).sub(0.15)), abs(length(P.xy.add(vec2(0, 0.17))).sub(0.2))))).mul(is(13)))
         // A pale vein through grey stone, and a few flecks
-        .add(max(smoothstep(0.13, 0.07, abs(P.y.add(P.x.mul(0.35)).sub(0.16))), smoothstep(0.66, 0.74, noise(P.xz.mul(0.9).add(P.y)).b).mul(0.45)).mul(is(14)));
+        .add(max(smoothstep(0.13, 0.07, abs(P.y.add(P.x.mul(0.35)).sub(0.16))), smoothstep(0.66, 0.74, noise(P.xz.mul(0.9).add(P.y)).b).mul(0.45)).mul(is(14)))
+        // A flash of lightning in three strokes
+        .add(smoothstep(0.11, 0.06, min(min(stroke(P, 0.2, 0.62, -0.22, 0.04), stroke(P, -0.22, 0.04, 0.24, 0.04)), stroke(P, 0.24, 0.04, -0.18, -0.62))).mul(step(0, P.z)).mul(is(15)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -394,7 +409,7 @@ export class Court {
     const place = attribute('place', 'vec4'), kind = attribute('kind', 'float');
     mesh(this.sprites, material({
       positionNode: vec3(positionLocal.xy.mul(place.z).add(place.xy), 0.02),
-      colorNode: mix(mix(tints.spark, mix(tints.guide, tints.trail, step(1.5, kind)), step(0.5, kind)), mix(this.ballA.mul(1.3), vec3(...GOLD).mul(1.7), step(3.5, kind)), step(2.5, kind)),
+      colorNode: mix(mix(tints.spark, mix(tints.guide, tints.trail, step(1.5, kind)), step(0.5, kind)), mix(this.ballA.mul(1.3), vec3(...GOLD).mul(1.7), step(3.5, kind)).mul(step(4.5, kind).oneMinus()).add(vec3(0.9, 1.7, 3.2).mul(step(4.5, kind))), step(2.5, kind)),
       opacityNode: pow(clamp(uv().sub(0.5).length().mul(2).oneMinus(), 0, 1), 1.6).mul(place.w),
     }, ADD), 3);
   }
@@ -425,7 +440,10 @@ export class Court {
     this.ballSize = this.sizeTo = b.radius;
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
     this.flat = b.look.pattern === 'stone';
-    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight';
+    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt';
+    if (b.current && !this.storm) this.storm = this.brew();
+    if (this.storm) this.storm.all.visible = false;
+    this.stormAt = this.bolt = null;
     if (b.knocks && !this.pit) this.pit = this.digPit();
     if (this.pit) this.pit.visible = !!b.knocks;
     this.rolling = this.pitAt = null;
@@ -539,7 +557,7 @@ export class Court {
   }
 
   /** Strings that a blast would burn glow like embers. */
-  drawStrings(strings: readonly HarpString[], dt: number, aiming: boolean, atRisk: (h: HarpString) => boolean): void {
+  drawStrings(strings: readonly HarpString[], dt: number, aiming: boolean, atRisk: (h: HarpString) => boolean, sides: readonly number[] | null = null): void {
     this.dim += ((aiming ? 0.42 : 1) - this.dim) * Math.min(1, dt * 11);
     const pieces = STRING_PIECES + 1;
     const position = this.ribbon.getAttribute('position').array as Float32Array;
@@ -552,7 +570,7 @@ export class Court {
       const start = s * pieces * 2;
       if (!h) {
         fade.fill(0, start, start + pieces * 2);
-        this.fades.array[s].x = this.fades.array[s].y = 0;
+        this.fades.array[s].set(0, 0, 0, 0);
         continue;
       }
       const p = h.points;
@@ -565,6 +583,9 @@ export class Court {
       const alpha = (0.4 + (0.6 * (s + 1)) / strings.length) * k.fade * this.dim;
       this.fades.array[s].x = alpha;
       this.fades.array[s].y = atRisk(h) ? 0.8 + 0.2 * Math.sin(k.age * 9 + s) : 0;
+      const side = sides?.[s] ?? 0, now = this.fades.array[s], ease = Math.min(1, dt * 7);
+      now.z += ((side & 1) - now.z) * ease;
+      now.w += ((side >> 1) - now.w) * ease;
       this.knocks.array[s].set(k.x, k.y, k.age, 0);
       for (let i = 0; i <= COARSE; i++) this.points.array[s * (COARSE + 1) + i].set(p[i * 4]!, p[i * 4 + 1]!, 0, 0);
       for (let i = 0; i < pieces; i++) {
@@ -679,6 +700,114 @@ export class Court {
       const x = r.way[i - 2]!, y = r.way[i - 1]!, dx = r.way[i]! - x, dy = r.way[i + 1]! - y, d = Math.hypot(dx, dy);
       for (; rest < d; rest += 0.24) this.sprite(x + (dx * rest) / d, y + (dy * rest) / d, r.potted ? 0.3 : 0.2, 0.95, kind);
       rest -= d;
+    }
+  }
+  private brew() {
+    const light = uniform(new THREE.Vector4()), all = new THREE.Group(), W = 3.4, H = 2.3;
+    const q = uv().sub(0.5).mul(vec2(W, H)), drift = time.mul(0.012);
+    const puff = (x: number, y: number, r: number) => length(q.sub(vec2(x, y)).mul(vec2(1, 1.12))).div(r).oneMinus();
+    const rough = noise(q.mul(0.17).add(vec2(drift, 0))).r.sub(0.5), fine = noise(q.mul(0.5).sub(vec2(drift.mul(1.7), 0.3))).r.sub(0.5);
+    const body = max(max(max(puff(-0.62, -0.1, 0.52), puff(0.05, 0.16, 0.72)), max(puff(0.66, -0.06, 0.55), puff(0.28, -0.2, 0.5))), puff(-0.28, -0.2, 0.52)).add(rough.mul(0.8)).add(fine.mul(0.34));
+    const cover = smoothstep(0.02, 0.3, body), top = smoothstep(-0.45, 0.75, q.y.add(rough.mul(1.1)).add(fine.mul(0.8)));
+    // It flickers inside on its own, and glows when the aimed string would touch it
+    const flick = pow(noise(vec2(time.mul(0.31), 0.37)).g, 7).mul(9).add(pow(noise(vec2(time.mul(0.23), 0.81)).b, 7).mul(9));
+    const inside = exp(length(q.sub(vec2(fine.mul(1.4), -0.12))).mul(-1.9)).mul(flick.mul(0.35).add(light.x.mul(0.4)).add(light.z.mul(3)));
+    const tone = mix(vec3(0.012, 0.018, 0.04), vec3(0.3, 0.37, 0.52), top).add(vec3(0.45, 0.95, 2.4).mul(inside));
+    const cloud = new THREE.Mesh(new THREE.PlaneGeometry(W, H), material({ colorNode: tone, opacityNode: cover.mul(0.96).mul(light.w) }));
+    const steel = solid(lit(vec3(0.4, 0.42, 0.46), vec3(0.05, 0.055, 0.07), this.tints.ballEdge, this.tints.light, 0.9, 50)), mast = new THREE.Group();
+    const tip = solid(vec3(0.5, 0.34, 0.12).add(vec3(2.6, 1.4, 0.2).mul(light.y.mul(0.8).add(light.z).add(0.12))));
+    const put = (g: THREE.BufferGeometry, m: THREE.Material, y: number) => {
+      const p = new THREE.Mesh(g, m);
+      p.position.y = y;
+      mast.add(p);
+    };
+    put(new THREE.CylinderGeometry(0.03, 0.075, 5, 12), steel, -2.55);
+    for (const [i, y] of [-0.34, -0.5, -0.66].entries()) put(new THREE.CylinderGeometry(0.1 + i * 0.018, 0.1 + i * 0.018, 0.045, 20), steel, y);
+    put(new THREE.SphereGeometry(0.115, 20, 14), tip, 0);
+    // The circles show how close a string has to come
+    const reach = (glow: any, hue: any) => new THREE.Mesh(new THREE.TorusGeometry(TOUCH, 0.014, 6, 72), material({ colorNode: hue, opacityNode: glow.mul(0.75).add(0.2).mul(light.w) }, ADD));
+    const rings = [reach(light.x, vec3(0.5, 1, 2.4)), reach(light.y, vec3(2.2, 1.25, 0.25))];
+    // The bolt is one ribbon, bright in the middle
+    const N = 150, g = new THREE.BufferGeometry(), index: number[] = [];
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('across', new THREE.BufferAttribute(new Float32Array(N * 2).map((_, i) => (i % 2) * 2 - 1), 1));
+    for (let i = 0; i + 1 < N; i++) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    g.setIndex(index);
+    const volts = uniform(0), across = abs(attribute('across', 'float'));
+    const ribbon = new THREE.Mesh(g, material({ colorNode: mix(vec3(0.25, 0.6, 2.2), vec3(2.6, 3, 3.6), smoothstep(0.28, 0.06, across)), opacityNode: exp(across.mul(-5)).add(smoothstep(0.2, 0.08, across)).mul(across.oneMinus()).mul(volts), side: THREE.DoubleSide }, ADD));
+    all.add(mast, cloud, ...rings);
+    for (const m of [cloud, ribbon, ...rings, ...(mast.children as THREE.Mesh[])]) m.frustumCulled = false;
+    cloud.renderOrder = -0.4;
+    ribbon.renderOrder = 3;
+    ribbon.visible = false;
+    this.scene.add(all, ribbon);
+    return { all, cloud, mast, rings, ribbon, light, volts, points: N };
+  }
+  /** Lays the bolt along a way through the sky, with a fresh shake each time. */
+  private lay(way: readonly number[], shake: number, wide: number): void {
+    const { ribbon, points } = this.storm!, place = ribbon.geometry.getAttribute('position'), far = [0];
+    for (let i = 2; i < way.length; i += 2) far.push(far[far.length - 1]! + Math.hypot(way[i]! - way[i - 2]!, way[i + 1]! - way[i - 1]!));
+    const long = far[far.length - 1]!, at: number[] = [];
+    let bend = 0;
+    for (let i = 0, k = 0; i < points; i++) {
+      const d = (i / (points - 1)) * long;
+      while (k + 2 < far.length && far[k + 1]! < d) k++;
+      const u = (d - far[k]!) / (far[k + 1]! - far[k]! || 1), x = way[k * 2]!, y = way[k * 2 + 1]!, dx = way[k * 2 + 2]! - x, dy = way[k * 2 + 3]! - y, m = Math.hypot(dx, dy) || 1;
+      bend = bend * 0.55 + (Math.random() - 0.5) * shake;
+      const off = i && i < points - 1 ? bend : 0;
+      at.push(x + dx * u - (dy / m) * off, y + dy * u + (dx / m) * off);
+    }
+    for (let i = 0; i < points; i++) {
+      const a = Math.max(0, i - 1) * 2, c = i * 2, b = Math.min(points - 1, i + 1) * 2;
+      // Where the bolt turns back on itself, the way in decides, or the corner would stick out like a spike
+      const back = i > 0 && (at[c]! - at[a]!) * (at[b]! - at[c]!) + (at[c + 1]! - at[a + 1]!) * (at[b + 1]! - at[c + 1]!) < 0, to = back ? c : b;
+      const dx = at[to]! - at[a]!, dy = at[to + 1]! - at[a + 1]!, m = Math.hypot(dx, dy) || 1;
+      for (let e = 0; e < 2; e++) place.setXYZ(i * 2 + e, at[i * 2]! - (dy / m) * wide * (e * 2 - 1), at[i * 2 + 1]! + (dx / m) * wide * (e * 2 - 1), 0.05);
+    }
+    place.needsUpdate = true;
+  }
+  /** Lightning strikes along this way, and the strings it ran through burn. */
+  strike(way: readonly number[], burnt: readonly HarpString[], calm: boolean): void {
+    this.bolt = { way, age: 0, roll: 0 };
+    const x = way[way.length - 2]!, y = way[way.length - 1]!;
+    if (!calm) Object.assign(this.flash, { x, y, age: 0 });
+    this.burst(x, y, 60, 6, 5);
+    this.burst(way[0]!, way[1]!, 40, 4, 5);
+    for (const h of burnt) for (let i = 0; i < h.points.length; i += 6) this.burst(h.points[i]!, h.points[i + 1]!, 3, 2.2, i % 4 ? 0 : 5);
+  }
+  /** side: what the aimed string would touch, 1 for the cloud and 2 for the mast. way: the lightning it would set off. */
+  drawStorm(storm: Storm | null, side: number, way: readonly number[] | null, dt: number): void {
+    const s = this.storm;
+    if (!s) return;
+    const b = this.bolt;
+    if (b && (b.age += dt) > 0.62) this.bolt = null;
+    // The old storm stays until its lightning is over
+    if (storm !== this.stormAt && !this.bolt) [this.stormAt, this.stormAge] = [storm, 0];
+    s.all.visible = !!storm && !!this.stormAt;
+    s.ribbon.visible = s.all.visible && (!!this.bolt || !!way);
+    if (!storm || !this.stormAt) return;
+    this.stormAge += dt;
+    const { cloud, mast } = this.stormAt, L = s.light.value, ease = Math.min(1, dt * 12), come = 1 - (1 - Math.min(1, this.stormAge / 0.5)) ** 3;
+    L.x += ((side & 1) - L.x) * ease;
+    L.y += ((side >> 1) - L.y) * ease;
+    L.z = this.bolt ? Math.max(0, 1 - this.bolt.age / 0.5) : 0;
+    L.w = come;
+    s.cloud.position.set(cloud.x + (1 - come) * 0.8, cloud.y, -0.04);
+    s.mast.position.set(mast.x, mast.y - (1 - come) * 2.5, -0.06);
+    s.rings[0]!.position.set(cloud.x, cloud.y, 0);
+    s.rings[1]!.position.set(mast.x, mast.y, 0);
+    const show = this.bolt ? { way: this.bolt.way, roll: this.bolt.age } : way && { way, roll: this.stormAge };
+    if (!show) return;
+    // A new shape about twenty times a second, as real lightning flickers
+    const roll = Math.floor(show.roll * 20);
+    if (this.bolt) {
+      if (roll !== this.bolt.roll || !this.bolt.age) this.lay(show.way, 0.3, 0.62);
+      this.bolt.roll = roll;
+      s.volts.value = Math.max(0, 1 - this.bolt.age / 0.62) * (roll % 3 === 1 ? 0.55 : 1.3);
+    } else {
+      // Only a thread while aiming, so the dots and the strings stay easy to read
+      this.lay(show.way, 0.07, 0.16);
+      s.volts.value = 0.13 + 0.05 * Math.random();
     }
   }
   private digPit(): THREE.Mesh {
