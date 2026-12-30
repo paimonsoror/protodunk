@@ -45,17 +45,17 @@ function perfectShot(r: Round): Extract<SimEvent, { type: 'score' }> {
 }
 
 describe('balls', () => {
-  it('has 81 different balls: at least 5 in each family, 31 for launch and 28 in the prototype', () => {
-    expect(new Set(BALLS.map((b) => b.id)).size).toBe(81);
-    expect(BALLS.filter((b) => b.stage !== 'later')).toHaveLength(31);
-    expect(BALLS.filter((b) => b.stage === 'prototype')).toHaveLength(28);
+  it('has 83 different balls: at least 5 in each family, 33 for launch and 30 in the prototype', () => {
+    expect(new Set(BALLS.map((b) => b.id)).size).toBe(83);
+    expect(BALLS.filter((b) => b.stage !== 'later')).toHaveLength(33);
+    expect(BALLS.filter((b) => b.stage === 'prototype')).toHaveLength(30);
     for (const f of Object.keys(FAMILIES)) {
       expect(BALLS.filter((b) => b.family === f).length).toBeGreaterThanOrEqual(5);
       expect(BALLS.filter((b) => b.family === f && b.stage !== 'later').length).toBeGreaterThanOrEqual(1);
     }
-    expect(BALLS.filter((b) => b.stage === 'prototype').map((b) => b.name).sort()).toEqual(['Aurora', 'Basketball', 'Bounce pass', 'Buzzer beater', 'Comet', 'Dandelion', 'Drift', 'Eclipse', 'Eight ball', 'Firecracker', 'Fishbowl', 'Goat', 'Laser', 'Live wire', 'Lodestone', 'Loudmouth', 'Magpie', 'Pebble', 'Piggy', 'Plumb', 'Probe', 'Puffer', 'Reed', 'Skip', 'Slam', 'Snowglass', 'Starfish', 'Triple shot']);
+    expect(BALLS.filter((b) => b.stage === 'prototype').map((b) => b.name).sort()).toEqual(['Aurora', 'Basketball', 'Beaver', 'Bounce pass', 'Buzzer beater', 'Comet', 'Dandelion', 'Drift', 'Eclipse', 'Eight ball', 'Firecracker', 'Fishbowl', 'Goat', 'Laser', 'Live wire', 'Lodestone', 'Loudmouth', 'Magpie', 'Pebble', 'Piggy', 'Plumb', 'Probe', 'Puffer', 'Reed', 'Skip', 'Slam', 'Snowglass', 'Sputnik', 'Starfish', 'Triple shot']);
     const rules = BALLS.map(({ id: _i, name: _n, look: _l, strength: _s, weakness: _w, family: _f, stage: _t, makePoints: _m, stringPoints: _p, ...traits }) => JSON.stringify(traits));
-    expect(new Set(rules).size).toBe(81);
+    expect(new Set(rules).size).toBe(83);
   });
   it('never pays any ball less in 5 balls than in 75 seconds', () => {
     for (const b of BALLS) expect(RUN_PAY[b.id], b.id).toBeGreaterThanOrEqual(1);

@@ -100,6 +100,7 @@ button.main { min-height: 60px; padding: 0 38px; border-radius: 30px; font-size:
 #pay { position: fixed; translate: -50% -50%; white-space: nowrap; pointer-events: none; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px var(--deep), 0 0 10px var(--deep); }
 #hint { position: fixed; left: 50%; bottom: calc(var(--bottom) + 8px); translate: -50% 0; max-width: calc(100cqw - 36px); padding: 9px 20px; border-radius: 22px; background: color-mix(in srgb, var(--deep) 82%, transparent); font-size: 18px; text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
 #hint.on { opacity: 1; }
+.river #hint { left: 68%; }
 
 #title { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 14px; padding-left: max(6cqw, var(--left)); background: linear-gradient(90deg, color-mix(in srgb, var(--deep) 88%, transparent), color-mix(in srgb, var(--deep) 45%, transparent) 42%, transparent 68%); }
 h1 { font-size: min(clamp(56px, 22cqh, 112px), 24cqw); line-height: 0.88; font-weight: 700; letter-spacing: -0.035em; }

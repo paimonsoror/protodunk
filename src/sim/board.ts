@@ -1,4 +1,5 @@
 import { GRAVITY, HZ, MAX_SPEED } from './constants.ts';
+import type { Planet } from './planet.ts';
 import { placePanel, type Panel } from './panel.ts';
 import { Rng, mixSeed } from './rng.ts';
 import { CHANGED_RINGS, HARD_RINGS, RINGS, type RingId } from './rings.ts';
@@ -16,6 +17,8 @@ export interface Board {
   readonly spin: number;
   readonly ring: RingId;
   readonly panel: Panel | null;
+  /** Pulls a ball that feels planets. */
+  planet?: Planet;
   /** The harder ring of a pair, which pays more. */
   brave?: boolean;
 }

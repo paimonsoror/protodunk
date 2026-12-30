@@ -88,7 +88,7 @@ The aiming error is invented. This compares rings with each other and does not p
 
 ## Balls
 
-There are 81 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
+There are 83 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
 
 **Rules**
 
@@ -123,6 +123,8 @@ There are 81 balls so far. The goal was about 60 unlockable balls, each with its
 | Starfish | A star burns where strings cross. Fly through it and score, and the shot doubles for every string in it, up to ×16. Your string joins the star, so it grows until its oldest string fades | Which arc through the star, and is a full star in a hard ring worth the risk |
 | Eclipse | Every string a shot crosses moves the moon a step towards the sun. Land it exactly there and the shot pays up to ×12, more for a longer last leap. Too far and a new moon starts. The first moon of a round starts nearer | How many strings to cross now, so that the last leap is a long one |
 | Snowglass | Strings a shot crosses freeze. Cross a frozen one and it shatters, and the shot pays ×3 for each. Smashed strings are gone | Smash now, or freeze more and smash them all at once |
+| Sputnik | A small planet hangs between the hand and the ring and pulls the ball. Three rings around it show how close a pass counts, and the closest pays the most. Hit the planet and the bonus is gone | How close to dare, on every throw |
+| Beaver | Every basket falls into a river below and becomes a log. A log that joins others pays for the whole row, and a row from bank to bank bursts and clears the river. Hit a log and it snaps. While aiming, a pale outline shows where the log would lie | Score the easy way, or choose the arc that drops the log where the row needs it |
 
 **Unlocking (proposed).** Feats, not grinding. The first ball in a family unlocks through a feat that hints at the family, such as "score off a raised edge" for Heavies. The other four unlock by doing well with that family.
 

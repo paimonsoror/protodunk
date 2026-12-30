@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BALLS } from '../src/sim/balls.ts';
 import { isFair, makeBoard } from '../src/sim/board.ts';
-import { AIM_SCALE } from '../src/sim/constants.ts';
+import { AIM_SCALE, STEP } from '../src/sim/constants.ts';
+import { lay, RIVER } from '../src/sim/dam.ts';
 import { newMoon } from '../src/sim/eclipse.ts';
+import { fly } from '../src/sim/flight.ts';
 import { marks } from '../src/sim/marks.ts';
+import { gapAt, makePlanet, passPay, PLANET_RADIUS, PULL_REACH } from '../src/sim/planet.ts';
 import { choose, options, throwPlan, type Plan } from '../src/sim/player.ts';
 import { decode, encode, toChallenge, verify } from '../src/sim/replay.ts';
 import { Rng } from '../src/sim/rng.ts';
@@ -452,5 +455,137 @@ describe('snowglass', () => {
     const reed = whole('reed', 'time', 43);
     expect(reed.ice).toEqual([]);
     expect(reed.stats.shattered).toBe(0);
+  });
+});
+
+describe('sputnik', () => {
+  const { bands } = BALLS.find((b) => b.id === 'sputnik')!.flyby!;
+  it('pays for how close it passes, just as the guide said, and nothing extra once it has crashed', () => {
+    const paid = new Map<number, number>(), seen = { crashes: 0, savedCrashes: 0, clean: 0 };
+    shots('sputnik', 60, 14, (r, x, y) => {
+      const said = r.passing(x, y);
+      return (all) => {
+        const e = of(all, 'score'), crash = of(all, 'crash'), passes = all.flatMap((p) => (p.type === 'pass' ? [p.times] : []));
+        // Each ring counts once, on the way in
+        expect(passes).toEqual([...passes].sort((a, b) => a - b));
+        expect(new Set(passes).size).toBe(passes.length);
+        // A ball that rolls along the planet does not crash over and over
+        expect(all.filter((p) => p.type === 'crash').length).toBeLessThan(8);
+        if (crash) seen.crashes++;
+        // A knock on the rim first can send it anywhere, so only then may the guide be wrong
+        if (crash && !of(all, 'rim')) expect(said).toBe(0);
+        if (!e) return;
+        if (crash) {
+          seen.savedCrashes++;
+          return void expect([e.trick, e.grade]).toEqual([1, 'rim']);
+        }
+        if (e.grade === 'rim') return;
+        seen.clean++;
+        expect(e.trick).toBe(said);
+        paid.set(e.trick, (paid.get(e.trick) ?? 0) + 1);
+      };
+    }, 0.35);
+    for (const times of [1, ...bands.map(([, t]) => t)]) expect(paid.get(times) ?? 0, `×${times}`).toBeGreaterThan(5);
+    expect(Math.min(seen.crashes, seen.clean)).toBeGreaterThan(20);
+    expect(seen.savedCrashes).toBeGreaterThan(0);
+  });
+  it('hangs the same planet for everybody, on the screen, clear of the hand and the ring, and always leaves a way in', () => {
+    let blocked = 0, bent = 0;
+    for (let seed = 1; seed < 40; seed++) {
+      const r = new Round(seed * 97, 'sputnik', { endless: true });
+      for (let i = 0; i < 10; i++) {
+        while (r.phase !== 'aim') r.step();
+        const { board: b } = r, p = b.planet!;
+        expect(p).toEqual(makePlanet(b, r.seed, r.boardIndex));
+        expect(p.y - PLANET_RADIUS).toBeGreaterThan(0.5);
+        expect(p.y + PLANET_RADIUS).toBeLessThan(7);
+        if (r.knot) expect(gapAt(p, r.knot.x, r.knot.y, 0)).toBeGreaterThanOrEqual(0);
+        for (const [x, y] of [[b.ox, b.oy], [b.tx, b.ty]] as const) expect(gapAt(p, x, y, r.ball.radius)).toBeGreaterThan(0.4);
+        if (!b.spin && !options(r, 24).length) blocked++;
+        // Pulled towards it, and only from close by
+        const s = { x: p.x + 1, y: p.y, vx: 0, vy: 0 }, far = { x: p.x + PULL_REACH + 0.1, y: p.y, vx: 0, vy: 0 };
+        fly(s, r.ball, b, STEP);
+        fly(far, r.ball, b, STEP);
+        if (s.vx < 0 && far.vx === 0) bent++;
+        r.launch(-300, 300);
+      }
+    }
+    expect(bent).toBe(390);
+    // Very few skies defeat the finder. Tried by hand, even those had ways in
+    expect(blocked).toBeLessThanOrEqual(3);
+  });
+  it('pays more the closer the gap, and replays from a link in both modes. No other ball has a planet', () => {
+    expect([0, 0.14, 0.2, 0.5, 0.7].map((gap) => passPay({ pull: 1, bands }, gap))).toEqual([8, 8, 3, 2, 1]);
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('sputnik', mode, 43);
+      expect(w.stats.passes).toBeGreaterThan(0);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    expect(BALLS.filter((b) => b.flyby).map((b) => b.id)).toEqual(['sputnik']);
+    const reed = whole('reed', 'time', 43);
+    expect(reed.board.planet).toBeUndefined();
+    expect(reed.stats.passes).toBe(0);
+  });
+});
+
+describe('beaver', () => {
+  const PAY = BALLS.find((b) => b.id === 'beaver')!.logs!;
+  it('drops a log just where the guide said on every clean shot, and pays for the row it joins', () => {
+    const seen = { clean: 0, rim: 0, alone: 0, joined: 0, snapped: 0, misses: 0 };
+    shots('beaver', 40, 14, (r, x, y) => {
+      const said = r.splash(x, y)!, logs = [...r.logs];
+      expect(said).toEqual(lay(logs, said.place));
+      return (all) => {
+        const e = of(all, 'score'), log = of(all, 'log');
+        // Only a basket reaches the river, and each one does
+        expect(!!log).toBe(!!e);
+        if (!e || !log) {
+          seen.misses++;
+          return void expect(r.logs).toEqual(logs);
+        }
+        expect(log.lay).toEqual(lay(logs, log.lay.place));
+        expect(r.logs).toEqual(log.lay.logs);
+        expect(e.trick).toBe(PAY[log.lay.long]);
+        if (!log.lay.long) seen.snapped++;
+        else if (log.lay.long > 1) seen.joined++;
+        else seen.alone++;
+        if (e.grade === 'rim') return void seen.rim++;
+        seen.clean++;
+        expect(log.lay.place).toBe(said.place);
+        // It is seen to fall there too
+        expect(Math.abs(Math.min(RIVER.logs, log.x) - said.place - 0.5)).toBeLessThan(0.6);
+      };
+    }, 0.2);
+    for (const [what, n] of Object.entries(seen)) expect(n, what).toBeGreaterThan(8);
+  });
+  it('counts the whole row a log joins, snaps a log that is hit, and washes a full dam away', () => {
+    const row = (s: string) => [...s].map((c) => c === '1');
+    expect(lay(row('000000'), 3)).toMatchObject({ from: 3, long: 1, full: false, logs: row('000100') });
+    expect(lay(row('110100'), 2)).toMatchObject({ from: 0, long: 4, full: false, logs: row('111100') });
+    expect(lay(row('100001'), 2)).toMatchObject({ from: 2, long: 1, full: false });
+    expect(lay(row('111000'), 1)).toMatchObject({ long: 0, full: false, logs: row('101000') });
+    expect(lay(row('111011'), 3)).toMatchObject({ from: 0, long: RIVER.logs, full: true, logs: row('000000') });
+    // A longer row always pays more, and a snapped log never pays more than a new one
+    expect(PAY).toHaveLength(RIVER.logs + 1);
+    for (let n = 2; n <= RIVER.logs; n++) expect(PAY[n]!).toBeGreaterThan(PAY[n - 1]!);
+    expect(PAY[0]!).toBeLessThanOrEqual(PAY[1]!);
+  });
+  it('lets the log land before the next throw, replays from a link in both modes, and no other ball has a river', () => {
+    shots('beaver', 12, 10, (r) => {
+      expect(r.falling).toBeNull();
+      return (all) => {
+        const types = all.map((e) => e.type);
+        if (types.includes('score')) expect(types.indexOf('log')).toBeGreaterThan(types.indexOf('score'));
+      };
+    });
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('beaver', mode, 43);
+      expect(w.stats.dam).toBeGreaterThan(1);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    expect(BALLS.filter((b) => b.logs).map((b) => b.id)).toEqual(['beaver']);
+    const reed = whole('reed', 'time', 43);
+    expect(reed.logs).toEqual([]);
+    expect(reed.stats.dam).toBe(0);
   });
 });

@@ -215,6 +215,37 @@ export class Audio {
     (covered > 1 ? [65, 98, 131, 196] : [131, 196]).forEach((f, i) => this.ring(f, 1 + steps * 0.22, 0.24 - i * 0.04, [[1, 1], [2.003, 0.5], [3.01, 0.2]], at + i * 0.05));
     if (covered > 1) [784, 988, 1175, 1568, 1976].slice(0, steps).forEach((f, i) => this.ring(f, 1.5, 0.05, [[1, 1], [2.005, 0.3]], at + 0.22 + i * 0.08));
   }
+  /** A log joins the row: a splash, then a wooden knock for every log in it, each higher than the last. */
+  log(long: number): void {
+    this.air(1300, 260, 0.2, 0.2);
+    this.ring(150, 0.16, 0.2, [[1, 1], [1.6, 0.4]]);
+    for (let i = 0; i < long; i++) this.ring(262 * 1.189 ** i, 0.13, 0.15, [[1, 1], [2.72, 0.5], [5.2, 0.22]], 0.09 + i * 0.065);
+  }
+  /** A log breaks: two dry cracks. */
+  breakLog(): void {
+    this.air(4200, 700, 0.1, 0.32);
+    [0, 0.055].forEach((at, i) => this.ring(190 - i * 45, 0.1, 0.26, [[1, 1], [1.61, 0.8], [2.9, 0.6], [4.7, 0.4]], at));
+  }
+  /** The dam bursts and the whole river comes down. */
+  flood(): void {
+    this.air(260, 2600, 1.2, 0.5);
+    [55, 73, 98].forEach((f, i) => this.ring(f, 1.4, 0.34 - i * 0.06, [[1, 1], [1.5, 0.5], [2.02, 0.3]], 0.05 + i * 0.09));
+    [392, 494, 587, 784, 988].forEach((f, i) => this.ring(f, 1.2, 0.1, [[1, 1], [2.005, 0.35], [3.01, 0.12]], 0.5 + i * 0.07));
+  }
+  /** The ball skims a planet. The closer it gets, the higher it sings: ring 2 is the widest and 0 the nearest. */
+  skim(ring: number): void {
+    const n = 2 - ring;
+    [330, 494, 740].slice(n, n + 1).forEach((f) => this.ring(f, 0.5 + n * 0.25, 0.12 + n * 0.02, [[1, 1], [1.5, 0.5], [2.003, 0.4], [3.01, 0.15]]));
+    this.air(500 + n * 500, 1500 + n * 1500, 0.22, 0.09 + n * 0.05);
+    if (n === 2) [988, 1480].forEach((f, i) => this.ring(f, 0.9, 0.06, [[1, 1], [2.005, 0.3]], 0.07 + i * 0.07));
+  }
+  /** Metal on rock. */
+  clang(speed: number): void {
+    const v = Math.min(0.3, 0.1 + speed * 0.018);
+    this.ring(412, 0.5, v, [[1, 1], [1.47, 0.8], [2.09, 0.6], [2.93, 0.5], [4.2, 0.3]]);
+    this.ring(92, 0.35, v * 1.3, [[1, 1], [1.6, 0.4]]);
+    this.air(900, 160, 0.3, v * 0.8);
+  }
   /** The ball flies through a star: its strings ring out together, one after the other. */
   star(notes: readonly number[]): void {
     [...notes].sort((a, b) => a - b).forEach((n, i) => this.ring(pitch(n) * 2, 0.8 + notes.length * 0.15, 0.07, [[1, 1], [2.003, 0.45], [3.01, 0.15]], i * 0.045));

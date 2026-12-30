@@ -2,6 +2,7 @@ import { BEAM_SPEED, EDGES, FLOOR, GRAVITY, HZ, RIM_THICKNESS, RING_RADIUS, STEP
 import type { Ball } from './balls.ts';
 import { turn, type Board } from './board.ts';
 import { bounceOffPanel } from './panel.ts';
+import { gapAt, PULL_REACH } from './planet.ts';
 import { RINGS } from './rings.ts';
 
 export interface Body {
@@ -30,6 +31,14 @@ export function fly(s: Body, ball: Ball, b: Board, h: number): void {
     // Only on the entry side, so a ball can never orbit the ring.
     if (d < MAGNET_REACH && d > 0.05 && (b.spin ? dy : dx * b.nx + dy * b.ny) < 0.1) {
       const k = (ball.magnet * (1 - d / MAGNET_REACH)) / d;
+      ax += dx * k;
+      ay += dy * k;
+    }
+  }
+  if (ball.flyby && b.planet) {
+    const dx = b.planet.x - s.x, dy = b.planet.y - s.y, d = Math.sqrt(dx * dx + dy * dy);
+    if (d < PULL_REACH && d > 0.05) {
+      const k = (ball.flyby.pull * (1 - d / PULL_REACH)) / d;
       ax += dx * k;
       ay += dy * k;
     }
@@ -121,6 +130,8 @@ export interface Arrival {
   vy: number;
   top: number;
   banked: boolean;
+  /** The smallest gap to a planet on the way. */
+  near?: number;
 }
 
 /** Does the ring get in the way of a ball coming up from the floor? */
@@ -137,18 +148,20 @@ export function arrive(ball: Ball, b: Board, vx: number, vy: number, path?: numb
   const s: Body = { x: b.ox, y: b.oy, vx, vy };
   let top = s.y;
   let banked = false;
+  let near = 99;
   let floor = 0;
   for (let i = 0; i < 720; i++) {
     const { x, y } = s;
     if (path && i % 8 === 0) path.push(x, y);
     fly(s, ball, b, STEP);
+    if (ball.flyby && b.planet && (near = Math.min(near, gapAt(b.planet, s.x, s.y, ball.radius))) < 0) return null;
     if (b.panel && bounceOffPanel(s, ball.radius, b.panel)) banked = true;
     if (floor < bounces && bounceOffFloor(s, ball, floor)) floor++;
     if (bounces && (floor < bounces || s.vy > 0) && hitsRing(s, ball, b)) return null;
     if (s.y > top) top = s.y;
     if (floor === bounces && s.vy < 0 && y >= b.ty && s.y < b.ty) {
       const k = (y - b.ty) / (y - s.y);
-      return { x: x + (s.x - x) * k, time: (i + k) * STEP, vx: s.vx, vy: s.vy, top, banked };
+      return { x: x + (s.x - x) * k, time: (i + k) * STEP, vx: s.vx, vy: s.vy, top, banked, ...(ball.flyby && { near }) };
     }
     if (s.y < -1) return null;
   }

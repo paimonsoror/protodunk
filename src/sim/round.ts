@@ -2,6 +2,7 @@ import {
   AIM_SCALE, COURT_H, GRAVITY, HZ, MAX_SPEED, MAX_STREAK_STEPS, MIN_THROW, PERFECT_WIDTH, RIM_THICKNESS, RING_RADIUS, ROUND_SECONDS, STEP, KNOT_BONUS, KNOT_REACH,
   BANK_BONUS, BRAVE_BONUS, FAST_BONUS, FIVE_BALLS, FAST_THROW, FLOOR, HIGH_ARC, HIGH_BONUS,
 } from './constants.ts';
+import { gapAt, makePlanet, passPay, PLANET_RADIUS } from './planet.ts';
 import { BALLS, type Ball } from './balls.ts';
 import { makeBoard, makeSecond, markBrave, turn, type Board } from './board.ts';
 import { beamOut, bounceOffFloor, fly, glance, MOST_BOUNCES, landing, type Body, slamDown } from './flight.ts';
@@ -12,6 +13,7 @@ import { RINGS } from './rings.ts';
 import { GALE, WIND_BONUS, WIND_PUSH, windAt } from './wind.ts';
 import { gapTo, makeField, type Rock, type Way } from './rocks.ts';
 import { crosses, isNear, meets, resample, skim, type HarpString, type Skims } from './strings.ts';
+import { lay, RIVER, sink, splash, type Lay } from './dam.ts';
 import { cover, newMoon, type Moon } from './eclipse.ts';
 import { findStars, type Star } from './stars.ts';
 import { conduct, makeStorm, sides, strikePay, wire, type Charge, type Storm } from './storm.ts';
@@ -28,6 +30,8 @@ export type SimEvent =
   | { type: 'high'; x: number; y: number }
   | { type: 'bank'; x: number; y: number }
   | { type: 'rim'; x: number; y: number; speed: number }
+  | { type: 'pass'; x: number; y: number; times: number }
+  | { type: 'crash'; x: number; y: number; speed: number }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'tap'; x: number; y: number }
   | { type: 'pop'; x: number; y: number }
@@ -51,6 +55,7 @@ export type SimEvent =
   | { type: 'moon'; from: number; steps: number; covered: 0 | 1 | 2 }
   | { type: 'star'; x: number; y: number; size: number }
   | { type: 'lightning'; bolt: readonly number[]; burnt: readonly HarpString[] }
+  | { type: 'log'; x: number; y: number; lay: Lay }
   | { type: 'skip'; x: number; y: number; id: number; note: number; count: number }
   | { type: 'knock'; roll: Roll; past: boolean }
   | { type: 'smash'; x: number; y: number; how: Smash; points: number; saved: number }
@@ -84,6 +89,10 @@ export interface RoundStats {
   strikes: number;
   starred: number;
   eclipses: number;
+  /** Baskets that came close enough to the planet to pay more. */
+  passes: number;
+  /** The most logs joined up by one shot. */
+  dam: number;
   shattered: number;
   /** Rings knocked down the black hole. */
   potted: number;
@@ -157,6 +166,8 @@ const MOST_FAT = 0.6;
 const ACCIDENT_SHARE = 0.25;
 const AFTER_SCORE = 0.42;
 const AFTER_MISS = 0.12;
+/** Seconds a new log is seen in the river before the next throw. */
+const SETTLES = 0.2;
 /** A rim touch slower than this makes no spark and no sound. */
 const SOFTEST = -0.8;
 
@@ -178,7 +189,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, shattered: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, shattered: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -257,6 +268,10 @@ export class Round {
   /** The moon on its way to the sun, and how this throw moved it. */
   moon: Moon | null = null;
   leapt: { steps: number; covered: 0 | 1 | 2 } | null = null;
+  /** Which places in the river have a log, from the left bank. And after a make, the log on its way down and the steps until it lands. */
+  logs: readonly boolean[] = [];
+  falling: { lay: Lay; steps: number; before: readonly boolean[] } | null = null;
+  private sunk = 0;
   /** The cloud and the mast that strings can link. */
   storm: Storm | null = null;
   /** The strings this throw has skipped off. */
@@ -265,6 +280,8 @@ export class Round {
   hole: Hole | null = null;
   roll: Roll | null = null;
   private rings = 0;
+  /** The smallest gap to the planet on this throw, before it touched anything. */
+  closest = 99;
   /** How the ball in the air was thrown. */
   sent: { vx: number; vy: number } | null = null;
 
@@ -282,6 +299,7 @@ export class Round {
     this.board = makeBoard(seed, 0, this.mode === 'balls');
     if (ball.knocks) this.newRing();
     if (ball.current) this.storm = makeStorm(seed, 0, []);
+    if (ball.logs) this.logs = Array.from({ length: RIVER.logs }, () => false);
     if (ball.eclipse) this.moon = newMoon(seed, 0);
     this.body = { x: 0, y: 0, vx: 0, vy: 0 };
     this.place();
@@ -358,6 +376,7 @@ export class Round {
     this.lastX = this.body.x;
     this.lastY = this.body.y;
     this.struck = 0;
+    this.closest = 99;
     this.sent = { vx: this.body.vx, vy: this.body.vy };
     this.crossedNow = [];
     this.skips = [];
@@ -517,6 +536,40 @@ export class Round {
     });
     return copy.launch(x, y) ? copy : null;
   }
+  /** How this pull would pass the planet: what that multiplies the shot by, or 0 for a crash. It says nothing about whether the shot goes in. */
+  passing(x: number, y: number): number {
+    const { ball, board: b } = this, s: Body = { x: b.ox, y: b.oy, ...this.leaving(x, y) };
+    let near = 99;
+    for (let i = 0; i < 3 * HZ && ball.flyby && b.planet && s.y > -1; i++) {
+      const before = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+      fly(s, ball, b, STEP);
+      const gap = gapAt(b.planet, s.x, s.y, ball.radius);
+      if (gap < 0) return 0;
+      near = Math.min(near, gap);
+      // Past the ring, a pass no longer counts
+      if (before > 0 && (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny <= 0 && Math.abs(s.x - b.tx) < 2) break;
+    }
+    return passPay(ball.flyby!, near);
+  }
+  /** The ball is under water, and a log now. */
+  get sunken(): boolean {
+    return !!this.falling && this.sunk >= this.falling.steps;
+  }
+  /** What a clean shot from this pull would do in the river. It is worked out for any arc, and says nothing about whether the shot goes in. */
+  splash(x: number, y: number): Lay | null {
+    const { vx, vy } = this.leaving(x, y);
+    return this.ball.logs ? lay(this.logs, this.drop(vx, vy)) : null;
+  }
+  /** The place in the river a ball thrown at this speed falls into if nothing but a panel touches it. */
+  private drop(vx: number, vy: number): number {
+    const { board: b, ball } = this, s = { x: b.ox, y: b.oy, vx, vy };
+    // The ring stays out of it, but a panel in the way turns the ball
+    for (let i = 0; b.panel && i < 5 * HZ && (s.vy > 0 || s.y > b.ty); i++) {
+      fly(s, ball, b, STEP);
+      bounceOffPanel(s, ball.radius, b.panel);
+    }
+    return splash(s, ball, b).place;
+  }
   /** Where a clean shot from this pull would knock the ring, or null if the ball never gets as high as the ring. It says nothing about whether the shot goes in. */
   knock(x: number, y: number): Roll | null {
     const { vx, vy } = this.leaving(x, y);
@@ -614,7 +667,13 @@ export class Round {
         Object.assign(f.prev, { x: f.body.x, y: f.body.y });
         fly(f.body, f.ball, this.board, STEP);
       }
-      else for (let i = 0; i < (this.ball.rush ?? 1); i++) fly(this.body, this.ball, this.board, STEP);
+      else if (this.falling) {
+        // It drops into the river and is a log from then on
+        if (this.sunk < this.falling.steps) {
+          sink(this.body, this.ball, this.board);
+          if (++this.sunk === this.falling.steps) this.events.push({ type: 'log', x: this.body.x, y: this.body.y, lay: this.falling.lay });
+        }
+      } else for (let i = 0; i < (this.ball.rush ?? 1); i++) fly(this.body, this.ball, this.board, STEP);
       // A ball in a hurry does not wait around for long either
       if ((this.wait -= this.ball.rush ? STEP * 2 : STEP) <= 0) {
         if (this.mode === 'balls' && !this.options.endless && this.ballsLeft <= 0) {
@@ -646,6 +705,7 @@ export class Round {
     this.prev = { x: this.body.x, y: this.body.y };
     this.phase = 'aim';
     this.crossedNow = [];
+    this.falling = null;
     this.threaded = this.gone = this.poured = false;
     this.held = this.drops = 0;
     this.swapped = false;
@@ -662,6 +722,8 @@ export class Round {
       const { rocks, way } = makeField(this.seed, this.boardIndex, this.thin, this.board, this.gapWidth);
       Object.assign(this, { rocks, way });
     }
+    // A bank has no room for a planet as well
+    if (this.thin.flyby) this.board = { ...this.board, panel: null, planet: makePlanet(this.board, this.seed, this.boardIndex) };
     if (this.thin.windy) {
       // A ball blown sideways cannot get over a raised edge, so no gales there
       const most = RINGS[this.board.ring].wall ? GALE - 1 : GALE;
@@ -672,6 +734,8 @@ export class Round {
     // Stars take the place of the knot
     if (this.thin.stars) this.stars = findStars(this.strings, this.ball.radius);
     else this.knot = findKnot(this.board, this.strings, this.seed, this.boardIndex);
+    // Nobody can fly through a knot inside the planet
+    if (this.board.planet && this.knot && gapAt(this.board.planet, this.knot.x, this.knot.y, 0) < 0) this.knot = null;
     // A knot off the only way through would just lead into a rock
     if (this.way && this.knot && gapTo({ x: this.knot.x, y: this.knot.y, r: 0 }, this.way.path) > this.ball.radius + KNOT_REACH) this.knot = null;
     this.events.push({ type: 'board' });
@@ -707,6 +771,7 @@ export class Round {
       this.events.push({ type: 'bank', x: s.x - b.panel.nx * this.ball.radius, y: s.y - b.panel.ny * this.ball.radius });
     }
     if (this.rocks.length) this.hitRocks();
+    if (b.planet) this.passPlanet();
     if (!this.hitRim()) return;
     if (!this.touched) {
       this.path.push(s.x, s.y);
@@ -837,6 +902,30 @@ export class Round {
     }
   }
 
+  /** A close pass counts from the gap that is left. A crash is like a knock on the rim, only worse. */
+  private passPlanet(): void {
+    const s = this.body, p = this.board.planet!, dx = s.x - p.x, dy = s.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1e-6, gap = d - PLANET_RADIUS - this.ball.radius;
+    if (gap >= 0) {
+      if (this.touched || gap >= this.closest) return;
+      this.closest = gap;
+      const times = passPay(this.ball.flyby!, gap);
+      if (times > this.trick) this.events.push({ type: 'pass', x: s.x, y: s.y, times: (this.trick = times) });
+      return;
+    }
+    const nx = dx / d, ny = dy / d, v = s.vx * nx + s.vy * ny;
+    s.x -= nx * gap;
+    s.y -= ny * gap;
+    const first = !this.struck;
+    this.touched = true;
+    this.trick = 1;
+    this.struck ||= this.flightTicks;
+    if (v >= 0) return;
+    s.vx -= 1.5 * v * nx;
+    s.vy -= 1.5 * v * ny;
+    // A ball that rolls along it crashed only once
+    if (first || v < SOFTEST) this.events.push({ type: 'crash', x: s.x, y: s.y, speed: -v });
+  }
+
   private touchStrings(): void {
     const s = this.body;
     if (this.ball.skims && !this.touched) this.skipOff(this.ball.skims);
@@ -964,6 +1053,16 @@ export class Round {
       this.leapt = { steps: crossed, covered };
       this.events.push({ type: 'moon', from: moon.left, steps: crossed, covered });
     }
+    if (ball.logs) {
+      // A graze too light to see still counts as clean, so it must not push the log out of the place the guide showed
+      const { body: s, board: b, sent } = this, kept = clean && sent ? this.drop(sent.vx, sent.vy) : -1;
+      if (sent && kept >= 0 && !this.banked) Object.assign(s, { vx: sent.vx, vy: -Math.sqrt(Math.max(0, sent.vy * sent.vy - 2 * GRAVITY * ball.gravity * (s.y - b.oy))) });
+      const fall = splash(s, ball, b), { steps } = fall, place = kept < 0 ? fall.place : kept;
+      this.falling = { lay: lay(this.logs, place), steps, before: this.logs };
+      this.trick = ball.logs[this.falling.lay.long]!;
+      this.logs = this.falling.lay.logs;
+      this.sunk = 0;
+    }
     const trick = ball.puffs && !clean ? 1 : this.trick;
     const wrong = this.called && !clean;
     const points = wrong || this.hammer ? 0 : Math.round(quality * (ball.makePoints + ball.stringPoints * crossed) * bonus * trick * this.multiplier) + prize;
@@ -1012,6 +1111,8 @@ export class Round {
     if (route) st.strikes++;
     if (this.taken) st.starred++;
     if (this.leapt?.covered === 2) st.eclipses++;
+    if (ball.flyby && trick > 1) st.passes++;
+    if (this.falling) st.dam = Math.max(st.dam, this.falling.lay.long);
     this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, high: this.high, fast: this.fast, banked: this.banked, trick, prize, buzzer: this.buzzer, saved, note });
     if (this.roll) this.events.push({ type: 'knock', roll: this.roll, past: !this.roll.potted && isPast(this.roll, this.hole!) });
     if (route && this.storm) {
@@ -1022,7 +1123,7 @@ export class Round {
       this.storm = makeStorm(this.seed, st.strikes, this.strings);
     }
     this.phase = 'after';
-    this.wait = AFTER_SCORE;
+    this.wait = Math.max(AFTER_SCORE, this.falling ? this.falling.steps * STEP + SETTLES : 0);
   }
   /** The strings lightning would run through if this path hung in the sky as well, or null. */
   private conducts(path: readonly number[]): readonly HarpString[] | null {

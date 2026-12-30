@@ -6,6 +6,8 @@ import { PANEL_HALF, type Panel } from '../sim/panel.ts';
 import { RINGS } from '../sim/rings.ts';
 import { MOST_ROCKS, type Rock } from '../sim/rocks.ts';
 import type { Moon } from '../sim/eclipse.ts';
+import { RIVER, type Lay } from '../sim/dam.ts';
+import { PLANET_RADIUS, type Flyby, type Planet } from '../sim/planet.ts';
 import type { HarpString } from '../sim/strings.ts';
 import type { Star } from '../sim/stars.ts';
 import { TOUCH, type Storm } from '../sim/storm.ts';
@@ -21,7 +23,11 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver'];
+/** What a planet can look like: two colours of cloud. Which one is up to where it hangs. */
+const WORLDS = [[[0.95, 0.5, 0.22], [1, 0.84, 0.6]], [[0.16, 0.5, 0.62], [0.72, 0.95, 0.88]], [[0.44, 0.26, 0.72], [1, 0.62, 0.72]], [[0.2, 0.34, 0.85], [0.82, 0.88, 1]]] as const;
+/** The three rings around it, nearest first. */
+const DARES = [[1.5, 0.16, 0.22], [1.25, 0.66, 0.06], [0.1, 0.5, 0.95]] as const;
 /** Where the sun hangs, how far one step of the moon is, and how much its way sags towards the start. */
 const SUN = { x: 9.9, y: 7.05 }, MOON_STEP = 0.6, MOON_SAG = 0.0085;
 
@@ -82,7 +88,9 @@ export class Court {
   /** The size to grow to, and how much of a wobble the last swish left in a pig. */
   private sizeTo = 1;
   private gulp = 0;
-  private readonly faces = { pig: new THREE.Group(), puffer: new THREE.Group(), puff: new THREE.Group() };
+  private readonly faces = { pig: new THREE.Group(), puffer: new THREE.Group(), puff: new THREE.Group(), satellite: new THREE.Group(), beaver: new THREE.Group() };
+  /** The way a satellite is heading. Its aerials trail behind. */
+  private heading = 2.5;
   private gust = 0;
   private windy = false;
   private readonly motes = Array.from({ length: MOTES }, () => ({ x: random(-1, 17), y: random(0, 8), depth: random(0.6, 1.3), phase: random(0, 6.28) }));
@@ -127,6 +135,10 @@ export class Court {
   private moonNo = -1;
   /** The moon is on its way: from, to, for how long, and how long it then stays. */
   private leap: { from: number; to: number; time: number; hold: number; covered: number; age: number } | null = null;
+  /** The river under the rings and the logs in it, built the first time it is needed. */
+  private river: ReturnType<Court['pourRiver']> | null = null;
+  /** The planet and the rings around it, built the first time they are needed. */
+  private world: ReturnType<Court['spinPlanet']> | null = null;
   /** The cloud, the mast and the lightning between them, built the first time they are needed. */
   private storm: ReturnType<Court['brew']> | null = null;
   private stormAt: Storm | null = null;
@@ -266,7 +278,9 @@ export class Court {
         .add(Fn(() => {
           const turn = atan(P.x, P.y), a = turn.sub(floor(turn.div(1.0472).add(0.5)).mul(1.0472)), l = length(P.xy), F = vec2(abs(sin(a)).mul(l), cos(a).mul(l));
           return smoothstep(0.075, 0.035, min(stroke(F, 0, 0, 0, 0.68), stroke(F, 0, 0.34, 0.17, 0.52)));
-        })().mul(step(0, P.z)).mul(is(18)));
+        })().mul(step(0, P.z)).mul(is(18)))
+        // A painted belt with a seam beside it
+        .add(max(smoothstep(0.17, 0.13, abs(P.x)), smoothstep(0.05, 0.02, abs(abs(P.x).sub(0.42)))).mul(is(19)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -290,7 +304,7 @@ export class Court {
         return p;
       };
       const bead = new THREE.SphereGeometry(1, 16, 12), ear = new THREE.ConeGeometry(0.27, 0.5, 4), leg = new THREE.CylinderGeometry(0.17, 0.14, 0.36, 12);
-      const { pig, puffer, puff } = this.faces;
+      const { pig, puffer, puff, satellite, beaver } = this.faces;
       add(pig, new THREE.CylinderGeometry(0.34, 0.38, 0.34, 24), second, [0, -0.08, 1.02], [Math.PI / 2, 0, 0]);
       add(pig, new THREE.BoxGeometry(0.12, 0.05, 0.5), dark, [0, 0.99, 0]);
       add(puffer, new THREE.TorusGeometry(0.13, 0.055, 10, 24), main, [0, -0.1, 1.02]);
@@ -337,7 +351,23 @@ export class Court {
         head.setAttribute('normal', new THREE.Float32BufferAttribute(facing, 3));
         add(puff, head, second, [0, 0, 0]);
       }
-      for (const g of [pig, puffer, puff]) {
+      // Four aerials, swept back like those of the first satellite
+      const rod = new THREE.CylinderGeometry(0.075, 0.05, 2.5, 6);
+      for (const [y, z] of [[0.62, 0.3], [0.3, -0.62], [-0.62, -0.3], [-0.3, 0.62]] as const) {
+        const way = new THREE.Vector3(-1, y * 0.62, z * 0.62).normalize(), turn = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way));
+        add(satellite, rod, main, [-0.45 + way.x * 1.25, y + way.y * 1.25, z + way.z * 1.25], [turn.x, turn.y, turn.z]);
+      }
+      // Cheeks, a big nose, two teeth, round ears and a flat tail
+      const fur = shaded(this.ballA.mul(0.42));
+      add(beaver, bead, dark, [0, 0.1, 1.06], [0, 0, 0], [0.2, 0.14, 0.12]);
+      add(beaver, bead, fur, [0, -0.42, -1.5], [-0.5, 0, 0], [0.42, 0.09, 0.72]);
+      for (const side of [-1, 1]) {
+        add(beaver, bead, second, [side * 0.21, -0.14, 0.86], [0, 0, 0], [0.29, 0.24, 0.24]);
+        add(beaver, new THREE.BoxGeometry(0.17, 0.32, 0.07), white, [side * 0.095, -0.42, 0.94]);
+        add(beaver, bead, dark, [side * 0.4, 0.38, 0.84], [0, 0, 0], [0.1, 0.13, 0.08]);
+        add(beaver, bead, fur, [side * 0.68, 0.74, 0.12], [0, 0, 0], [0.23, 0.23, 0.12]);
+      }
+      for (const g of [pig, puffer, puff, satellite, beaver]) {
         g.visible = false;
         this.orb.add(g);
       }
@@ -473,6 +503,10 @@ export class Court {
     for (const l of this.lights) [l.mesh.visible, l.star, l.show.value.w] = [false, null, 0];
     if (b.eclipse && !this.heavens) this.heavens = this.hangSun();
     if (this.heavens) this.clearSky();
+    if (b.flyby && !this.world) this.world = this.spinPlanet(b.flyby);
+    if (this.world) this.world.all.visible = false;
+    if (b.logs && !this.river) this.river = this.pourRiver();
+    if (this.river) this.river.sheet.visible = false;
     if (b.current && !this.storm) this.storm = this.brew();
     if (this.storm) this.storm.all.visible = false;
     this.stormAt = this.bolt = null;
@@ -850,6 +884,161 @@ export class Court {
     this.scene.add(all);
     return { all, dusk, moon, plan, hue };
   }
+  /** A river between two banks at the lower left, and the logs that float in it. All on one sheet. */
+  private pourRiver() {
+    const W = 10.4, H = 2.9, X = -2.4, Y = -0.85, { logs, level } = RIVER, R = 0.17;
+    // For each place: how far up its log floats, how much it glows, how clearly the aimed shot shows there, and a jolt. One spare at each end
+    const places = uniformArray(vectors(logs + 2), 'vec4'), omen = uniform(new THREE.Vector3(1, 1, 1)), surge = uniform(new THREE.Vector2(-9, 0)), show = uniform(0);
+    const at = uv().mul(vec2(W, H)).add(vec2(X, Y)), x = at.x, y = at.y;
+    const wave = sin(x.mul(2.1).add(time.mul(1.3))).mul(0.018).add(sin(x.mul(4.7).sub(time.mul(1.9))).mul(0.011));
+    // When the dam goes, a wall of water runs down the river
+    const front = x.sub(surge.x), wall = exp(front.mul(front).mul(-2.2)).mul(surge.y), top = wave.add(level).add(wall.mul(0.5));
+    const side = abs(x.sub(logs / 2)), rough = noise(vec2(x.mul(0.21), 0.3)).r.sub(0.5);
+    const ground = smoothstep(2.86, 3.2, side).mul(1.42).add(rough.mul(0.35)).add(0.2).sub(smoothstep(3.5, 5, side).mul(2.3));
+    const land = smoothstep(0.02, -0.02, y.sub(ground)), inside = step(side, logs / 2 + 0.25);
+    const wet = smoothstep(0.014, -0.014, y.sub(top)).mul(inside).mul(land.oneMinus());
+    const deep = clamp(top.sub(y), 0, 1.4), drift = noise(vec2(x.mul(0.13).add(time.mul(0.016)), y.mul(0.5).sub(time.mul(0.008)))).r, fleck = pow(noise(vec2(x.mul(0.6).add(time.mul(0.05)), y.mul(1.9))).b, 6);
+    const water = mix(vec3(0.03, 0.34, 0.42), vec3(0.004, 0.05, 0.09), smoothstep(0, 0.95, deep)).mul(drift.mul(0.9).add(0.5)).add(vec3(0.25, 0.85, 0.95).mul(fleck).mul(0.3)).add(vec3(0.7, 1.25, 1.3).mul(exp(deep.mul(-30))).mul(0.75)).add(vec3(0.9, 1.2, 1.25).mul(wall).mul(exp(deep.mul(-3))).mul(0.9));
+    const earth = vec3(0.045, 0.036, 0.042).mul(noise(at.mul(0.4)).g.mul(1.2).add(0.4)).add(this.tints.ballEdge.mul(exp(ground.sub(y).max(0).mul(-22))).mul(0.16));
+    // Which place this spot belongs to
+    const k = clamp(floor(x), 0, logs - 1), A = places.element(k.toInt().add(1)), before = places.element(k.toInt()), after = places.element(k.toInt().add(2));
+    const fx = x.sub(k).sub(0.5), lift = sin(x.mul(0.5).add(time.mul(1.4))).mul(0.016).add(A.x.oneMinus().mul(-0.62)).add(A.w), p = vec2(fx, y.sub(level).sub(lift));
+    const shape = (h: any) => length(max(abs(vec2(fx, h)).sub(vec2(0.42, R - 0.065)), 0)).sub(0.065);
+    const d = shape(p.y), log = smoothstep(0.012, -0.012, d).mul(step(0.02, A.x));
+    const ny = clamp(p.y.div(R), -1, 1), N = vec3(0, ny, pow(ny.mul(ny).oneMinus().max(0), 0.5)), day = clamp(dot(N, normalize(this.tints.light)), 0, 1);
+    const grain = noise(vec2(x.mul(0.05).add(k.mul(0.31)), p.y.mul(1.5).add(k.mul(0.17)))).r, bark = noise(vec2(x.mul(0.5), p.y.mul(2.2).add(k.mul(0.4)))).g;
+    const wood = mix(vec3(0.2, 0.085, 0.032), vec3(0.62, 0.33, 0.15), smoothstep(0.3, 0.75, grain.mul(0.7).add(bark.mul(0.4))));
+    // A pale sawn end where nothing is joined on, and a rope where something is
+    const e = length(vec2(fx.sub(0.425).div(0.052), p.y.div(R * 0.94))), sawn = smoothstep(1.05, 0.95, e).mul(after.x.oneMinus()), rings = sin(e.mul(15)).mul(0.12).add(0.88);
+    const tied = max(step(0.4, fx).mul(after.x), step(fx, -0.4).mul(before.x)), rope = vec3(1.05, 0.72, 0.3).mul(sin(p.y.mul(70).add(fx.mul(60))).mul(0.3).add(0.7));
+    const paint = mix(mix(wood, vec3(1.05, 0.72, 0.42).mul(rings), sawn), rope, tied);
+    const lit = paint.mul(day.mul(1.35).add(0.16)).add(vec3(1.5, 0.72, 0.16).mul(A.y).mul(pow(N.z.oneMinus(), 1.4).mul(0.9).add(0.2)));
+    const afloat = mix(lit, water, smoothstep(0.01, -0.05, y.sub(top)).mul(0.62));
+    // The aimed shot: an outline where its log would lie
+    const g = shape(y.sub(level)), ghost = exp(abs(g).mul(-34)).mul(1.1).add(smoothstep(0.01, -0.01, g).mul(0.22)).mul(A.z).clamp(0, 1);
+    const scene = mix(mix(water, earth, land), afloat, log), cover = max(max(land.mul(0.97), wet.mul(0.9)), log);
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(W, H).translate(X + W / 2, Y + H / 2, -0.5), material({ colorNode: mix(scene, omen, ghost), opacityNode: max(cover, ghost).mul(show) }));
+    sheet.frustumCulled = sheet.visible = false;
+    sheet.renderOrder = -0.6;
+    this.scene.add(sheet);
+    return { sheet, places: places.array as THREE.Vector4[], omen, surge, show, sweep: 9 };
+  }
+  /** logs: what floats in the river now. aimed: what the aimed shot would do there. */
+  drawRiver(logs: readonly boolean[] | null, aimed: Lay | null, dt: number): void {
+    const w = this.river;
+    if (!w) return;
+    w.show.value += ((logs ? 1 : 0) - w.show.value) * Math.min(1, dt * 12);
+    w.sheet.visible = w.show.value > 0.01;
+    w.sweep += dt;
+    const S = w.surge.value, run = w.sweep * 13 - 0.6;
+    S.set(run, w.sweep < 0.7 ? 1 - (w.sweep / 0.7) ** 3 : 0);
+    if (!logs) return;
+    if (aimed) {
+      const n = aimed.long / RIVER.logs;
+      if (aimed.long) w.omen.value.set(0.75 + n * 0.8, 1.25 - n * 0.2, 1.3 - n * 1.05);
+      else w.omen.value.set(1.6, 0.24, 0.14);
+    }
+    logs.forEach((there, i) => {
+      const A = w.places[i + 1]!, swept = w.sweep < 1 && run < i;
+      A.x += ((there || swept ? 1 : 0) - A.x) * Math.min(1, dt * (there ? 9 : 16));
+      A.w *= Math.exp(-dt * 6);
+      const joins = !!aimed && aimed.long > 0 && i >= aimed.from && i < aimed.from + aimed.long, hit = aimed?.place === i;
+      A.y += ((joins && there ? 0.16 + aimed.long * 0.065 : 0) - A.y) * Math.min(1, dt * 14);
+      A.z += ((hit ? 1 : 0) - A.z) * Math.min(1, dt * 20);
+    });
+  }
+  /** A new log bobs up and nudges its neighbours, one it hits goes under in pieces, and a full dam is swept away. */
+  layLog(x: number, l: Lay): void {
+    const w = this.river;
+    if (!w) return;
+    const y = RIVER.level;
+    this.splashes.push({ x, y, age: 0 });
+    this.burst(x, y + 0.1, 16, 2.6, 5);
+    if (!l.long) this.burst(l.place + 0.5, y, 26, 3.2, 3);
+    w.places[l.place + 1]!.x = 0;
+    for (let i = l.from; i < l.from + l.long; i++) if (i !== l.place) w.places[i + 1]!.w = -0.07;
+    if (l.long > 1) for (let i = l.from; i < l.from + l.long; i++) this.burst(i + 0.5, y + 0.2, 3 + l.long * 2, 1.6 + l.long * 0.35, 4);
+    if (!l.full) return;
+    w.sweep = 0;
+    for (let i = 0; i < RIVER.logs; i++) this.burst(i + 0.5, y + 0.2, 16, 5.5, i % 2 ? 5 : 3);
+  }
+  /** A small planet, and around it the rings a pass has to reach. Each one lights up when the aimed shot would touch it. */
+  private spinPlanet(how: Flyby) {
+    const SIZE = 5, R = PLANET_RADIUS, all = new THREE.Group();
+    // lit: how brightly each ring glows, nearest first, and how much of the whole picture shows. danger: the aimed shot would crash
+    const lights = uniform(new THREE.Vector4()), danger = uniform(0), cloud = uniform(new THREE.Vector3()), haze = uniform(new THREE.Vector3());
+    const q = uv().sub(0.5).mul(SIZE), d = length(q), turn = atan(q.y, q.x).add(d.mul(1.9)).add(time.mul(0.16));
+    // Dust circles in, so the pull can be seen. It is read off a circle in the noise, which has no seam
+    const dust = noise(vec2(cos(turn), sin(turn)).mul(0.3).add(d.mul(0.05).add(time.mul(0.01)))).r.sub(0.45).max(0).mul(smoothstep(2.3, 1.1, d)).mul(smoothstep(0.7, 1.15, d)).mul(0.5);
+    let glow: any = mix(haze, vec3(0.6, 0.85, 1), 0.5).mul(dust).add(haze.mul(exp(d.sub(R).max(0).mul(-16))).mul(0.3)).add(vec3(1.3, 0.05, 0.02).mul(exp(d.sub(R).max(0).mul(-4.5))).mul(danger));
+    const edges = [R, ...how.bands.map(([gap]) => R + gap)];
+    DARES.forEach((c, i) => {
+      const on = [lights.x, lights.y, lights.z][i]!, inner = edges[i]!, outer = edges[i + 1]!;
+      const fill = smoothstep(inner - 0.008, inner + 0.008, d).mul(smoothstep(outer + 0.008, outer - 0.008, d)), line = smoothstep(0.024, 0.006, abs(d.sub(outer)));
+      // When one of them is lit or a crash looms, the others step back
+      const back = max(max(max(lights.x, lights.y), lights.z), danger).clamp(0, 1).mul(on.clamp(0, 1).oneMinus()).mul(-0.7).add(1);
+      glow = glow.add(vec3(...c).mul(fill.mul(on.mul(0.5).add(0.035)).add(line.mul(on.mul(0.6).add(0.32)))).mul(back));
+    });
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), material({ colorNode: glow.mul(lights.w) }, ADD));
+    halo.position.z = -0.4;
+    halo.renderOrder = -0.4;
+    // The sky behind it is darker, or the rings would be lost over a bright cloud
+    const shade = new THREE.Mesh(halo.geometry, material({ colorNode: vec3(0.004, 0.008, 0.018), opacityNode: smoothstep(2.1, 0.75, d).mul(0.72).mul(lights.w) }));
+    shade.position.z = -0.5;
+    shade.renderOrder = -0.5;
+    // Bands of cloud that drift round a ball lit from one side
+    const p = uv().sub(0.5).mul(2.2), nn = dot(p, p), nz = pow(max(nn.oneMinus(), 0), 0.5), N = vec3(p, nz);
+    const lat = p.y.mul(0.93).sub(p.x.mul(0.36)), lon = atan(p.x.mul(0.93).add(p.y.mul(0.36)), nz.add(0.001));
+    const swirl = noise(vec2(lon.mul(0.11).add(time.mul(0.012)), lat.mul(0.34))).r.sub(0.5), fine = noise(vec2(lon.mul(0.2).add(time.mul(0.012)), lat.mul(0.9).add(swirl.mul(0.2)))).g;
+    const base = mix(cloud, haze, smoothstep(-0.5, 0.6, sin(lat.mul(8.5).add(swirl.mul(7))))).mul(fine.mul(0.8).add(0.55));
+    const day = clamp(dot(N, normalize(this.tints.light)), 0, 1), rim = pow(nz.oneMinus(), 2.5);
+    const face = base.mul(day.mul(1.05).add(0.03)).add(haze.mul(rim).mul(day.mul(0.5).add(0.08))).add(vec3(1.6, 0.08, 0.03).mul(danger).mul(rim.mul(0.9).add(0.12)));
+    const body = new THREE.Mesh(new THREE.PlaneGeometry(R * 2.2, R * 2.2), material({ colorNode: face, opacityNode: smoothstep(1.015, 0.985, pow(nn, 0.5)).mul(lights.w) }));
+    body.position.z = -0.3;
+    body.renderOrder = 0.4;
+    all.add(shade, halo, body);
+    all.traverse((o) => (o.frustumCulled = false));
+    all.visible = false;
+    this.scene.add(all);
+    return { all, body, lights, danger, cloud, haze, flash: [0, 0, 0], jolt: { x: 0, y: 0 } };
+  }
+  /** dare: which ring the aimed shot would reach, nearest first. 3 is none, -1 a crash, and null means nobody is aiming. */
+  drawPlanet(p: Planet | null, dare: number | null, dt: number): void {
+    const w = this.world;
+    if (!w) return;
+    const L = w.lights.value, pop = Math.min(1, this.born / 0.3);
+    if (p && this.born <= dt * 2) L.w = 0;
+    L.w += ((p ? 1 : 0) - L.w) * Math.min(1, dt * (p ? 14 : 8));
+    w.all.visible = L.w > 0.01;
+    for (const [i, k] of (['x', 'y', 'z'] as const).entries()) {
+      w.flash[i]! *= Math.exp(-dt * 3.4);
+      L[k] = Math.max(w.flash[i]!, L[k] + ((dare === i ? 1 : 0) - L[k]) * Math.min(1, dt * 20));
+    }
+    w.danger.value += ((dare === -1 ? 0.75 + Math.sin(this.born * 11) * 0.25 : 0) - w.danger.value) * Math.min(1, dt * 16);
+    if (!p) return;
+    const [a, b] = WORLDS[Math.floor(p.x * 97 + p.y * 53) % WORLDS.length]!, { jolt } = w;
+    w.cloud.value.set(...a);
+    w.haze.value.set(...b);
+    jolt.x *= Math.exp(-dt * 7);
+    jolt.y *= Math.exp(-dt * 7);
+    w.all.position.set(p.x + jolt.x, p.y + jolt.y, 0);
+    w.body.scale.setScalar(0.7 + 0.3 * pop);
+  }
+  /** The ball has come close enough for this ring. */
+  graze(ring: number, x: number, y: number): void {
+    if (!this.world) return;
+    this.world.flash[ring] = 1.7;
+    this.burst(x, y, 10 + (2 - ring) * 10, 1.6 + (2 - ring) * 0.7, ring === 1 ? 4 : 0);
+  }
+  /** The ball hits the planet, and dust flies up. */
+  crashInto(x: number, y: number, speed: number): void {
+    const w = this.world;
+    if (!w) return;
+    const dx = w.all.position.x - x, dy = w.all.position.y - y, d = Math.hypot(dx, dy) || 1, push = Math.min(0.12, speed * 0.012);
+    Object.assign(w.jolt, { x: (dx / d) * push, y: (dy / d) * push });
+    w.danger.value = 1.6;
+    this.burst(x, y, 20 + Math.round(speed * 2), 1.6 + speed * 0.22);
+  }
   private clearSky(): void {
     const h = this.heavens!;
     h.all.visible = false;
@@ -1128,6 +1317,11 @@ export class Court {
     if (this.flat) {
       this.orb.scale.multiply(FLAT);
       this.orb.rotation.set(0.34, this.spin * 2.4, 0.1, 'ZXY');
+    } else if (this.faces.satellite.visible) {
+      const [a, c] = this.trail.slice(-2);
+      if (!flying) this.heading += (2.5 - this.heading) * Math.min(1, dt * 10);
+      else if (a && c && a.x !== c.x) this.heading = Math.atan2(c.y - a.y, c.x - a.x);
+      this.orb.rotation.set(this.spin * 0.7, 0, this.heading, 'ZYX');
     } else if (this.upright) this.orb.rotation.set(0.12, -0.5, this.spin, 'ZXY');
     else this.orb.rotation.set(0.45, 0.5, this.spin, 'ZXY');
     const heat = 1 + Math.min(streak, 6) * 0.35, wide = this.ballSize / 0.3;

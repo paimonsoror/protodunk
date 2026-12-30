@@ -1,7 +1,8 @@
 import { MAX_STRINGS } from './constants.ts';
+import type { Flyby } from './planet.ts';
 import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -76,10 +77,14 @@ export interface BallTraits {
   readonly knocks?: number;
   /** What the shot that knocks the ring down the hole is multiplied by. */
   readonly potPay?: number;
+  /** Every make drops a log into the river below. What the shot is multiplied by when it hits a log, lands alone, joins up two, three and so on. */
+  readonly logs?: readonly number[];
   /** How hard the wind over this sky pushes it, set by the round. */
   readonly breeze?: number;
   /** Thrown as a volley: one pull for each weight, then they all leave together. */
   readonly volley?: readonly number[];
+  /** A small planet on the way pulls it. The closer it passes without a crash, the more the shot pays. */
+  readonly flyby?: Flyby;
   readonly twin?: boolean;
   readonly cuts?: boolean;
   readonly renews?: boolean;
@@ -286,6 +291,11 @@ export const BALLS: readonly Ball[] = [
     "Strings move the moon. Leap onto the sun: up to ×12", "Short leaps pay little. Leap too far and it starts over", { eclipse: { edge: 2, leap: [1, 2, 3, 5, 8, 12] } }),
   ball("Snowglass", "Weavers", "prototype", [2, 2], ["#cdeeff", "#2a86c8", "snow", 0.24],
     "Freezes strings. Smash a frozen one to triple the shot", "Smashed strings are gone, so the sky starts again", { frosts: 3 }),
+  ball("Sputnik", "Weavers", "prototype", [4, 3], ["#c9ced8", "#ff5a4d", "satellite", 0.2],
+    "Skim past the planet. The closer, the more: up to ×8", "It bends your arc, and a crash ruins most shots",
+    { radius: 0.2, bounce: 0.2, flyby: { pull: 12, bands: [[0.15, 8], [0.35, 3], [0.7, 2]] } }),
+  ball("Beaver", "Weavers", "prototype", [13, 0], ["#8a5a34", "#e9c496", "beaver", 0.12],
+    "Drops logs below the ring. Joined logs pay up to ×18", "Hit a log and it snaps. A log on its own pays little", { noString: true, logs: [1, 1, 3, 5, 8, 12, 18] }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],

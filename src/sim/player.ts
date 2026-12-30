@@ -3,6 +3,7 @@ import { cover } from './eclipse.ts';
 import type { Ball } from './balls.ts';
 import { turn, type Board } from './board.ts';
 import { arrive, arriveStraight, fly, landing, MOST_BOUNCES, type Arrival } from './flight.ts';
+import { passPay } from './planet.ts';
 import { RINGS, type RingId } from './rings.ts';
 import { forecast } from './bolts.ts';
 import { gapTo, trail } from './rocks.ts';
@@ -29,6 +30,8 @@ export interface Plan {
   top: number;
   /** Floor bounces on the way. */
   bounces: number;
+  /** The room it leaves to a planet on the way. */
+  near?: number;
   /** Seconds in the air. Long bounced throws magnify any slip of the hand. */
   time: number;
   /** Skips off strings on the way, and how often an arc like it goes in. Only for a ball that skips. */
@@ -47,8 +50,8 @@ function judge(r: Round, vx: number, vy: number, a: Arrival, bounces = 0): Plan 
   if (b.spin) steep = Math.abs(steep);
   const ring = RINGS[b.ring];
   if (steep < (ring.wall ? 0.76 : 0.15)) return null;
-  const bonus = (a.top > HIGH_ARC + 0.1 ? HIGH_BONUS : 1) * (Math.abs(vx) > FAST_THROW + 0.2 ? FAST_BONUS : 1) * (a.banked ? BANK_BONUS : 1) * (bounces ? (ball.dribble?.[bounces - 1] ?? 1) : 1);
-  return { vx, vy, bonus, banked: a.banked, top: a.top, bounces, time: a.time, crossed: 0, threads: false, room: RING_RADIUS * ring.size * steep - ball.radius };
+  const bonus = (a.top > HIGH_ARC + 0.1 ? HIGH_BONUS : 1) * (Math.abs(vx) > FAST_THROW + 0.2 ? FAST_BONUS : 1) * (a.banked ? BANK_BONUS : 1) * (bounces ? (ball.dribble?.[bounces - 1] ?? 1) : 1) * (a.near === undefined ? 1 : passPay(ball.flyby!, a.near));
+  return { vx, vy, bonus, banked: a.banked, top: a.top, bounces, time: a.time, crossed: 0, threads: false, ...(a.near !== undefined && { near: a.near }), room: RING_RADIUS * ring.size * steep - ball.radius };
 }
 
 /** Finds a throw that reaches the ring off the panel for a given upward speed. */
@@ -78,10 +81,10 @@ function solveBank(r: Round, vy: number, rising: boolean): Plan | null {
 }
 
 /** Finds the sideways speed that lands in the centre of the ring for a given upward speed. */
-function solve(r: Round, vy: number): Plan | null {
+function solve(r: Round, vy: number, start = 1): Plan | null {
   const { ball, board: b } = r;
   const g = GRAVITY * ball.gravity;
-  let vx = ((b.tx - b.ox) * g) / (vy + Math.sqrt(Math.max(vy * vy - 2 * g * (b.ty - b.oy), 0.01)));
+  let vx = (start * (b.tx - b.ox) * g) / (vy + Math.sqrt(Math.max(vy * vy - 2 * g * (b.ty - b.oy), 0.01)));
   for (let k = 0; k < 8; k++) {
     const a = arrive(ball, b, vx, vy);
     if (!a) return null;
@@ -204,6 +207,17 @@ export function options(r: Round, tries = 18): Plan[] {
     countCrossed(r, p);
     found.push(p);
   }
+  // A planet bends arcs so far that the usual first guess often hits it, and there can be a way in on each side of it
+  for (let i = 0; b.planet && i < tries; i++) {
+    const vy = low * 0.75 + ((high - low * 0.75) * i) / (tries - 1), ways: Plan[] = [];
+    for (const start of [0.7, 0.85, 1, 1.15, 1.3]) {
+      const p = solve(r, vy, start);
+      if (!p || [...found, ...ways].some((q) => Math.abs(q.vx - p.vx) + Math.abs(q.vy - p.vy) < 0.15)) continue;
+      countCrossed(r, p);
+      ways.push(p);
+    }
+    found.push(...ways);
+  }
   for (let i = 0; b.panel && i < tries * 2; i++) {
     const p = solveBank(r, low + ((high - low) * (i >> 1)) / (tries - 1), i % 2 === 1);
     if (!p) continue;
@@ -299,6 +313,10 @@ function position(r: Round, to: Roll | null): number {
   return LOOKS_AHEAD * chance * (r.ball.makePoints + 1.5 * r.ball.stringPoints) * (r.ball.potPay! - 1);
 }
 
+/** Passing a planet with less room than this is a gamble. A guess about people. */
+const SWERVE = 0.3;
+/** What one more log in the river is worth to later throws, in plain shots, and one fewer costs. A guess about people. */
+const A_LOG = 0.4;
 /** How much a better sky for the next bolt is worth next to points now. */
 const WAITS = 1.4;
 const skipPay = (ball: Ball, p: Plan): number => (ball.skims ? ball.skims.pay[Math.min(p.skips ?? 0, ball.skims.pay.length - 1)]! : 1);
@@ -309,13 +327,16 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p);
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p);
   // Each frozen string on the way multiplies the shot
   const icePay = (p: Plan) => {
     let pay = 1;
     if (r.ice.length) for (const h of r.foresee(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE)).seen) if (r.ice.includes(h.id)) pay *= r.ball.frosts!;
     return pay;
   };
+  // The guide shows where each arc would drop its log
+  const lays = new Map(r.ball.logs ? all.map((p) => [p, r.splash(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE))!]) : []);
+  const logPay = (p: Plan) => (lays.size ? r.ball.logs![lays.get(p)!.long]! + (lays.get(p)!.long ? A_LOG : -A_LOG) : 1);
   const moonPay = (p: Plan) => {
     const covered = r.moon ? cover(r.moon, p.crossed) : 0;
     return covered === 2 ? r.ball.eclipse!.leap[p.crossed]! : covered ? r.ball.eclipse!.edge : 1;
@@ -334,8 +355,8 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   // The longer a ball hangs in the wind, the more a wrong guess about it costs
   const slip = MISREAD * 0.65 * Math.abs(r.ball.breeze ?? 0);
   for (const p of all) {
-    const chance = p.chance ?? (r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / (0.4 + slip * p.time * p.time))) * (p.bounces ? BOUNCED_CHANCE / p.time : 1));
-    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * (pays(p) * rng.range(0.95, 1.05) + leaves(r, p) + (r.hole ? position(r, rolls.get(p)!) : 0) + (bolts ? (WAITS * bolts.get(p)!.gain) / RINGS[r.board.ring].bonus : 0)) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0) - (r.ball.skims || bolts ? (1 - chance) * atStake(r) : 0);
+    const chance = p.chance ?? (r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / (0.4 + slip * p.time * p.time))) * (p.bounces ? BOUNCED_CHANCE / p.time : 1) * (p.near === undefined ? 1 : Math.min(1, (p.near + 0.05) / SWERVE)));
+    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * (pays(p) * rng.range(0.95, 1.05) + leaves(r, p) + (r.hole ? position(r, rolls.get(p)!) : 0) + (bolts ? (WAITS * bolts.get(p)!.gain) / RINGS[r.board.ring].bonus : 0)) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0) - (r.ball.skims || r.ball.flyby || bolts ? (1 - chance) * atStake(r) : 0);
     if (worth > top) {
       top = worth;
       best = p;
