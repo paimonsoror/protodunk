@@ -47,6 +47,8 @@ function swatch(b: Ball): string {
     band: `linear-gradient(${a} 38%,${c} 38% 62%,${a} 62%)`,
     chevrons: `linear-gradient(45deg,#0000 38%,${c} 38% 47%,#0000 47% 55%,${c} 55% 64%,#0000 64%) 0 0/50% 100% no-repeat,linear-gradient(-45deg,#0000 38%,${c} 38% 47%,#0000 47% 55%,${c} 55% 64%,#0000 64%) 100% 0/50% 100% no-repeat,${a}`,
     eight: `radial-gradient(circle at 50% 41%,#0000 4%,${a} 6% 10.5%,#0000 12.5%),radial-gradient(circle at 50% 60%,#0000 6%,${a} 8% 13.5%,#0000 15.5%),radial-gradient(circle at 50% 51%,${c} 39%,#0000 42%),${a}`,
+    snow: `url('data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100"><g fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round">${Array.from({ length: 6 }, (_, i) => `<path transform="rotate(${i * 60})" d="M0 0V-36M-10 -29L0 -19L10 -29"/>`).join('')}</g></svg>`)}') center/100% 100%,${a}`,
+    eclipse: `radial-gradient(circle at 69% 30%,#fff3d6 5%,#0000 18%),radial-gradient(circle,#0000 38%,${c} 46% 51%,#0000 66%),${a}`,
     starfish: `url('data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100"><path d="M${Array.from({ length: 10 }, (_, i) => { const t = (i * Math.PI) / 5, m = i % 2 ? 14 : 36; return `${(Math.sin(t) * m).toFixed(1)} ${(-Math.cos(t) * m).toFixed(1)}`; }).join('L')}Z" fill="${c}" stroke="${c}" stroke-width="7" stroke-linejoin="round"/></svg>`)}') center/100% 100%,${a}`,
     bolt: `linear-gradient(118deg,#0000 45%,${c} 46% 55%,#0000 56%) 50% 24%/52% 42% no-repeat,linear-gradient(118deg,#0000 45%,${c} 46% 55%,#0000 56%) 50% 76%/52% 42% no-repeat,linear-gradient(${c},${c}) 52% 50%/38% 8% no-repeat,${a}`,
     stone: `linear-gradient(-14deg,#0000 46%,${c} 49% 57%,#0000 60%),${a}`,
@@ -235,14 +237,14 @@ export class Ui {
     const { ball } = r;
     if (ball.bands && !e.trick) return this.say('Dark sky', 'No points. You just used that band', at);
     if (ball.brim && !e.trick) return this.say('Spilt', 'No points. Too many drops', at);
-    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : ball.puffs ? 'size' : ball.windy ? 'wind' : ball.brim ? 'full bowl' : ball.bands ? 'aurora' : ball.volley ? 'all three' : ball.stars ? `${ball.stars.indexOf(e.trick)} strings in the star` : ball.current ? `${ball.current.indexOf(e.trick) + 1} ${e.trick > 3 ? 'strings' : 'string'} in the bolt` : ball.knocks ? 'black hole' : ball.skims ? (r.skips.length > 1 ? `${r.skips.length} skips` : 'one skip') : ball.straight ? `${r.glances} bounces` : 'called it';
+    const trick = ball.dribble ? 'off the floor' : ball.buzzer ? 'shot clock' : ball.puffs ? 'size' : ball.windy ? 'wind' : ball.brim ? 'full bowl' : ball.bands ? 'aurora' : ball.volley ? 'all three' : ball.frosts ? `${r.smashed} frozen ${r.smashed === 1 ? 'string' : 'strings'} smashed` : ball.eclipse ? (r.leapt?.covered === 2 ? `leap of ${r.leapt.steps} onto the sun` : 'edge of the sun') : ball.stars ? `${ball.stars.indexOf(e.trick)} strings in the star` : ball.current ? `${ball.current.indexOf(e.trick) + 1} ${e.trick > 3 ? 'strings' : 'string'} in the bolt` : ball.knocks ? 'black hole' : ball.skims ? (r.skips.length > 1 ? `${r.skips.length} skips` : 'one skip') : ball.straight ? `${r.glances} bounces` : 'called it';
     const lost = ball.brim ? e.crossed - r.drops : 0;
     // The way the guide showed is only kept by a clean shot
     const veered = !!ball.knocks && e.grade === 'rim' && !!r.sent && !r.roll?.potted && !!r.knock(Math.round(r.sent.vx * AIM_SCALE), Math.round(r.sent.vy * AIM_SCALE))?.potted;
     const extra = [veered ? 'the rim knocked the ring off course' : '', r.slammed && e.grade !== 'rim' && r.streak ? 'streak saved' : '', lost > 0 ? `${lost} ${lost === 1 ? 'drop' : 'drops'} lost off the rim` : '', ball.puffs && e.grade === 'rim' && r.trick > 1.5 ? 'off the rim, no size bonus' : '', e.trick > 1 ? `${trick} ×${Math.round(e.trick * 100) / 100}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? `knot ×${KNOT_BONUS}` : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', r.board.brave ? `harder ring ×${BRAVE_BONUS[r.mode]}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
     // A volley lands in quick succession, so the words count it up
     const landed = r.volley.filter((f) => f.state === 'in').length;
-    const title = ball.volley && e.trick > 1 ? `All three! ${number.format(r.haul)}` : landed > 1 ? `Two in ${number.format(r.haul)}` : `${e.buzzer ? 'Buzzer beater' : r.slammed && e.grade !== 'rim' ? 'Slam dunk' : r.roll?.potted ? 'Potted!' : ball.current && e.trick > 1 ? 'Lightning!' : ball.stars && e.trick >= ball.stars[ball.stars.length - 1]! ? 'Full star!' : GRADES[e.grade]} ${number.format(e.points)}${e.saved ? ' saved' : ''}`;
+    const title = ball.volley && e.trick > 1 ? `All three! ${number.format(r.haul)}` : landed > 1 ? `Two in ${number.format(r.haul)}` : `${e.buzzer ? 'Buzzer beater' : r.slammed && e.grade !== 'rim' ? 'Slam dunk' : r.roll?.potted ? 'Potted!' : ball.current && e.trick > 1 ? 'Lightning!' : r.leapt?.covered === 2 ? 'Eclipse!' : r.smashed > 1 ? 'Shattered!' : ball.stars && e.trick >= ball.stars[ball.stars.length - 1]! ? 'Full star!' : GRADES[e.grade]} ${number.format(e.points)}${e.saved ? ' saved' : ''}`;
     this.say(title, extra, at);
   }
   /** A label that stays by the ball: what a shot is worth right now, or what the pig is holding. */
@@ -344,7 +346,7 @@ export class Ui {
       ['Swishes', String(s.swishes)],
       ['Best streak', String(s.bestStreak)],
       ['Knots', String(s.knots)],
-      r.ball.tap === 'slam' ? ['Slams', String(s.slams)] : r.ball.fattens ? ['Smashed', String(s.smashes)] : r.ball.knocks ? ['Potted', String(s.potted)] : r.ball.current ? ['Lightning', String(s.strikes)] : r.ball.stars ? ['Stars', String(s.starred)] : r.ball.skims ? ['Skips', String(s.skips)] : ['Bank shots', String(s.banks)],
+      r.ball.tap === 'slam' ? ['Slams', String(s.slams)] : r.ball.fattens ? ['Smashed', String(s.smashes)] : r.ball.knocks ? ['Potted', String(s.potted)] : r.ball.current ? ['Lightning', String(s.strikes)] : r.ball.stars ? ['Stars', String(s.starred)] : r.ball.eclipse ? ['Eclipses', String(s.eclipses)] : r.ball.frosts ? ['Ice smashed', String(s.shattered)] : r.ball.skims ? ['Skips', String(s.skips)] : ['Bank shots', String(s.banks)],
       ['High arcs', String(s.highs)],
       ['Fast shots', String(s.fasts)],
       ['Most strings', String(s.mostCrossed)],

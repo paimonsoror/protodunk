@@ -6,6 +6,7 @@ import { BALLS } from '../sim/balls.ts';
 import { bounceOffPanel } from '../sim/panel.ts';
 import { BRAVE_BONUS, AIM_SCALE, EDGES, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
 import { marks, type Mark } from '../sim/marks.ts';
+import { cover } from '../sim/eclipse.ts';
 import type { Star } from '../sim/stars.ts';
 import { sides, strikePay, wire } from '../sim/storm.ts';
 import { beamOut, bounceOffFloor, fly, glance } from '../sim/flight.ts';
@@ -49,6 +50,8 @@ const HINTS = {
   hammer: 'Tap to raise the hammer, then hit the rim to get paid',
   rim: 'Hit the gold rim. A swish pays nothing',
   wire: 'Link the cloud to the mast with your strings',
+  ice: 'Cross a string to freeze it, and again to smash it',
+  moon: 'Strings move the moon. Land it on the sun',
   star: 'Fly through a star. More strings in it pay more',
   higher: 'The cloud needs a string too. Throw higher',
   lower: 'The mast needs a string too. Throw lower',
@@ -58,7 +61,7 @@ const HINTS = {
 /** A bolt only counts as within reach if the arc for it has at least this much room in the ring. */
 const EASY_ROOM = 0.2;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'wire', 'higher', 'lower', 'pot'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'ice', 'wire', 'higher', 'lower', 'pot'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -104,6 +107,10 @@ export class Game {
   /** The skips the aimed throw would make, and the pull they were worked out for. */
   private skipsAhead: Mark[] = [];
   private skipsAt = '';
+  /** What the aimed shot would do to the ice. */
+  private cold: { smash: number; freeze: number; past: number } | null = null;
+  /** How many steps the aimed shot would move the moon. */
+  private leap = 0;
   /** The star the aimed shot would fly through. */
   private starAimed: Star | null = null;
   /** A bigger star it would only brush past. */
@@ -325,7 +332,10 @@ export class Game {
     const charge = pull && r.phase === 'aim' && r.storm ? this.readCharge(pull) : null;
     this.lookForBolt();
     court.drawStorm(over ? null : r.storm, charge?.side ?? 0, charge?.way ?? null, this.boltNear && r.phase === 'aim', still);
-    court.drawStrings(over ? [] : r.strings, still, !!pull && r.phase === 'aim', (h) => r.atRisk(h), this.readSides());
+    // The bowl shows what the aimed shot would add, the sky which band it would peak in, and strings whether they would freeze or break, so nobody has to guess
+    const ahead = (r.ball.brim || r.ball.bands || r.stars.length || r.moon || r.ball.frosts) && pull && r.phase === 'aim' ? r.foresee(pull.x, pull.y) : null, adds = ahead && ahead.crossed;
+    this.cold = r.ball.frosts && ahead ? { smash: [...ahead.seen].filter((h) => r.ice.includes(h.id)).length, freeze: [...ahead.seen].filter((h) => !r.ice.includes(h.id)).length, past: ahead.brushed.length } : null;
+    court.drawStrings(over ? [] : r.strings, still, !!pull && r.phase === 'aim', (h) => r.atRisk(h), this.readSides(), r.ball.frosts ? (h) => ({ frozen: r.ice.includes(h.id), glow: ahead?.seen.has(h) ? 1 : ahead?.brushed.includes(h) ? 0.35 : 0 }) : null);
     court.drawRing(r.board, still, this.snapRing);
     // The ring's own way and where it would stop, so the leave can be planned. It is drawn wherever the shot is aimed, in or out
     const knock = pull && r.phase === 'aim' ? r.knock(pull.x, pull.y) : null;
@@ -337,11 +347,11 @@ export class Game {
     const flying = (r.phase === 'fly' || r.phase === 'after') && !r.gone;
     if (r.ball.volley && !over) this.drawVolley(pull, still, k);
     else court.drawBall(x, y, r.phase === 'aim' ? 0 : r.body.vx, still, flying, r.streak, r.ball.radius, r.swollen);
-    // The bowl shows what the aimed shot would add, and the sky which band it would peak in, so nobody has to guess
-    const ahead = (r.ball.brim || r.ball.bands || r.stars.length) && pull && r.phase === 'aim' ? r.foresee(pull.x, pull.y) : null, adds = ahead && ahead.crossed;
     court.drawStars(over ? [] : r.stars, ahead?.star ?? null, ahead?.near ?? null, r.taken, r.strings.length >= r.ball.maxStrings ? r.strings[0]! : null, still);
     this.starAimed = ahead?.star ?? null;
     this.starNear = ahead?.near ?? null;
+    this.leap = r.moon ? (adds ?? 0) : 0;
+    court.drawMoon(over ? null : r.moon, this.leap, r.moon ? cover(r.moon, this.leap) : 0, !!pull && r.phase === 'aim', still);
     const band = r.ball.bands && ahead ? r.band(ahead.top) : -1;
     court.drawBands(r.ball.bands && !over ? r.glow : null, r.bandEdges, BRIGHTEST, band, still);
     this.ui.bands(r.ball.bands && this.mode === 'play' ? r.glow : null, this.inReach, band, (i) => this.stage.toScreen(12.1, [5, 6.2, 7.35][i]!));
@@ -410,6 +420,13 @@ export class Game {
       // The star an aimed shot takes, else one it only just misses, else the biggest there is
       const star = this.starAimed ?? this.starNear ?? r.stars[0]!, pay = r.ball.stars![star.strings.length]!;
       this.ui.tag(`${this.starAimed ? 'Star ' : this.starNear ? 'Just past ' : ''}×${pay}`, this.stage.toScreen(star.x, star.y > 6.7 ? star.y - 0.8 : star.y + 0.8), this.starAimed ? 1 + pay / 40 : 0.85);
+    } else if (r.ball.frosts && live && r.phase === 'aim' && (r.ice.length || this.cold?.freeze)) {
+      const c = this.cold, times = c?.smash ? r.ball.frosts ** c.smash : 1;
+      this.ui.tag(c?.smash ? `Smash ${c.smash} ×${times}` : c?.freeze ? `Freeze ${c.freeze}${c.past ? ', just past ice' : ''}` : c?.past ? 'Just past the ice' : `${r.ice.length} frozen`, this.stage.toScreen(x, y - r.ball.radius - 0.55), c?.smash ? 1 + Math.min(0.4, c.smash * 0.12) : 0.9);
+    } else if (r.moon && live && r.phase === 'aim' && court.moonUp(r.moon)) {
+      // Under the sun when the shot would reach it, else under where it would leave the moon
+      const steps = this.leap, covers = cover(r.moon, steps), to = r.moon.left - steps, at = court.moonSpot(covers ? 0 : Math.max(0, to)), { edge, leap } = r.ball.eclipse!;
+      this.ui.tag(covers === 2 ? `Eclipse ×${leap[steps]}` : covers ? `Edge ×${edge}` : to < 0 ? 'Too far, new moon' : `${to} to go`, this.stage.toScreen(at.x, at.y - 0.72), covers === 2 ? 1 + leap[steps]! / 30 : covers ? 1 : 0.85);
     } else if (r.storm && live && r.phase === 'aim' && (this.boltNear || (this.charge?.way && this.aim.pull?.live))) {
       const aimed = this.aim.pull?.live && this.charge?.way ? this.charge.times : 0;
       const { cloud } = r.storm, { tx, ty } = r.board, under = Math.abs(tx - cloud.x) < 2.2 && cloud.y - ty < 2.7;
@@ -561,6 +578,8 @@ export class Game {
         else if (round.ball.bands) this.hint('bands');
         else if (round.ball.tap === 'slam') this.hint('slam');
         else if (round.stars.length) this.hint('star');
+        else if (round.moon && round.strings.length) this.hint('moon');
+        else if (round.ball.frosts && round.strings.length) this.hint('ice');
         else if (round.storm) this.hintStorm();
         else if (round.ball.skims && round.strings.length) this.hint('skip');
         else if (round.hole) this.hint('pot');
@@ -818,6 +837,36 @@ export class Game {
         }
         buzz(6 + e.size * 5);
         this.finishHint('star');
+        break;
+      case 'crack':
+        court.crack(e.id, e.x, e.y);
+        if (live) audio.crack(e.count);
+        buzz(12);
+        break;
+      case 'ice':
+        if (e.smashed.length) {
+          court.shatter(e.smashed, stage.calm);
+          stage.kick(0.04 * e.smashed.length, -0.06 * e.smashed.length);
+          buzz([16, 24, 20 + e.smashed.length * 22]);
+          this.finishHint('ice');
+        }
+        if (live) {
+          if (e.smashed.length) audio.shatter(e.smashed.length);
+          if (e.frozen) audio.frost(e.frozen);
+          log('ice', { frozen: e.frozen, smashed: e.smashed.length });
+        }
+        break;
+      case 'moon':
+        court.moveMoon(e.from, e.from - e.steps, e.covered);
+        if (e.covered === 2) stage.kick(0, -0.06 * e.steps);
+        if (live && e.steps) {
+          audio.moon(e.steps, e.covered);
+          log('moon', { from: e.from, steps: e.steps, covered: e.covered });
+        }
+        if (e.covered === 2) {
+          buzz([20, 40, 40 + e.steps * 20]);
+          this.finishHint('moon');
+        }
         break;
       case 'lightning': {
         const n = e.burnt.length;

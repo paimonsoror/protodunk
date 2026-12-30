@@ -1,4 +1,5 @@
 import { AIM_SCALE, BANK_BONUS, BEAM_SPEED, BRAVE_BONUS, EDGES, FAST_BONUS, FAST_THROW, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
+import { cover } from './eclipse.ts';
 import type { Ball } from './balls.ts';
 import { turn, type Board } from './board.ts';
 import { arrive, arriveStraight, fly, landing, MOST_BOUNCES, type Arrival } from './flight.ts';
@@ -308,7 +309,17 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1);
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p);
+  // Each frozen string on the way multiplies the shot
+  const icePay = (p: Plan) => {
+    let pay = 1;
+    if (r.ice.length) for (const h of r.foresee(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE)).seen) if (r.ice.includes(h.id)) pay *= r.ball.frosts!;
+    return pay;
+  };
+  const moonPay = (p: Plan) => {
+    const covered = r.moon ? cover(r.moon, p.crossed) : 0;
+    return covered === 2 ? r.ball.eclipse!.leap[p.crossed]! : covered ? r.ball.eclipse!.edge : 1;
+  };
   // The guide shows the star each arc would fly through
   const stars = new Map(r.ball.stars ? all.map((p) => [p, r.ball.stars![r.foresee(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE)).star?.strings.length ?? 0]!]) : []);
   const bolts = r.storm ? forecast(r, all) : null;

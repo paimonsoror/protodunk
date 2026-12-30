@@ -52,19 +52,19 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 - Two modes: 75 seconds, and 5 balls
 - Rematch: the same rings with another ball
-- 26 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
+- 28 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
 - Special shots: bank, high arc, fast
-- Weather for Dandelion, rock fields for Probe, water for Fishbowl, three bands of light for Aurora, a black hole for Eight ball, a storm for Live wire and stars for Starfish
+- Weather for Dandelion, rock fields for Probe, water for Fishbowl, three bands of light for Aurora, a black hole for Eight ball, a storm for Live wire, stars for Starfish, a moon for Eclipse and ice for Snowglass
 - Challenge links that carry a full round, with no server
 - Stardust and Ember Dust skies, all sound made in code, vibration on Android
 - Pause when the game loses focus, touch cancelling, safe areas, reduced motion
-- `?tune` for feel settings and frame times, `?all` for all 79 balls, `?webgl` for the older graphics path
+- `?tune` for feel settings and frame times, `?all` for all 81 balls, `?webgl` for the older graphics path
 
 ## Checked
 
 | Check | Result |
 | --- | --- |
-| 191 tests of the rules and the picture quality control | Pass |
+| 198 tests of the rules and the picture quality control | Pass |
 | Fishbowl's and Aurora's previews against what then happened, simulated | Right on all but 1 of 12,714 Fishbowl shots and all 1,106 Aurora shots. In the one miss the ball brushed a raised edge too softly to count as a rim hit, but enough to reach one more string |
 | Eight ball's roll and Pebble's skips against what the guide showed, simulated and by touch | Right on every clean shot: 4,664 rolls in simulation, and every roll and skip in a touch test |
 | Live wire's bolt against what the guide showed, simulated and by touch | Right on all 4,954 makes on still rings, rim shots included, and 274 of 275 on spinning ones. Right on every throw of a touch test |
@@ -88,6 +88,8 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Magpie's ghost ring is clear on a small screen
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
+- Snowglass on a real phone: whether a typical round pays enough, since half of the points come from one shot
+- Eclipse on a real phone: whether planning the last leap is clear, and whether the first throws still feel slow. There are few strings to cross then, so the first moon starts nearer
 - Starfish on a real phone: whether there is enough to decide, since the playtester agent found the best shot obvious on about half of its throws, and whether missing a star but scoring feels fair
 - Live wire with more players, and whether the sky stays readable with five glowing strings. The owner says it "plays really nicely", and likes the lightning and the chance to score extra. In the first logged round three easy bolts were passed up, which is why the game now says when one is within reach. Its scores swing a lot: in simulation the biggest bolt is about half of a round's points, and one round in five in 5 balls has no bolt at all
 - Whether planning is fun with Eight ball, and whether Pebble's skips feel aimed. Both have been played on the Pixel (7,584 and 7,223 points in 5 balls), and the owner called the new balls "amazing"

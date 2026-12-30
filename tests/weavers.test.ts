@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALLS } from '../src/sim/balls.ts';
 import { isFair, makeBoard } from '../src/sim/board.ts';
 import { AIM_SCALE } from '../src/sim/constants.ts';
+import { newMoon } from '../src/sim/eclipse.ts';
 import { marks } from '../src/sim/marks.ts';
 import { choose, options, throwPlan, type Plan } from '../src/sim/player.ts';
 import { decode, encode, toChallenge, verify } from '../src/sim/replay.ts';
@@ -362,5 +363,94 @@ describe('starfish', () => {
     const reed = whole('reed', 'time', 43);
     expect(reed.stars).toEqual([]);
     expect(reed.stats.starred).toBe(0);
+  });
+});
+
+describe('eclipse', () => {
+  const { edge, leap } = BALLS.find((b) => b.id === 'eclipse')!.eclipse!;
+  it('moves the moon a step for each string, just as the guide said, and pays for where it lands', () => {
+    const seen = { full: 0, edge: 0, short: 0, past: 0 };
+    shots('eclipse', 60, 14, (r, x, y) => {
+      const said = r.foresee(x, y).crossed, was = r.moon!;
+      expect(was.left).toBeGreaterThan(0);
+      return (all) => {
+        const e = of(all, 'score'), m = of(all, 'moon');
+        if (!e) {
+          // A miss leaves the moon alone
+          expect(m).toBeUndefined();
+          return void expect(r.moon).toEqual(was);
+        }
+        if (e.grade !== 'rim' && !r.board.spin) expect(e.crossed).toBe(said);
+        expect(m).toMatchObject({ from: was.left, steps: e.crossed });
+        const left = was.left - e.crossed;
+        expect(e.trick).toBe(!e.crossed ? 1 : left === 0 ? leap[e.crossed] : Math.abs(left) === 1 ? edge : 1);
+        if (left > 0) expect(r.moon).toEqual({ ...was, left });
+        else expect(r.moon).toMatchObject({ no: was.no + 1 });
+        seen[left === 0 ? 'full' : Math.abs(left) === 1 ? 'edge' : left > 0 ? 'short' : 'past']++;
+      };
+    });
+    for (const n of Object.values(seen)) expect(n).toBeGreaterThan(5);
+  });
+  it('sends the first moon out close by and every later one too far away for one leap, and the same ones to everybody', () => {
+    const first = new Set<number>(), later = new Set<number>();
+    for (let seed = 1; seed < 40; seed++) for (let no = 0; no < 5; no++) (no ? later : first).add(newMoon(seed, no).from);
+    expect([...first].sort()).toEqual([4, 5]);
+    expect([...later].sort()).toEqual([6, 7, 8]);
+    expect(newMoon(7, 3)).toEqual(newMoon(7, 3));
+    expect(leap).toHaveLength(6);
+  });
+  it('replays from a link in both modes, and leaves other balls without a moon', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('eclipse', mode, 43);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    expect(BALLS.filter((b) => b.eclipse).map((b) => b.id)).toEqual(['eclipse']);
+    const reed = whole('reed', 'time', 43);
+    expect(reed.moon).toBe(null);
+    expect(reed.stats.eclipses).toBe(0);
+  });
+});
+
+describe('snowglass', () => {
+  it('freezes the strings it crosses and smashes the frozen ones, just those the guide showed, and only if it goes in', () => {
+    const seen = { froze: 0, smashed: 0, both: 0, misses: 0, past: 0 };
+    shots('snowglass', 60, 14, (r, x, y) => {
+      const said = r.foresee(x, y), ice = [...r.ice], hung = r.strings.map((h) => h.id), ids = [...said.seen].map((h) => h.id), brushed = said.brushed.map((h) => h.id);
+      for (const id of ice) expect(hung).toContain(id);
+      for (const id of brushed) expect(ice.includes(id) && !ids.includes(id)).toBe(true);
+      return (all) => {
+        const e = of(all, 'score'), now = of(all, 'ice'), left = r.strings.map((h) => h.id);
+        if (!e) {
+          seen.misses++;
+          expect(now).toBeUndefined();
+          expect(r.ice).toEqual(ice);
+          return void expect(left).toEqual(hung);
+        }
+        const smashed = now?.smashed.map((h) => h.id) ?? [];
+        expect(e.trick).toBe(3 ** smashed.length);
+        for (const id of smashed) expect(ice.includes(id) && !left.includes(id) && !r.ice.includes(id)).toBe(true);
+        if (e.grade === 'rim' || r.board.spin) return;
+        expect([...smashed].sort()).toEqual(ids.filter((id) => ice.includes(id)).sort());
+        const fresh = ids.filter((id) => !ice.includes(id));
+        expect(now?.frozen ?? 0).toBe(fresh.length);
+        for (const id of fresh) expect(r.ice.includes(id) || !left.includes(id)).toBe(true);
+        if (brushed.length) seen.past++;
+        if (smashed.length && fresh.length) seen.both++;
+        else if (smashed.length) seen.smashed++;
+        else if (fresh.length) seen.froze++;
+      };
+    }, 0.12);
+    for (const n of Object.values(seen)) expect(n).toBeGreaterThan(8);
+  });
+  it('replays from a link in both modes, and no other ball freezes anything', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('snowglass', mode, 43);
+      expect(w.stats.shattered).toBeGreaterThan(0);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    expect(BALLS.filter((b) => b.frosts).map((b) => b.id)).toEqual(['snowglass']);
+    const reed = whole('reed', 'time', 43);
+    expect(reed.ice).toEqual([]);
+    expect(reed.stats.shattered).toBe(0);
   });
 });

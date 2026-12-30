@@ -88,7 +88,7 @@ The aiming error is invented. This compares rings with each other and does not p
 
 ## Balls
 
-There are 79 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
+There are 81 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
 
 **Rules**
 
@@ -121,6 +121,8 @@ There are 79 balls so far. The goal was about 60 unlockable balls, each with its
 | Pebble | Skips off your strings if it comes down flat enough, with the same hop every time. Each skip doubles the shot, up to ×8. Gold rings mark the skips while you aim | A plain shot through a gap, or one, two or three skips |
 | Live wire | Link a cloud to a mast with your strings. The shot that completes the link pays ×3 for each string the lightning runs through, up to ×243, and burns them. Strings glow blue on the cloud and gold on the mast, and a thread of light shows the bolt an aimed shot would set off. The game says when a bolt is within reach, but not which arc | Take the short bolt now, or hang strings for a longer one |
 | Starfish | A star burns where strings cross. Fly through it and score, and the shot doubles for every string in it, up to ×16. Your string joins the star, so it grows until its oldest string fades | Which arc through the star, and is a full star in a hard ring worth the risk |
+| Eclipse | Every string a shot crosses moves the moon a step towards the sun. Land it exactly there and the shot pays up to ×12, more for a longer last leap. Too far and a new moon starts. The first moon of a round starts nearer | How many strings to cross now, so that the last leap is a long one |
+| Snowglass | Strings a shot crosses freeze. Cross a frozen one and it shatters, and the shot pays ×3 for each. Smashed strings are gone | Smash now, or freeze more and smash them all at once |
 
 **Unlocking (proposed).** Feats, not grinding. The first ball in a family unlocks through a feat that hints at the family, such as "score off a raised edge" for Heavies. The other four unlock by doing well with that family.
 

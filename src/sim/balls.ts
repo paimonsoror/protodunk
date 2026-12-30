@@ -1,7 +1,7 @@
 import { MAX_STRINGS } from './constants.ts';
 import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -66,6 +66,10 @@ export interface BallTraits {
   readonly skims?: Skims;
   /** Lights a star wherever strings cross, in place of the knot. What a shot through one is multiplied by with no strings in it, one, two and so on. */
   readonly stars?: readonly number[];
+  /** Freezes every string it crosses. A frozen one is smashed instead, is gone, and multiplies the shot by this. */
+  readonly frosts?: number;
+  /** Every string crossed moves the moon a step towards the sun. What covering its edge pays, and all of it after a leap of no steps, one, two and so on. */
+  readonly eclipse?: { readonly edge: number; readonly leap: readonly number[] };
   /** A storm hangs in the sky. The shot whose string links the cloud to the mast is multiplied by one of these: the first if lightning runs through one string, the second for two, and so on. Those strings burn. */
   readonly current?: readonly number[];
   /** Every make knocks the ring on by this share of the ball's speed, and a black hole waits to swallow it. */
@@ -278,6 +282,10 @@ export const BALLS: readonly Ball[] = [
     "Link cloud to mast: ×3 for each string in the bolt", "A shortcut makes a short bolt. The strings in it burn", { current: [3, 9, 27, 81, 243] }),
   ball("Starfish", "Weavers", "prototype", [2, 2], ["#ff7a4d", "#ffd9a0", "starfish", 0.2],
     "Fly through a star. Every string in it doubles the shot", "Miss the stars and a shot pays very little", { stars: [1, 1, 2, 4, 8, 16] }),
+  ball("Eclipse", "Weavers", "prototype", [2, 5], ["#14121f", "#ffb84d", "eclipse", 0.5],
+    "Strings move the moon. Leap onto the sun: up to ×12", "Short leaps pay little. Leap too far and it starts over", { eclipse: { edge: 2, leap: [1, 2, 3, 5, 8, 12] } }),
+  ball("Snowglass", "Weavers", "prototype", [2, 2], ["#cdeeff", "#2a86c8", "snow", 0.24],
+    "Freezes strings. Smash a frozen one to triple the shot", "Smashed strings are gone, so the sky starts again", { frosts: 3 }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],

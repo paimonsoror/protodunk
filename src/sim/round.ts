@@ -12,6 +12,7 @@ import { RINGS } from './rings.ts';
 import { GALE, WIND_BONUS, WIND_PUSH, windAt } from './wind.ts';
 import { gapTo, makeField, type Rock, type Way } from './rocks.ts';
 import { crosses, isNear, meets, resample, skim, type HarpString, type Skims } from './strings.ts';
+import { cover, newMoon, type Moon } from './eclipse.ts';
 import { findStars, type Star } from './stars.ts';
 import { conduct, makeStorm, sides, strikePay, wire, type Charge, type Storm } from './storm.ts';
 import { isPast, makeHole, makeTable, roll, settle, type Hole, type Roll } from './table.ts';
@@ -45,6 +46,9 @@ export type SimEvent =
   | { type: 'load'; count: number }
   | { type: 'leave'; index: number }
   | { type: 'bump'; x: number; y: number }
+  | { type: 'crack'; x: number; y: number; id: number; count: number }
+  | { type: 'ice'; frozen: number; smashed: readonly HarpString[] }
+  | { type: 'moon'; from: number; steps: number; covered: 0 | 1 | 2 }
   | { type: 'star'; x: number; y: number; size: number }
   | { type: 'lightning'; bolt: readonly number[]; burnt: readonly HarpString[] }
   | { type: 'skip'; x: number; y: number; id: number; note: number; count: number }
@@ -79,6 +83,8 @@ export interface RoundStats {
   skips: number;
   strikes: number;
   starred: number;
+  eclipses: number;
+  shattered: number;
   /** Rings knocked down the black hole. */
   potted: number;
 }
@@ -170,7 +176,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, shattered: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -241,6 +247,14 @@ export class Round {
   /** The stars where strings cross, and the biggest one this throw has flown through. */
   stars: readonly Star[] = [];
   taken: Star | null = null;
+  /** Strings frozen solid, by id, and how many this throw has smashed. */
+  ice: readonly number[] = [];
+  smashed = 0;
+  /** Strings this throw crossed before it touched anything. */
+  private cold: number[] = [];
+  /** The moon on its way to the sun, and how this throw moved it. */
+  moon: Moon | null = null;
+  leapt: { steps: number; covered: 0 | 1 | 2 } | null = null;
   /** The cloud and the mast that strings can link. */
   storm: Storm | null = null;
   /** The strings this throw has skipped off. */
@@ -266,6 +280,7 @@ export class Round {
     this.board = makeBoard(seed, 0, this.mode === 'balls');
     if (ball.knocks) this.newRing();
     if (ball.current) this.storm = makeStorm(seed, 0, []);
+    if (ball.eclipse) this.moon = newMoon(seed, 0);
     this.body = { x: 0, y: 0, vx: 0, vy: 0 };
     this.place();
   }
@@ -344,7 +359,9 @@ export class Round {
     this.sent = { vx: this.body.vx, vy: this.body.vy };
     this.crossedNow = [];
     this.skips = [];
-    this.taken = null;
+    this.taken = this.leapt = null;
+    this.cold = [];
+    this.smashed = 0;
     this.stats.throws++;
     this.events.push({ type: 'launch', fast: this.fast });
     return true;
@@ -454,10 +471,10 @@ export class Round {
     }
     return this.glow[high]! > this.glow[low]! ? high : low;
   }
-  /** The strings a throw would cross on its way in, how high it would climb, the biggest star it would fly through and any bigger one it would only brush past, worked out just as the flight does it. */
-  foresee(x: number, y: number): { crossed: number; top: number; star: Star | null; near: Star | null } {
+  /** The strings a throw would cross on its way in, how high it would climb, the biggest star it would fly through and any bigger one it would only brush past, worked out just as the flight does it. brushed: frozen strings its edge would touch without smashing them. */
+  foresee(x: number, y: number): { crossed: number; seen: ReadonlySet<HarpString>; brushed: readonly HarpString[]; top: number; star: Star | null; near: Star | null } {
     // A copy of the ring, because a spinning one turns while the ball is in the air
-    const b = { ...this.board }, s = { x: b.ox, y: b.oy, ...this.leaving(x, y) }, seen = new Set<HarpString>();
+    const b = { ...this.board }, s = { x: b.ox, y: b.oy, ...this.leaving(x, y) }, seen = new Set<HarpString>(), solid = this.strings.filter((h) => this.ice.includes(h.id)), brushed = new Set<HarpString>();
     let star: Star | null = null, near: Star | null = null, top = 0, lastX = s.x, lastY = s.y, before = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
     for (let i = 1; i < 6 * HZ && (s.vy > 0 || s.y > b.ty - 1); i++) {
       const px = s.x, py = s.y;
@@ -474,6 +491,7 @@ export class Round {
       }
       if (i % 4 === 0) {
         for (const h of this.strings) if (!seen.has(h) && crosses(lastX, lastY, s.x, s.y, h.points)) seen.add(h);
+        for (const h of solid) if (isNear(s.x, s.y, h.points, this.ball.radius)) brushed.add(h);
         lastX = s.x;
         lastY = s.y;
       }
@@ -487,7 +505,7 @@ export class Round {
       }
       before = after;
     }
-    return { crossed: seen.size, top, star, near: near && near.strings.length > (star?.strings.length ?? 0) ? near : null };
+    return { crossed: seen.size, seen, brushed: [...brushed].filter((h) => !seen.has(h)), top, star, near: near && near.strings.length > (star?.strings.length ?? 0) ? near : null };
   }
 
   /** A copy of this round with this pull already let go, to look ahead with. Stepping it changes nothing here. */
@@ -849,6 +867,20 @@ export class Round {
     this.crossedNow.push(h);
     if (!this.touched) this.drops++;
     this.events.push({ type: 'cross', x, y, id: h.id, note: h.note, count: this.crossedNow.length });
+    if (!this.ball.frosts || this.touched) return;
+    this.cold.push(h.id);
+    if (!this.ice.includes(h.id)) return;
+    this.trick *= this.ball.frosts;
+    this.events.push({ type: 'crack', x, y, id: h.id, count: ++this.smashed });
+  }
+  /** Once the ball is in, the frozen strings it crossed are gone, and the rest of what it crossed is frozen. A miss leaves the ice alone. */
+  private freeze(): void {
+    const { ice, cold } = this, smashed = this.strings.filter((h) => cold.includes(h.id) && ice.includes(h.id));
+    this.strings = this.strings.filter((h) => !smashed.includes(h));
+    const fresh = cold.filter((id) => !ice.includes(id));
+    this.ice = [...ice.filter((id) => !cold.includes(id)), ...fresh];
+    this.stats.shattered += smashed.length;
+    if (cold.length) this.events.push({ type: 'ice', frozen: fresh.length, smashed });
   }
 
   private touchKnot(): void {
@@ -921,6 +953,14 @@ export class Round {
     }
     const route = this.storm && this.conducts(this.path);
     if (this.storm) this.trick = route ? strikePay(ball.current!, route.length) : 1;
+    if (this.moon) {
+      const { moon } = this, covered = cover(moon, crossed), left = moon.left - crossed;
+      if (covered) this.trick = covered === 2 ? ball.eclipse!.leap[crossed]! : ball.eclipse!.edge;
+      // On the sun or past it, a new moon sets out
+      this.moon = left > 0 ? { ...moon, left } : newMoon(this.seed, moon.no + 1);
+      this.leapt = { steps: crossed, covered };
+      this.events.push({ type: 'moon', from: moon.left, steps: crossed, covered });
+    }
     const trick = ball.puffs && !clean ? 1 : this.trick;
     const wrong = this.called && !clean;
     const points = wrong || this.hammer ? 0 : Math.round(quality * (ball.makePoints + ball.stringPoints * crossed) * bonus * trick * this.multiplier);
@@ -942,6 +982,7 @@ export class Round {
       if (ball.cuts || ball.renews) this.strings.splice(this.strings.indexOf(h), 1);
       if (ball.renews) this.strings.push(h);
     }
+    if (ball.frosts) this.freeze();
     if (wrong) this.wrongCall();
     let note = 4;
     if (!ball.noString) {
@@ -949,6 +990,8 @@ export class Round {
       if (ball.twin) this.addString(0.55);
     }
     while (this.strings.length > ball.maxStrings) this.strings.shift();
+    // Ice goes with the string it was on
+    if (this.ice.length) this.ice = this.ice.filter((id) => this.strings.some((h) => h.id === id));
     const st = this.stats;
     st.makes++;
     if (slam) st.slams++;
@@ -965,6 +1008,7 @@ export class Round {
     st.skips += this.skips.length;
     if (route) st.strikes++;
     if (this.taken) st.starred++;
+    if (this.leapt?.covered === 2) st.eclipses++;
     this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, high: this.high, fast: this.fast, banked: this.banked, trick, buzzer: this.buzzer, saved, note });
     if (this.roll) this.events.push({ type: 'knock', roll: this.roll, past: !this.roll.potted && isPast(this.roll, this.hole!) });
     if (route && this.storm) {

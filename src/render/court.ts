@@ -5,6 +5,7 @@ import { MAX_STRINGS, RIM_THICKNESS, RING_RADIUS, STRING_PIECES } from '../sim/c
 import { PANEL_HALF, type Panel } from '../sim/panel.ts';
 import { RINGS } from '../sim/rings.ts';
 import { MOST_ROCKS, type Rock } from '../sim/rocks.ts';
+import type { Moon } from '../sim/eclipse.ts';
 import type { HarpString } from '../sim/strings.ts';
 import type { Star } from '../sim/stars.ts';
 import { TOUCH, type Storm } from '../sim/storm.ts';
@@ -20,7 +21,9 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow'];
+/** Where the sun hangs, how far one step of the moon is, and how much its way sags towards the start. */
+const SUN = { x: 9.9, y: 7.05 }, MOON_STEP = 0.6, MOON_SAG = 0.0085;
 
 /** Colours for small lights: sparks, guide dots, the trail, pieces of the ball itself, and gold. */
 type Kind = 0 | 1 | 2 | 3 | 4 | 5;
@@ -40,7 +43,7 @@ const COPPER = '#c9501f';
 const FLAT = new THREE.Vector3(1.16, 0.7, 1.16);
 /** One ball of a volley, drawn with its own colour and its own trail. */
 interface PackBall { readonly orb: THREE.Mesh; readonly trail: { x: number; y: number }[]; spin: number }
-interface Shake { amp: number; age: number; x: number; y: number; fade: number }
+interface Shake { amp: number; age: number; x: number; y: number; fade: number; ice: number; glow: number; }
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; size: number; kind: Kind }
 
 const random = (a: number, b: number) => a + (b - a) * Math.random();
@@ -59,6 +62,8 @@ export class Court {
   // strings
   private readonly points = uniformArray(vectors(MAX_STRINGS * (COARSE + 1)), 'vec4');
   private readonly fades = uniformArray(vectors(MAX_STRINGS), 'vec4');
+  /** For each string: how frozen it is, and how much it glows because the aimed shot would smash it. */
+  private readonly ices = uniformArray(vectors(MAX_STRINGS), 'vec4');
   private readonly knocks = uniformArray(vectors(MAX_STRINGS), 'vec4');
   private readonly ribbon = new THREE.BufferGeometry();
   private readonly grains: THREE.InstancedBufferGeometry;
@@ -117,6 +122,11 @@ export class Court {
   private flat = false;
   /** The stars where strings cross, built the first time they are needed. */
   private lights: ReturnType<Court['light']>[] = [];
+  /** The sun, the moon and the steps between them, built the first time they are needed. */
+  private heavens: ReturnType<Court['hangSun']> | null = null;
+  private moonNo = -1;
+  /** The moon is on its way: from, to, for how long, and how long it then stays. */
+  private leap: { from: number; to: number; time: number; hold: number; covered: number; age: number } | null = null;
   /** The cloud, the mast and the lightning between them, built the first time they are needed. */
   private storm: ReturnType<Court['brew']> | null = null;
   private stormAt: Storm | null = null;
@@ -177,7 +187,7 @@ export class Court {
 
     // A thin thread of light, with thousands of grains drifting around it
     const pieces = STRING_PIECES + 1;
-    for (const [name, size] of [['position', 3], ['across', 1], ['shine', 1], ['fade', 1]] as const) {
+    for (const [name, size] of [['position', 3], ['across', 1], ['shine', 1], ['fade', 1], ['ice', 1]] as const) {
       this.ribbon.setAttribute(name, new THREE.BufferAttribute(new Float32Array(MAX_STRINGS * pieces * 2 * size), size).setUsage(THREE.DynamicDrawUsage));
     }
     const index: number[] = [];
@@ -188,9 +198,12 @@ export class Court {
     this.ribbon.setIndex(index);
     const across = abs(attribute('across', 'float')), shine = attribute('shine', 'float');
     const core = smoothstep(0.12, 0.042, across);
+    // Ice: a thick glassy rod with facets and bright edges
+    const ice = attribute('ice', 'float'), facet = noise(positionLocal.xy.mul(0.55)).a, rod = smoothstep(0.62, 0.5, across);
+    const glass = rod.mul(facet.mul(facet).mul(1.5).add(0.12).add(smoothstep(0.2, 0.52, across).mul(0.5)).add(core.mul(0.5)));
     mesh(this.ribbon, material({
-      colorNode: mix(tints.threadGlow, tints.thread, core).mul(shine.mul(3).add(1)),
-      opacityNode: core.add(pow(across.oneMinus(), 3).mul(shine.mul(0.9).add(0.3))).mul(attribute('fade', 'float')).clamp(0, 1).mul(0.3),
+      colorNode: mix(mix(tints.threadGlow, tints.thread, core), vec3(0.62, 1, 1.4), ice).mul(shine.mul(3).add(1)),
+      opacityNode: core.add(pow(across.oneMinus(), 3).mul(shine.mul(0.9).add(0.3))).mul(attribute('fade', 'float')).clamp(0, 1).mul(0.3).mul(ice.oneMinus()).add(glass.mul(ice).mul(attribute('fade', 'float').mul(0.6).add(0.3)).mul(0.62)),
     }, ADD), 0);
 
     const total = GRAINS * MAX_STRINGS;
@@ -203,7 +216,8 @@ export class Court {
       const at = r.x.mul(COARSE), first = s.mul(COARSE + 1).add(floor(at).toInt());
       const base = mix(this.points.element(first).xy, this.points.element(first.add(1)).xy, fract(at));
       const turn = r.y.mul(6.283).add(time.mul(r.z.sub(0.5)).mul(1.4));
-      const off = vec2(cos(turn), sin(turn)).mul(pow(r.w, 2.4).mul(0.3).add(0.012));
+      const frost = this.ices.element(s);
+      const off = vec2(cos(turn), sin(turn)).mul(pow(r.w, 2.4).mul(0.3).add(0.012)).mul(frost.x.mul(-0.45).add(1));
       const from = base.add(off).sub(knock.xy);
       const push = exp(dot(from, from).mul(-0.55)).mul(knock.z).mul(exp(knock.z.mul(-1.9))).mul(r.z.mul(2.6).add(0.7));
       const place = base.add(off).add(normalize(from.add(off.mul(3))).mul(push));
@@ -212,7 +226,9 @@ export class Court {
         positionNode: vec3(positionLocal.xy.mul(r.z.mul(r.z).mul(0.05).add(0.022)).add(place), 0.01),
         colorNode: mix(mix(mix(tints.grain, tints.grainAlt, step(0.72, r.y)), tints.grainHot, clamp(push.mul(1.4), 0, 1)), vec3(1.9, 0.3, 0.05), this.fades.element(s).y).mul(clamp(this.fades.element(s).z.add(this.fades.element(s).w), 0, 1).mul(0.85).oneMinus())
           // Strings on the cloud glow blue, those on the mast gold
-          .add(vec3(0.42, 0.95, 2.6).mul(this.fades.element(s).z)).add(vec3(2.3, 1.25, 0.16).mul(this.fades.element(s).w)),
+          .add(vec3(0.42, 0.95, 2.6).mul(this.fades.element(s).z)).add(vec3(2.3, 1.25, 0.16).mul(this.fades.element(s).w))
+          // Frost glitters, and what the aimed shot would smash glows white
+          .mul(frost.x.mul(-0.75).add(1)).add(vec3(0.75, 1.25, 1.75).mul(frost.x).mul(sin(time.mul(r.z.mul(3).add(1)).add(r.y.mul(40))).mul(0.5).add(0.75))).add(vec3(1.5, 1.9, 2.3).mul(frost.y)),
         opacityNode: pow(clamp(edge.oneMinus(), 0, 1), 1.3).mul(this.fades.element(s).x).mul(0.85),
       }, ADD), 0);
     }
@@ -243,7 +259,14 @@ export class Court {
         // A flash of lightning in three strokes
         .add(smoothstep(0.11, 0.06, min(min(stroke(P, 0.2, 0.62, -0.22, 0.04), stroke(P, -0.22, 0.04, 0.24, 0.04)), stroke(P, 0.24, 0.04, -0.18, -0.62))).mul(step(0, P.z)).mul(is(15)))
         // Five soft arms, and a row of dots down each
-        .add(smoothstep(0.05, -0.03, length(P.xy).sub(pow(abs(cos(atan(P.x, P.y).mul(2.5))), 1.7).mul(0.6).add(0.24))).mul(step(0, P.z)).mul(is(16)));
+        .add(smoothstep(0.05, -0.03, length(P.xy).sub(pow(abs(cos(atan(P.x, P.y).mul(2.5))), 1.7).mul(0.6).add(0.24))).mul(step(0, P.z)).mul(is(16)))
+        // A dark face with a ring of light around it, and one bright bead
+        .add(clamp(exp(abs(length(P.xy).sub(0.62)).mul(-15)).add(exp(length(P.xy.sub(vec2(0.44, 0.44))).mul(-8))), 0, 1).mul(step(0, P.z)).mul(is(17)))
+        // A snowflake: one arm with a branch on each side, six times round
+        .add(Fn(() => {
+          const turn = atan(P.x, P.y), a = turn.sub(floor(turn.div(1.0472).add(0.5)).mul(1.0472)), l = length(P.xy), F = vec2(abs(sin(a)).mul(l), cos(a).mul(l));
+          return smoothstep(0.075, 0.035, min(stroke(F, 0, 0, 0, 0.68), stroke(F, 0, 0.34, 0.17, 0.52)));
+        })().mul(step(0, P.z)).mul(is(18)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -445,9 +468,11 @@ export class Court {
     this.ballSize = this.sizeTo = b.radius;
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
     this.flat = b.look.pattern === 'stone';
-    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish';
+    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow';
     if (b.stars && !this.lights.length) this.lights = Array.from({ length: 3 }, () => this.light());
     for (const l of this.lights) [l.mesh.visible, l.star, l.show.value.w] = [false, null, 0];
+    if (b.eclipse && !this.heavens) this.heavens = this.hangSun();
+    if (this.heavens) this.clearSky();
     if (b.current && !this.storm) this.storm = this.brew();
     if (this.storm) this.storm.all.visible = false;
     this.stormAt = this.bolt = null;
@@ -564,13 +589,14 @@ export class Court {
   }
 
   /** Strings that a blast would burn glow like embers. */
-  drawStrings(strings: readonly HarpString[], dt: number, aiming: boolean, atRisk: (h: HarpString) => boolean, sides: readonly number[] | null = null): void {
+  drawStrings(strings: readonly HarpString[], dt: number, aiming: boolean, atRisk: (h: HarpString) => boolean, sides: readonly number[] | null = null, ice: ((h: HarpString) => { frozen: boolean; glow: number }) | null = null): void {
     this.dim += ((aiming ? 0.42 : 1) - this.dim) * Math.min(1, dt * 11);
     const pieces = STRING_PIECES + 1;
     const position = this.ribbon.getAttribute('position').array as Float32Array;
     const across = this.ribbon.getAttribute('across').array as Float32Array;
     const shine = this.ribbon.getAttribute('shine').array as Float32Array;
     const fade = this.ribbon.getAttribute('fade').array as Float32Array;
+    const rime = this.ribbon.getAttribute('ice').array as Float32Array;
     for (const id of this.shakes.keys()) if (!strings.some((h) => h.id === id)) this.shakes.delete(id);
     for (let s = 0; s < MAX_STRINGS; s++) {
       const h = strings[s];
@@ -582,7 +608,7 @@ export class Court {
       }
       const p = h.points;
       let k = this.shakes.get(h.id);
-      if (!k) this.shakes.set(h.id, (k = { amp: 0.34, age: 0, x: p[STRING_PIECES * 2]!, y: p[STRING_PIECES * 2 + 1]!, fade: 0 }));
+      if (!k) this.shakes.set(h.id, (k = { amp: 0.34, age: 0, x: p[STRING_PIECES * 2]!, y: p[STRING_PIECES * 2 + 1]!, fade: 0, ice: 0, glow: 0 }));
       k.age += dt;
       k.amp *= Math.exp(-2.1 * dt);
       k.fade = Math.min(1, k.fade + dt * 4);
@@ -594,6 +620,11 @@ export class Court {
       now.z += ((side & 1) - now.z) * ease;
       now.w += ((side >> 1) - now.w) * ease;
       this.knocks.array[s].set(k.x, k.y, k.age, 0);
+      // Frost creeps along the string from where the ball crossed it
+      const cold = ice?.(h);
+      k.ice = cold?.frozen ? Math.min(1, k.ice + dt * 1.7) : 0;
+      k.glow += ((cold?.glow ?? 0) - k.glow) * Math.min(1, dt * 14);
+      this.ices.array[s].set(k.ice, k.glow * (cold?.frozen ? 0.75 + 0.25 * Math.sin(k.age * 11) : 0.35), 0, 0);
       for (let i = 0; i <= COARSE; i++) this.points.array[s * (COARSE + 1) + i].set(p[i * 4]!, p[i * 4 + 1]!, 0, 0);
       for (let i = 0; i < pieces; i++) {
         const u = i / STRING_PIECES, a = Math.max(0, i - 1) * 2, b = Math.min(STRING_PIECES, i + 1) * 2;
@@ -606,12 +637,25 @@ export class Court {
           position[j * 3] = x + nx * side * 0.17;
           position[j * 3 + 1] = y + ny * side * 0.17;
           across[j] = side;
-          shine[j] = Math.min(1, k.amp * 3);
+          shine[j] = Math.min(1, k.amp * 3 + (k.ice ? k.glow * 0.45 : 0));
+          rime[j] = k.ice ? Math.max(0, Math.min(1, (k.ice * 15 - Math.hypot(x - k.x, y - k.y)) * 0.8)) : 0;
           fade[j] = soft;
         }
       }
     }
-    for (const name of ['position', 'across', 'shine', 'fade']) this.ribbon.getAttribute(name).needsUpdate = true;
+    for (const name of ['position', 'across', 'shine', 'fade', 'ice']) this.ribbon.getAttribute(name).needsUpdate = true;
+  }
+
+  /** The ball hits a frozen string. It only cracks, because a miss leaves it hanging. */
+  crack(id: number, x: number, y: number): void {
+    this.knock(id, x, y);
+    this.burst(x, y, 14, 2.6, 5);
+  }
+  /** The ball is in, so the ice it hit bursts from end to end. */
+  shatter(smashed: readonly HarpString[], calm: boolean): void {
+    for (const h of smashed) for (let i = 0; i < h.points.length; i += 3 + (i % 2)) this.burst(h.points[i & ~1]!, h.points[(i & ~1) + 1]!, 2, 1.9, i % 4 ? 5 : 0);
+    const p = smashed[smashed.length - 1]?.points;
+    if (p && smashed.length > 1 && !calm) Object.assign(this.flash, { x: p[p.length >> 2 << 1]!, y: p[(p.length >> 2 << 1) + 1]!, age: 0 });
   }
 
   /** Moves a ring to where it belongs and gives it the right shape and colour. Returns its size. */
@@ -767,6 +811,104 @@ export class Court {
     this.burst(x, y, 10 + size * 9, 1.6 + size * 0.8);
     this.burst(x, y, size * 6, 1 + size * 0.5, 4);
     if (size > 3 && !calm) Object.assign(this.flash, { x, y, age: 0 });
+  }
+  /** The sun, the moon and the steps between them, all on one sheet. Places on it are counted from the middle of the sun. */
+  private hangSun() {
+    const W = 8.2, H = 2.5, R = 0.36, r = 0.38, all = new THREE.Group();
+    // moon: how many steps it is from the sun, how much of it shows, how total the eclipse is, and how much of the whole picture shows
+    // plan: where the aimed shot would take it, and how clearly that shows
+    const moon = uniform(new THREE.Vector4(8, 0, 0, 0)), plan = uniform(new THREE.Vector2(8, 0)), hue = uniform(new THREE.Vector3(1, 1, 1));
+    const spot = (k: any) => vec2(k.mul(-MOON_STEP), k.mul(k).mul(-MOON_SAG));
+    const q = uv().sub(0.5).mul(vec2(W, H)).add(vec2(-1.2, -0.12)), d = length(q), out = max(d.sub(R), 0);
+    const disc = smoothstep(R + 0.014, R - 0.014, d), limb = clamp(d.div(R), 0, 1);
+    // The corona only shows once the moon covers the sun
+    const rays = pow(clamp(noise(q.div(d.max(0.05)).mul(0.21).add(vec2(time.mul(0.008), 0.4))).r.sub(0.22).mul(1.7), 0, 1.2), 2.2);
+    const corona = exp(out.mul(-13)).mul(0.9).add(exp(out.mul(-2.7)).mul(rays).mul(0.75)).mul(moon.z), warm = exp(out.mul(-5.5)).mul(moon.z.mul(-0.9).add(1)).mul(0.5);
+    const glow = clamp(warm.add(corona), 0, 1).mul(smoothstep(1.08, 0.55, d));
+    const sun = mix(vec3(1.75, 1, 0.3), vec3(1.35, 0.5, 0.1), limb.mul(limb)), shine = mix(vec3(1.7, 0.85, 0.22), vec3(1.25, 1.12, 1), moon.z);
+    const at = spot(moon.x), p = q.sub(at), n = p.div(r), nn = dot(n, n), nz = pow(max(nn.oneMinus(), 0), 0.5);
+    const rock = noise(p.mul(0.36).add(0.3)).a, near = smoothstep(0.25, 1, abs(moon.x));
+    // Lit from the side the sun is on, and faintly by the sky all round
+    const lit = clamp(dot(n, at.negate().add(vec2(0.001, 0)).normalize()).sub(nz.mul(0.18)), 0, 1).mul(near);
+    const face = vec3(0.075, 0.09, 0.15).mul(rock.mul(0.9).add(0.55)).add(vec3(0.1, 0.13, 0.22).mul(nn.mul(nn))).add(vec3(1.25, 1.08, 0.82).mul(lit).mul(rock.mul(0.6).add(0.65))).mul(moon.z.mul(-0.85).add(1));
+    const body = smoothstep(r + 0.014, r - 0.014, length(p)).mul(moon.y);
+    // One dot for each step still to go. The ones the aimed shot would take light up
+    const k = clamp(floor(q.x.div(-MOON_STEP).add(0.5)), 1, 8), dots = smoothstep(0.062, 0.03, length(q.sub(spot(k)))).mul(step(k, moon.x.sub(0.6))).mul(moon.y);
+    const taken = step(plan.x.sub(0.3), k).mul(plan.y), ring = smoothstep(0.036, 0, abs(length(q.sub(spot(plan.x))).sub(r))).mul(plan.y);
+    const marks = max(dots.mul(taken.mul(0.55).add(0.4)), ring), ink = mix(mix(vec3(0.75, 0.85, 1), hue, taken), hue, step(0.02, ring));
+    const under = mix(mix(shine, sun, disc), face, body), cover = mix(max(glow, disc), 1, body);
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(W, H), material({ colorNode: mix(under, ink, marks), opacityNode: max(cover, marks).mul(moon.w) }));
+    sheet.position.set(SUN.x - 1.2, SUN.y - 0.12, 0);
+    sheet.renderOrder = -0.45;
+    // The whole sky darkens for a moment
+    const dusk = new THREE.Mesh(new THREE.PlaneGeometry(60, 36), material({ colorNode: vec3(0.004, 0.006, 0.018), opacityNode: moon.z.mul(0.6) }));
+    dusk.position.set(MIDDLE.x, MIDDLE.y, -0.02);
+    dusk.renderOrder = -0.9;
+    all.add(dusk, sheet);
+    all.traverse((o) => (o.frustumCulled = false));
+    all.visible = false;
+    this.scene.add(all);
+    return { all, dusk, moon, plan, hue };
+  }
+  private clearSky(): void {
+    const h = this.heavens!;
+    h.all.visible = false;
+    h.moon.value.set(8, 0, 0, 0);
+    h.plan.value.set(8, 0);
+    this.moonNo = -1;
+    this.leap = null;
+  }
+  /** Where the moon hangs with this many steps to go, in court units. */
+  moonSpot(left: number): { x: number; y: number } {
+    return { x: SUN.x - left * MOON_STEP, y: SUN.y - left * left * MOON_SAG };
+  }
+  /** The moon that counts now is the one in the sky, and not still an old one on its way out. */
+  moonUp(moon: Moon): boolean {
+    return !this.leap && this.moonNo === moon.no;
+  }
+  /** The moon moves on. Covering the sun stops it there for a moment. */
+  moveMoon(from: number, to: number, covered: 0 | 1 | 2): void {
+    if (!this.heavens || from === to) return;
+    this.leap = { from, to, time: 0.22 + (from - to) * 0.07, hold: covered === 2 ? 0.8 : covered ? 0.3 : 0, covered, age: 0 };
+    if (covered) this.burst(SUN.x, SUN.y, covered === 2 ? 26 + (from - to) * 10 : 14, covered === 2 ? 3.2 : 1.8, covered === 2 ? 4 : 0);
+  }
+  /** steps: how far the aimed shot would move it, or 0. covered: how well it would then cover the sun. aiming: the next pull has begun, so the last eclipse makes way. */
+  drawMoon(moon: Moon | null, steps: number, covered: 0 | 1 | 2, aiming: boolean, dt: number): void {
+    const h = this.heavens;
+    if (!h) return;
+    const M = h.moon.value, P = h.plan.value, ease = Math.min(1, dt * 12), { leap } = this;
+    M.w += ((moon ? 1 : 0) - M.w) * ease;
+    h.all.visible = M.w > 0.01;
+    if (!moon) return;
+    if (leap) {
+      leap.age += dt;
+      const k = Math.min(1, leap.age / leap.time), done = k === 1;
+      M.x = leap.from + (leap.to - leap.from) * k * k * (3 - 2 * k);
+      M.y += (1 - M.y) * ease;
+      if (done && leap.covered === 2) M.z += (1 - M.z) * Math.min(1, dt * 14);
+      if (done && (aiming || leap.age > leap.time + leap.hold)) this.leap = null;
+    } else {
+      M.z *= Math.exp(-dt * 5);
+      if (moon.no !== this.moonNo) {
+        // The old moon fades before the new one rises
+        M.y = this.moonNo < 0 ? 0 : M.y - dt * 5;
+        if (M.y <= 0) [this.moonNo, M.x, M.y] = [moon.no, moon.left, 0];
+      } else {
+        M.x += (moon.left - M.x) * ease;
+        M.y += (1 - M.y) * ease;
+      }
+    }
+    h.dusk.visible = M.z > 0.01;
+    const shown = steps > 0 && !this.leap;
+    if (shown) {
+      const to = moon.left - steps;
+      P.x = P.y < 0.05 ? to : P.x + (to - P.x) * Math.min(1, dt * 24);
+      if (covered === 2) h.hue.value.set(2.3, 1.9, 1.1);
+      else if (covered) h.hue.value.set(1.9, 1.05, 0.3);
+      else if (to < 0) h.hue.value.set(1.7, 0.36, 0.26);
+      else h.hue.value.set(0.75, 0.95, 1.3);
+    }
+    P.y += ((shown ? 1 : 0) - P.y) * Math.min(1, dt * 16);
   }
   private brew() {
     const light = uniform(new THREE.Vector4()), charged = uniform(0), all = new THREE.Group(), W = 3.4, H = 2.3;

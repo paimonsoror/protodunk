@@ -191,6 +191,30 @@ export class Audio {
     this.ring(f, 0.16, 0.07, [[1, 1], [1.03, 0.9], [2.51, 0.5], [3.97, 0.4]]);
     this.air(5200, 2400, 0.1, 0.07);
   }
+  /** Frost creeps over strings: a few tiny glassy ticks for each. */
+  frost(strings: number): void {
+    for (let i = 0; i < 3 + strings * 2; i++) this.ring(2600 + ((i * 731) % 1900), 0.09, 0.028, [[1, 1], [2.71, 0.4]], 0.04 + i * 0.045);
+    this.air(6500, 3600, 0.35, 0.05);
+  }
+  /** The ball hits ice: a hard, bright tick, higher for each one. */
+  crack(count: number): void {
+    this.ring(1500 * 1.19 ** count, 0.12, 0.16, [[1, 1], [2.76, 0.7], [5.4, 0.4]]);
+    this.air(7000, 3000, 0.06, 0.14);
+  }
+  /** The ice bursts: a crash, and splinters that tinkle down for longer the more there was. */
+  shatter(strings: number): void {
+    this.air(8200, 1800, 0.28, 0.24 + strings * 0.06);
+    this.ring(196, 0.3, 0.2, [[1, 1], [1.5, 0.5], [2.67, 0.4]]);
+    for (let i = 0; i < 6 + strings * 5; i++) this.ring(4300 - i * 90 + ((i * 1277) % 1500), 0.16, 0.07 / (1 + i * 0.05), [[1, 1], [2.76, 0.5]], 0.02 + i * 0.032 + ((i * 7) % 5) * 0.006);
+  }
+  /** The moon moves on, a soft bell for each step. Covering the sun answers with a low swell, and a long leap with a shimmer above it. */
+  moon(steps: number, covered: number): void {
+    for (let i = 0; i < steps; i++) this.ring(330 * 1.1225 ** i, 0.5, 0.07, [[1, 1], [2.76, 0.3]], i * 0.07);
+    if (!covered) return;
+    const at = 0.2 + steps * 0.07;
+    (covered > 1 ? [65, 98, 131, 196] : [131, 196]).forEach((f, i) => this.ring(f, 1 + steps * 0.22, 0.24 - i * 0.04, [[1, 1], [2.003, 0.5], [3.01, 0.2]], at + i * 0.05));
+    if (covered > 1) [784, 988, 1175, 1568, 1976].slice(0, steps).forEach((f, i) => this.ring(f, 1.5, 0.05, [[1, 1], [2.005, 0.3]], at + 0.22 + i * 0.08));
+  }
   /** The ball flies through a star: its strings ring out together, one after the other. */
   star(notes: readonly number[]): void {
     [...notes].sort((a, b) => a - b).forEach((n, i) => this.ring(pitch(n) * 2, 0.8 + notes.length * 0.15, 0.07, [[1, 1], [2.003, 0.45], [3.01, 0.15]], i * 0.045));
