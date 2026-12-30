@@ -299,9 +299,9 @@ describe('starfish', () => {
   const PAY = BALLS.find((b) => b.id === 'starfish')!.stars!;
   it('takes just the star the guide showed, and doubles the shot for every string in it after the first', () => {
     const sizes = new Set<number>();
-    let taken = 0, none = 0, rims = 0;
+    let taken = 0, none = 0, rims = 0, close = 0;
     shots('starfish', 60, 14, (r, x, y) => {
-      const said = r.foresee(x, y).star, stars = r.stars;
+      const { star: said, near } = r.foresee(x, y), stars = r.stars;
       expect(stars.length).toBeLessThanOrEqual(3);
       return (seen) => {
         const e = of(seen, 'score'), stops = seen.filter((v): v is Of<'star'> => v.type === 'star');
@@ -311,6 +311,11 @@ describe('starfish', () => {
         if (last) expect(e.trick).toBe(PAY[last.size]);
         if (e.grade === 'rim' || r.board.spin) return void rims++;
         expect(last && [last.x, last.y, last.size]).toEqual(said ? [said.x, said.y, said.strings.length] : undefined);
+        // One it is said to only just miss is bigger than what it takes, and is not taken
+        if (near) {
+          close++;
+          expect(near.strings.length).toBeGreaterThan(last?.size ?? 0);
+        }
         if (!said) return void none++;
         taken++;
         sizes.add(said.strings.length);
@@ -318,6 +323,7 @@ describe('starfish', () => {
     });
     expect(taken).toBeGreaterThan(150);
     expect(none).toBeGreaterThan(50);
+    expect(close).toBeGreaterThan(30);
     expect(rims).toBeGreaterThan(0);
     expect([...sizes].sort()).toEqual([2, 3, 4, 5]);
   });

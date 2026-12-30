@@ -709,7 +709,7 @@ export class Court {
       rest -= d;
     }
   }
-  /** One star: an arm of light along each string in it, and a circle as big as the ball that has to cover its middle. */
+  /** One star, drawn as a target: a bright middle the ball has to cover, a circle the guide has to pass through, and an arm of light along each string outside it. */
   private light() {
     const WIDE = 3.2, arms = uniformArray(vectors(5), 'vec4'), show = uniform(new THREE.Vector4());
     const q = uv().sub(0.5).mul(WIDE), d = length(q), size = show.x, long = size.mul(0.24).add(0.36);
@@ -719,18 +719,18 @@ export class Court {
       rays = rays.add(pow(clamp(along.div(long).oneMinus(), 0, 1), 1.6).mul(exp(off.mul(-19).div(along.mul(-0.6).add(1).max(0.4)))).mul(a.z));
     }
     // Two strings glow coral, three amber, four gold, and a full star burns white
-    const hue = mix(mix(vec3(2.1, 0.62, 0.3), vec3(2.5, 1.45, 0.3), smoothstep(2, 3.6, size)), vec3(2.7, 2.6, 2.4), smoothstep(3.8, 5, size));
+    const hue = mix(mix(vec3(2.1, 0.62, 0.3), vec3(2.5, 1.45, 0.3), smoothstep(2, 3.6, size)), vec3(2.1, 2.05, 1.95), smoothstep(3.8, 5, size));
     const beat = sin(time.mul(3.4)).mul(0.1).add(0.9);
-    const heart = exp(d.mul(d).mul(size.mul(6).sub(60))), circle = smoothstep(0.03, 0, abs(d.sub(0.3))).mul(show.y.mul(0.6).add(0.4));
+    const heart = exp(d.mul(d).mul(-110)), circle = smoothstep(0.034, 0, abs(d.sub(0.3))).mul(show.y.mul(0.7).add(0.6));
     const power = show.y.mul(0.7).add(size.mul(0.12)).add(0.35).add(show.z.mul(2));
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(WIDE, WIDE), material({ colorNode: hue, opacityNode: rays.mul(0.75).add(heart.mul(0.9)).mul(power).mul(beat).add(circle).mul(show.w).clamp(0, 1.3) }, ADD));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(WIDE, WIDE), material({ colorNode: hue, opacityNode: rays.mul(0.75).mul(smoothstep(0.26, 0.44, d)).add(heart.mul(0.9)).mul(power).mul(beat).add(circle).mul(show.w).clamp(0, 1.3) }, ADD));
     mesh.renderOrder = 2;
     mesh.frustumCulled = mesh.visible = false;
     this.scene.add(mesh);
     return { mesh, arms, show, star: null as Star | null, age: 0 };
   }
-  /** aimed: the star the aimed shot would fly through. taken: the one the ball has just flown through. fading: the string that goes with the next basket, whose arms are dim. */
-  drawStars(stars: readonly Star[], aimed: Star | null, taken: Star | null, fading: HarpString | null, dt: number): void {
+  /** aimed: the star the aimed shot would fly through. near: a bigger one it would only brush past. taken: the one the ball has just flown through. fading: the string that goes with the next basket, whose arms are dim. */
+  drawStars(stars: readonly Star[], aimed: Star | null, near: Star | null, taken: Star | null, fading: HarpString | null, dt: number): void {
     this.lights.forEach((l, i) => {
       const star = stars[i] ?? null, v = l.show.value, ease = Math.min(1, dt * 12);
       if (star && (star !== l.star)) {
@@ -755,7 +755,7 @@ export class Court {
       }
       l.age += dt;
       v.x += ((l.star?.strings.length ?? 2) - v.x) * ease;
-      v.y += ((star && star === aimed ? 1 : 0) - v.y) * ease;
+      v.y += ((star && star === aimed ? 1 : star && star === near ? 0.4 : 0) - v.y) * ease;
       v.z = star && star === taken ? Math.max(v.z, 1) * Math.exp(-dt * 2.2) : v.z * Math.exp(-dt * 6);
       v.w += ((star ? 1 : 0) - v.w) * ease;
       l.mesh.visible = v.w > 0.01;

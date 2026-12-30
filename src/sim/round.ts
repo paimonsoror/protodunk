@@ -454,11 +454,11 @@ export class Round {
     }
     return this.glow[high]! > this.glow[low]! ? high : low;
   }
-  /** The strings a throw would cross on its way in, how high it would climb and the biggest star it would fly through, worked out just as the flight does it. */
-  foresee(x: number, y: number): { crossed: number; top: number; star: Star | null } {
+  /** The strings a throw would cross on its way in, how high it would climb, the biggest star it would fly through and any bigger one it would only brush past, worked out just as the flight does it. */
+  foresee(x: number, y: number): { crossed: number; top: number; star: Star | null; near: Star | null } {
     // A copy of the ring, because a spinning one turns while the ball is in the air
     const b = { ...this.board }, s = { x: b.ox, y: b.oy, ...this.leaving(x, y) }, seen = new Set<HarpString>();
-    let star: Star | null = null, top = 0, lastX = s.x, lastY = s.y, before = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+    let star: Star | null = null, near: Star | null = null, top = 0, lastX = s.x, lastY = s.y, before = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
     for (let i = 1; i < 6 * HZ && (s.vy > 0 || s.y > b.ty - 1); i++) {
       const px = s.x, py = s.y;
       if (b.spin) Object.assign(b, turn(b, 1));
@@ -466,6 +466,7 @@ export class Round {
       if (b.panel) bounceOffPanel(s, this.ball.radius, b.panel);
       top = Math.max(top, Math.min(COURT_H, s.y));
       star = this.starAt(s.x, s.y, star);
+      near = this.starAt(s.x, s.y, near, 2);
       if (this.knot) {
         // Threading a knot crosses both of its strings
         const dx = s.x - this.knot.x, dy = s.y - this.knot.y, reach = this.ball.radius + KNOT_REACH;
@@ -486,7 +487,7 @@ export class Round {
       }
       before = after;
     }
-    return { crossed: seen.size, top, star };
+    return { crossed: seen.size, top, star, near: near && near.strings.length > (star?.strings.length ?? 0) ? near : null };
   }
 
   /** A copy of this round with this pull already let go, to look ahead with. Stepping it changes nothing here. */
@@ -863,9 +864,9 @@ export class Round {
     if (!this.older(5)) for (const h of [k.a, k.b]) if (!this.crossedNow.includes(h)) this.cross(h, k.x, k.y);
   }
 
-  /** The biggest star a ball here covers the middle of, or the one it already had. */
-  private starAt(x: number, y: number, had: Star | null): Star | null {
-    const reach = this.ball.radius;
+  /** The biggest star a ball here covers the middle of, or the one it already had. wide 2 finds those it merely looks to touch. */
+  private starAt(x: number, y: number, had: Star | null, wide = 1): Star | null {
+    const reach = this.ball.radius * wide;
     for (const k of this.stars) if (k.strings.length > (had?.strings.length ?? 0) && (x - k.x) * (x - k.x) + (y - k.y) * (y - k.y) <= reach * reach) had = k;
     return had;
   }

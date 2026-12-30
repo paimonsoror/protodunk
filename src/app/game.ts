@@ -106,6 +106,8 @@ export class Game {
   private skipsAt = '';
   /** The star the aimed shot would fly through. */
   private starAimed: Star | null = null;
+  /** A bigger star it would only brush past. */
+  private starNear: Star | null = null;
   /** Arcs still to be tried for a bolt, one a frame so no frame has to wait, and whether one was found. */
   private scout: Plan[] = [];
   private boltNear = false;
@@ -337,8 +339,9 @@ export class Game {
     else court.drawBall(x, y, r.phase === 'aim' ? 0 : r.body.vx, still, flying, r.streak, r.ball.radius, r.swollen);
     // The bowl shows what the aimed shot would add, and the sky which band it would peak in, so nobody has to guess
     const ahead = (r.ball.brim || r.ball.bands || r.stars.length) && pull && r.phase === 'aim' ? r.foresee(pull.x, pull.y) : null, adds = ahead && ahead.crossed;
-    court.drawStars(over ? [] : r.stars, ahead?.star ?? null, r.taken, r.strings.length >= r.ball.maxStrings ? r.strings[0]! : null, still);
+    court.drawStars(over ? [] : r.stars, ahead?.star ?? null, ahead?.near ?? null, r.taken, r.strings.length >= r.ball.maxStrings ? r.strings[0]! : null, still);
     this.starAimed = ahead?.star ?? null;
+    this.starNear = ahead?.near ?? null;
     const band = r.ball.bands && ahead ? r.band(ahead.top) : -1;
     court.drawBands(r.ball.bands && !over ? r.glow : null, r.bandEdges, BRIGHTEST, band, still);
     this.ui.bands(r.ball.bands && this.mode === 'play' ? r.glow : null, this.inReach, band, (i) => this.stage.toScreen(12.1, [5, 6.2, 7.35][i]!));
@@ -404,9 +407,9 @@ export class Game {
       const { x: hx, y: hy } = r.hole, past = !!knock && !knock.potted && isPast(knock, r.hole);
       this.ui.tag(knock?.potted ? `Down the hole ×${r.ball.potPay}` : past ? 'Past it, new ring' : `×${r.ball.potPay}`, this.stage.toScreen(hx, r.board.ty > hy ? hy - 1.15 : hy + 1.15), knock?.potted ? 1.25 : past ? 1 : 0.85);
     } else if (r.stars.length && live && r.phase === 'aim') {
-      // The star an aimed shot takes, or the biggest one there is
-      const star = this.starAimed ?? r.stars[0]!, pay = r.ball.stars![star.strings.length]!;
-      this.ui.tag(`${this.starAimed ? 'Star ' : ''}×${pay}`, this.stage.toScreen(star.x, star.y > 6.7 ? star.y - 0.8 : star.y + 0.8), this.starAimed ? 1 + pay / 40 : 0.85);
+      // The star an aimed shot takes, else one it only just misses, else the biggest there is
+      const star = this.starAimed ?? this.starNear ?? r.stars[0]!, pay = r.ball.stars![star.strings.length]!;
+      this.ui.tag(`${this.starAimed ? 'Star ' : this.starNear ? 'Just past ' : ''}×${pay}`, this.stage.toScreen(star.x, star.y > 6.7 ? star.y - 0.8 : star.y + 0.8), this.starAimed ? 1 + pay / 40 : 0.85);
     } else if (r.storm && live && r.phase === 'aim' && (this.boltNear || (this.charge?.way && this.aim.pull?.live))) {
       const aimed = this.aim.pull?.live && this.charge?.way ? this.charge.times : 0;
       const { cloud } = r.storm, { tx, ty } = r.board, under = Math.abs(tx - cloud.x) < 2.2 && cloud.y - ty < 2.7;
