@@ -11,6 +11,7 @@ import { choose, options, throwPlan, type Plan } from '../src/sim/player.ts';
 import { decode, encode, toChallenge, verify } from '../src/sim/replay.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Round, type SimEvent } from '../src/sim/round.ts';
+import { burst, FUSE, HIGHEST, peakOf, SPARK } from '../src/sim/shells.ts';
 import { conduct, makeStorm, sides, strikePay, touches, wire } from '../src/sim/storm.ts';
 import { HOLE_EDGE, TABLE } from '../src/sim/table.ts';
 
@@ -525,6 +526,75 @@ describe('sputnik', () => {
     const reed = whole('reed', 'time', 43);
     expect(reed.board.planet).toBeUndefined();
     expect(reed.stats.passes).toBe(0);
+  });
+});
+
+describe('sparkler', () => {
+  const PAY = BALLS.find((b) => b.id === 'sparkler')!.shells!;
+  it('sets off just the fireworks the guide showed on every clean shot, pays for how many, and hangs its own where the guide said', () => {
+    const sizes = new Map<number, number>();
+    let rims = 0, missed = 0, veered = 0;
+    shots('sparkler', 60, 14, (r, x, y) => {
+      const { waves, top } = r.sparks(x, y), said = waves.flat().map((s) => s.id), up = r.shells;
+      return (seen) => {
+        const e = of(seen, 'score'), went = of(seen, 'burst');
+        if (!e) {
+          // A miss sets nothing off, even if it lit a fuse
+          missed++;
+          expect(went).toBe(undefined);
+          return void expect(r.shells).toEqual(up);
+        }
+        const gone = went?.waves.flat().map((s) => s.id) ?? [], mine = r.shells[r.shells.length - 1]!;
+        expect(went?.count ?? 0).toBe(gone.length);
+        expect(e.trick).toBe(PAY[gone.length]);
+        // What went off is gone, the new one hangs, and the rest stay as long as their strings
+        const strung = new Set(r.strings.map((h) => h.id));
+        expect(mine.id).toBe(r.strings[r.strings.length - 1]!.id);
+        expect(r.shells).toEqual([...up.filter((s) => !gone.includes(s.id) && strung.has(s.id)), mine]);
+        if (e.grade === 'rim') return void rims++;
+        // A ring that turns can take the ball a moment sooner or later
+        if (r.board.spin && gone.join() !== said.join()) return void veered++;
+        expect(gone).toEqual(said);
+        expect(Math.hypot(mine.x - top.x, mine.y - top.y)).toBeLessThan(0.02);
+        sizes.set(gone.length, (sizes.get(gone.length) ?? 0) + 1);
+      };
+    }, 0.25);
+    expect([...sizes.keys()].sort()).toEqual(expect.arrayContaining([0, 1, 2, 3, 4]));
+    expect(sizes.get(1)! + sizes.get(2)!).toBeGreaterThan(80);
+    expect(rims).toBeGreaterThan(20);
+    expect(missed).toBeGreaterThan(20);
+    expect(veered).toBeLessThan(4);
+  });
+  it('passes the spark on from one firework to the next, never further than it can jump, and hangs none off the screen', () => {
+    const at = (id: number, x: number, y = 5) => ({ id, x, y }), far = SPARK - 0.01;
+    const row = [at(1, 4), at(2, 4 + far), at(3, 4 + far * 2), at(4, 4 + far * 3 + 0.1), at(5, 4, 5 - far)];
+    expect(burst(row, []).length).toBe(0);
+    expect(burst(row, [row[0]!]).map((w) => w.map((s) => s.id))).toEqual([[1], [2, 5], [3]]);
+    expect(burst(row, [row[3]!]).map((w) => w.map((s) => s.id))).toEqual([[4]]);
+    expect(burst(row, [row[3]!, row[1]!]).map((w) => w.map((s) => s.id))).toEqual([[4, 2], [1, 3], [5]]);
+    expect(peakOf([9, 2, 8, 5, 7, 6, 6, 5, 5, 3])).toEqual({ x: 7, y: 6 });
+    expect(peakOf([9, 2, 8, 7, 7, 9, 6, 7, 5, 3])).toEqual({ x: 7, y: HIGHEST });
+    expect(FUSE).toBeLessThan(SPARK);
+    expect(PAY).toHaveLength(6);
+  });
+  it('changes nothing by looking ahead, replays from a link in both modes, and no other ball hangs fireworks', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('sparkler', mode, 43);
+      expect(w.stats.bang).toBeGreaterThan(1);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    const a = new Round(9, 'sparkler', { endless: true }), b = new Round(9, 'sparkler', { endless: true });
+    for (let i = 0; i < 8; i++) {
+      for (const r of [a, b]) while (r.phase !== 'aim') r.step();
+      const p = options(a, 9)[0];
+      if (!p) break;
+      for (let k = 0; k < 5; k++) a.sparks(...pull({ ...p, vx: p.vx + k * 0.3 }));
+      for (const r of [a, b]) r.launch(...pull(p));
+      for (const r of [a, b]) while (r.phase === 'fly') r.step();
+      expect(a.score).toBe(b.score);
+      expect(a.shells).toEqual(b.shells);
+    }
+    expect(whole('reed', 'time', 43).shells).toEqual([]);
   });
 });
 

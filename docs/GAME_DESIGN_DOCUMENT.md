@@ -88,7 +88,7 @@ The aiming error is invented. This compares rings with each other and does not p
 
 ## Balls
 
-There are 83 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
+There are 84 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
 
 **Rules**
 
@@ -98,7 +98,7 @@ There are 83 balls so far. The goal was about 60 unlockable balls, each with its
 4. No ball is sold. Appearance can be.
 5. Any ball can be tried in practice before it is unlocked. (Proposed)
 
-**Balls with a trick.** The strongest ideas change a decision, not only a number. These seventeen are in the prototype. Comet has no trick: it is the usual arc at three times the speed, for quick play.
+**Balls with a trick.** The strongest ideas change a decision, not only a number. These twenty-four are in the prototype. Comet has no trick: it is the usual arc at three times the speed, for quick play.
 
 | Ball | The rule | The decision |
 | --- | --- | --- |
@@ -123,6 +123,7 @@ There are 83 balls so far. The goal was about 60 unlockable balls, each with its
 | Starfish | A star burns where strings cross. Fly through it and score, and the shot doubles for every string in it, up to ×16. Your string joins the star, so it grows until its oldest string fades | Which arc through the star, and is a full star in a hard ring worth the risk |
 | Eclipse | Every string a shot crosses moves the moon a step towards the sun. Land it exactly there and the shot pays up to ×12, more for a longer last leap. Too far and a new moon starts. The first moon of a round starts nearer | How many strings to cross now, so that the last leap is a long one |
 | Snowglass | Strings a shot crosses freeze. Cross a frozen one and it shatters, and the shot pays ×3 for each. Smashed strings are gone | Smash now, or freeze more and smash them all at once |
+| Sparkler | Every basket hangs a firework at the top of its arc. Fly through one and score, and all those near it go off too, for ×2 up to ×32. A miss sets nothing off. The guide shows which ones the shot would set off, and where its own would hang | Light the group now, or hang one more beside it first |
 | Sputnik | A small planet hangs between the hand and the ring and pulls the ball. Three rings around it show how close a pass counts, and the closest pays the most. Hit the planet and the bonus is gone | How close to dare, on every throw |
 | Beaver | Every basket falls into a river below and becomes a log. A log that joins others pays for the whole row, and a row from bank to bank bursts and clears the river. Hit a log and it cracks, hit it again and it breaks, and neither basket gets a row bonus. A cracked log still counts in its row. While aiming, an outline shows where the log would lie, orange over one it would crack and red over one it would break | Score the easy way, or choose the arc that drops the log where the row needs it |
 

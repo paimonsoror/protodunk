@@ -9,6 +9,7 @@ import { marks, type Mark } from '../sim/marks.ts';
 import { cover } from '../sim/eclipse.ts';
 import type { Lay } from '../sim/dam.ts';
 import { gapAt } from '../sim/planet.ts';
+import { burst, SPARK, type Shell } from '../sim/shells.ts';
 import type { Star } from '../sim/stars.ts';
 import { sides, strikePay, wire } from '../sim/storm.ts';
 import { beamOut, bounceOffFloor, fly, glance } from '../sim/flight.ts';
@@ -54,6 +55,7 @@ const HINTS = {
   wire: 'Link the cloud to the mast with your strings',
   ice: 'Cross a string to freeze it, and again to smash it',
   moon: 'Strings move the moon. Land it on the sun',
+  spark: 'Fly through a firework to light all near it',
   star: 'Fly through a star. More strings in it pay more',
   dam: 'Join logs for a bonus. Hit one and it cracks',
   planet: 'Skim past the planet. Closer pays more, but do not hit it',
@@ -65,7 +67,7 @@ const HINTS = {
 /** A bolt only counts as within reach if the arc for it has at least this much room in the ring. */
 const EASY_ROOM = 0.2;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -131,6 +133,9 @@ export class Game {
   /** The biggest star and the most ice that a fair arc could take from here. Known once the scout is done. */
   private starReach: Star | null = null;
   private iceReach = 0;
+  /** What the aimed shot would do to the fireworks, and the most a fair arc could set off with the first one it would light. */
+  private bang: ReturnType<Round['sparks']> | null = null;
+  private bangReach: { count: number; at: Shell } | null = null;
   private charge: { key: string; side: number; way: number[] | null; times: number } | null = null;
   private wired: { key: string; sides: readonly number[]; newest: number } = { key: '', sides: [], newest: -1 };
   private readonly stage: Stage;
@@ -279,6 +284,7 @@ export class Game {
     this.saved.rounds++;
     save(this.saved);
     this.ui.hint(null);
+    this.ui.tag('', null);
     const mine = toChallenge(r);
     this.lastRun = mine;
     this.ui.results(r, before, best, this.versus, canShare(mine) ? mine : null);
@@ -361,6 +367,8 @@ export class Game {
     if (r.ball.volley && !over) this.drawVolley(pull, still, k);
     else court.drawBall(x, y, r.phase === 'aim' ? 0 : r.body.vx, still, flying, r.streak, r.ball.radius, r.swollen);
     court.drawStars(over ? [] : r.stars, ahead?.star ?? null, ahead?.near ?? null, r.taken, r.strings.length >= r.ball.maxStrings ? r.strings[0]! : null, still);
+    this.bang = r.ball.shells && pull && r.phase === 'aim' ? r.sparks(pull.x, pull.y) : null;
+    court.drawFireworks(over || !r.ball.shells ? null : r.shells, this.bang, r.phase === 'fly' ? r.lit : [], this.stage.calm, still);
     this.starAimed = ahead?.star ?? null;
     this.starNear = ahead?.near ?? null;
     this.leap = r.moon ? (adds ?? 0) : 0;
@@ -379,6 +387,7 @@ export class Game {
     if (r.hammer && !over && !r.gone && r.phase !== 'after') court.drawTargets(r.board);
     // A lit fuse
     if (r.ball.blast && !over && !r.gone && Math.random() < still * (flying ? 70 : 18)) court.burst(x, y + r.ball.radius * 0.8, 1, 1.3);
+    if (r.ball.shells && !over && !r.gone && Math.random() < still * (flying ? 90 : 30)) court.fizz(x, y, r.ball.radius);
     if (pull && r.phase === 'aim' && r.ball.skims) this.drawSkips(pull);
     else this.skipsAt = '';
     if (pull && r.phase === 'aim') this.drawGuide(pull.x / AIM_SCALE, pull.y / AIM_SCALE);
@@ -435,6 +444,15 @@ export class Game {
     } else if (r.hole && live && r.phase === 'aim') {
       const { x: hx, y: hy } = r.hole, past = !!knock && !knock.potted && isPast(knock, r.hole);
       this.ui.tag(knock?.potted ? `Down the hole ×${r.ball.potPay}` : past ? 'Past it, new ring' : `×${r.ball.potPay}`, this.stage.toScreen(hx, r.board.ty > hy ? hy - 1.15 : hy + 1.15), knock?.potted ? 1.25 : past ? 1 : 0.85);
+    } else if (r.shells.length && live && r.phase === 'aim') {
+      // The first firework the aimed shot lights, else what its own would join, else the most that is in reach
+      const pays = r.ball.shells!, { waves, top } = this.bang ?? { waves: [], top: null }, goes = waves.flat().length;
+      const joins = top && !goes ? burst(r.shells, r.shells.filter((s) => Math.hypot(s.x - top.x, s.y - top.y) < SPARK)).flat().length : 0;
+      const reach = top || this.scout.length ? null : this.bangReach, group = goes ? waves.flat() : joins ? [top!] : reach ? [reach.at] : [], high = Math.max(...group.map((s) => s.y)), low = Math.min(...group.map((s) => s.y));
+      const mid = group.reduce((sum, s) => sum + s.x / group.length, 0);
+      // Above all it is about, or below if there is no room
+      if (group.length) this.ui.tag(goes ? `Lights ${goes} ×${pays[goes]}` : joins ? `Grows to ×${pays[Math.min(5, joins + 1)]}` : `×${pays[reach!.count]} in reach`, this.stage.toScreen(mid, high > 6.3 ? low - 0.95 : high + 0.75), goes ? 0.9 + goes * 0.09 : 0.85);
+      else this.ui.tag('', null);
     } else if (r.stars.length && live && r.phase === 'aim') {
       // The star an aimed shot takes, else one it only just misses, else the biggest in reach, else the biggest there is
       const reach = this.scout.length ? null : this.starReach, star = this.starAimed ?? this.starNear ?? reach ?? r.stars[0]!, pay = r.ball.stars![star.strings.length]!;
@@ -522,6 +540,11 @@ export class Game {
       const x = Math.round(p.vx * AIM_SCALE), y = Math.round(p.vy * AIM_SCALE);
       if (round.storm) {
         if (round.charge(x, y)?.route) this.foundBolt();
+        continue;
+      }
+      if (round.shells.length) {
+        const waves = round.sparks(x, y).waves, count = waves.flat().length;
+        if (count > (this.bangReach?.count ?? 0)) this.bangReach = { count, at: waves[0]![0]! };
         continue;
       }
       const { star, seen } = round.foresee(x, y);
@@ -618,7 +641,9 @@ export class Game {
         this.boltNear = false;
         this.starReach = null;
         this.iceReach = 0;
-        this.scout = live && (round.storm || round.stars.length || round.ice.length) ? options(round, round.storm ? 14 : 24).filter((p) => p.room > EASY_ROOM) : [];
+        this.bangReach = null;
+        // What a turning ring lets through changes all the time, so there the game promises nothing
+        this.scout = live && !round.board.spin && (round.storm || round.stars.length || round.shells.length || round.ice.length) ? options(round, round.storm ? 14 : 24).filter((p) => p.room > EASY_ROOM) : [];
         if (round.ball.bands) this.inReach = new Set(options(round, 24).map((p) => round.band(p.top)));
         if (round.pot) this.hint(round.hammer ? 'rim' : 'hammer');
         else if (round.other) this.hint('pair');
@@ -627,6 +652,7 @@ export class Game {
         else if (round.ball.brim && round.strings.length) this.hint(this.tooFull ? 'pour' : 'bowl');
         else if (round.ball.bands) this.hint('bands');
         else if (round.ball.tap === 'slam') this.hint('slam');
+        else if (round.shells.length) this.hint('spark');
         else if (round.stars.length) this.hint('star');
         else if (round.ball.logs) this.hint('dam');
         else if (round.board.planet) this.hint('planet');
@@ -863,8 +889,8 @@ export class Game {
           }
           if (round.lastOne) audio.rise();
           if (e.saved && e.points) audio.coin(Math.min(1, (round.ball.radius - 0.26) * 3));
-          // Below the ring while more of a volley is on its way, so the words never cover it
-          const low = round.volley.some((v) => v.state === 'fly') && e.y > 3;
+          // Below the ring while more of a volley is on its way or fireworks go off, so the words never cover them
+          const low = (round.volley.some((v) => v.state === 'fly') || (!!round.ball.shells && e.trick > round.ball.shells[2]!)) && e.y > 3;
           this.ui.score(round, e, e.points || e.saved || round.ball.brim || round.ball.bands ? stage.toScreen(e.x, low ? e.y - 1.3 : e.y + 1.3) : null);
           if (e.threaded) this.finishHint('knot');
           if (e.high || e.fast) this.finishHint('arc');
@@ -879,6 +905,22 @@ export class Game {
           log('score', { grade: e.grade, points: e.points, crossed: e.crossed, knot: e.threaded, high: e.high, fast: e.fast, bank: e.banked, trick: Math.round(e.trick * 100) / 100, ...(e.prize && { prize: e.prize }), ring: round.board.ring });
         }
         buzz(e.prize ? [20, 40, 20, 40, 90] : round.slammed && clean ? [30, 20, 60] : clean ? 14 : 8);
+        break;
+      }
+      case 'fuse':
+        court.burst(e.x, e.y, 14, 2.2, 4);
+        if (live) audio.fuse();
+        buzz(8);
+        break;
+      case 'burst': {
+        const at = court.setOff(e.waves);
+        if (e.count > 1) stage.kick(0.02 * e.count, -0.05 * e.count);
+        if (live) {
+          audio.fireworks(at);
+          log('burst', { count: e.count });
+        }
+        buzz(Array.from({ length: e.count * 2 - 1 }, (_, i) => (i % 2 ? 60 : 20 + i * 8)));
+        if (e.count > 1) this.finishHint('spark');
         break;
       }
       case 'star':

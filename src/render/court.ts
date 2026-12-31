@@ -8,11 +8,12 @@ import { MOST_ROCKS, type Rock } from '../sim/rocks.ts';
 import type { Moon } from '../sim/eclipse.ts';
 import { RIVER, type Lay, type Spot } from '../sim/dam.ts';
 import { PLANET_RADIUS, type Flyby, type Planet } from '../sim/planet.ts';
+import { FUSE, SPARK, type Shell } from '../sim/shells.ts';
 import type { HarpString } from '../sim/strings.ts';
 import type { Star } from '../sim/stars.ts';
 import { TOUCH, type Storm } from '../sim/storm.ts';
 import { HOLE_REACH, type Hole, type Roll } from '../sim/table.ts';
-import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize } from './shade.ts';
+import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize, type Rgb } from './shade.ts';
 import { THEMES, type Theme, type Tint } from './themes.ts';
 import { tsl } from './tsl.ts';
 
@@ -23,11 +24,17 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler'];
 /** What a planet can look like: two colours of cloud. Which one is up to where it hangs. */
 const WORLDS = [[[0.95, 0.5, 0.22], [1, 0.84, 0.6]], [[0.16, 0.5, 0.62], [0.72, 0.95, 0.88]], [[0.44, 0.26, 0.72], [1, 0.62, 0.72]], [[0.2, 0.34, 0.85], [0.82, 0.88, 1]]] as const;
 /** The three rings around it, nearest first. */
 const DARES = [[1.5, 0.16, 0.22], [1.25, 0.66, 0.06], [0.1, 0.5, 0.95]] as const;
+/** The colours fireworks come in, one after another. */
+const POWDERS: readonly Rgb[] = [[1, 0.2, 0.16], [1, 0.62, 0.1], [0.2, 0.95, 0.42], [0.2, 0.52, 1], [0.86, 0.24, 1]];
+/** As many as can be in the sky at once: five about to go off, the next one, one fading, and one that only shows where the aimed shot would hang its own. Then how many can burst at once, and into how many sparks each. */
+const ROCKETS = 9, BOOMS = 6, DARTS = 120;
+/** The seconds between one ring of fireworks and the next that it sets off. */
+const CHAIN = 0.13;
 /** Where the sun hangs, how far one step of the moon is, and how much its way sags towards the start. */
 const SUN = { x: 9.9, y: 7.05 }, MOON_STEP = 0.6, MOON_SAG = 0.0085;
 
@@ -135,6 +142,12 @@ export class Court {
   private moonNo = -1;
   /** The moon is on its way: from, to, for how long, and how long it then stays. */
   private leap: { from: number; to: number; time: number; hold: number; covered: number; age: number } | null = null;
+  /** The fireworks in the sky, built the first time they are needed. `due` counts down to the bang, and `gone` is how long one has been fading with its string. */
+  private show: ReturnType<Court['rig']> | null = null;
+  private rockets: { id: number; x: number; y: number; age: number; due: number | null; gone: number; glow: number; near: number }[] = [];
+  private nextBoom = 0;
+  /** How many have gone off in this chain. Each bursts wider than the last. */
+  private bangs = 0;
   /** The river under the rings and the logs in it, built the first time it is needed. */
   private river: ReturnType<Court['pourRiver']> | null = null;
   /** The planet and the rings around it, built the first time they are needed. */
@@ -280,7 +293,13 @@ export class Court {
           return smoothstep(0.075, 0.035, min(stroke(F, 0, 0, 0, 0.68), stroke(F, 0, 0.34, 0.17, 0.52)));
         })().mul(step(0, P.z)).mul(is(18)))
         // A painted belt with a seam beside it
-        .add(max(smoothstep(0.17, 0.13, abs(P.x)), smoothstep(0.05, 0.02, abs(abs(P.x).sub(0.42)))).mul(is(19)));
+        .add(max(smoothstep(0.17, 0.13, abs(P.x)), smoothstep(0.05, 0.02, abs(abs(P.x).sub(0.42)))).mul(is(19)))
+        // Sparks fly out from the middle, every other one further, with a bead at the end of each
+        .add(Fn(() => {
+          const turn = atan(P.x, P.y).div(0.5236), n = floor(turn.add(0.5)), a = turn.sub(n).mul(0.5236), l = length(P.xy), F = vec2(sin(a).mul(l), cos(a).mul(l));
+          const far = mix(float(0.7), float(0.46), abs(fract(n.mul(0.5))).mul(2));
+          return max(smoothstep(0.05, 0.022, max(abs(F.x), max(F.y.sub(far), float(0.16).sub(F.y)))), smoothstep(0.075, 0.045, length(F.sub(vec2(0, far)))));
+        })().mul(step(0, P.z)).mul(is(21)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -498,9 +517,12 @@ export class Court {
     this.ballSize = this.sizeTo = b.radius;
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
     this.flat = b.look.pattern === 'stone';
-    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow';
+    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow' || b.look.pattern === 'sparkler';
     if (b.stars && !this.lights.length) this.lights = Array.from({ length: 3 }, () => this.light());
     for (const l of this.lights) [l.mesh.visible, l.star, l.show.value.w] = [false, null, 0];
+    if (b.shells && !this.show) this.show = this.rig();
+    if (this.show) this.show.rockets.visible = this.show.bursts.visible = false;
+    this.rockets = [];
     if (b.eclipse && !this.heavens) this.heavens = this.hangSun();
     if (this.heavens) this.clearSky();
     if (b.flyby && !this.world) this.world = this.spinPlanet(b.flyby);
@@ -845,6 +867,137 @@ export class Court {
     this.burst(x, y, 10 + size * 9, 1.6 + size * 0.8);
     this.burst(x, y, size * 6, 1 + size * 0.5, 4);
     if (size > 3 && !calm) Object.assign(this.flash, { x, y, age: 0 });
+  }
+  /** Paper rockets that hang from the strings, and the sparks they burst into. */
+  private rig() {
+    const add = (g: THREE.BufferGeometry, m: THREE.Material, order: number) => {
+      const mesh = new THREE.Mesh(g, m);
+      mesh.renderOrder = order;
+      mesh.frustumCulled = mesh.visible = false;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    const slots = (n: number, each: number) => new THREE.InstancedBufferAttribute(new Float32Array(n * each).map((_, i) => Math.floor(i / each)), 1);
+    const slot = attribute('slot', 'float').add(0.1).toInt();
+
+    // pod: where it hangs, its size, and how brightly it glows. paint: its colour, and 1 for one that is only a plan
+    // pose: how far it leans, how clearly the circle shows that the ball has to come into, and how much of it all shows
+    const WIDE = 1.24, pods = uniformArray(vectors(ROCKETS), 'vec4'), paints = uniformArray(vectors(ROCKETS), 'vec4'), poses = uniformArray(vectors(ROCKETS), 'vec4');
+    const pod = pods.element(slot), paint = paints.element(slot), pose = poses.element(slot), hue = paint.xyz;
+    const p = uv().sub(0.5).mul(WIDE), c = cos(pose.x), s = sin(pose.x), q = vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c))).div(1.22), x = abs(q.x);
+    const tube = max(x.sub(0.098), abs(q.y.add(0.02)).sub(0.155)), cap = max(x.sub(q.y.mul(-0.68).add(0.245)), q.y.mul(-1).add(0.135)), stick = max(x.sub(0.017), abs(q.y.add(0.33)).sub(0.17));
+    const edge = min(min(tube, cap), stick), inside = smoothstep(0.009, -0.009, edge);
+    // Striped paper round a tube, with a gold band at each end
+    const bend = pow(max(q.x.div(0.1).mul(q.x.div(0.1)).oneMinus(), 0), 0.5).mul(0.7).add(0.34).add(smoothstep(0.03, 0, abs(q.x.add(0.035))).mul(0.3));
+    const paper = mix(mix(hue.mul(0.95), vec3(1, 0.93, 0.8), smoothstep(-0.12, 0.12, sin(q.y.add(q.x.mul(0.7)).mul(44)))), vec3(1, 0.68, 0.2), smoothstep(0.118, 0.128, abs(q.y.add(0.02)))).mul(0.72);
+    const skin = mix(mix(vec3(0.5, 0.33, 0.17), paper.mul(bend), step(tube, 0.003)), hue.mul(q.x.mul(-3).add(0.72)), step(cap, 0.003));
+    const halo = exp(max(edge, 0).mul(-13)).mul(pod.w).mul(0.36).mul(smoothstep(0.62, 0.4, length(p))), circle = smoothstep(0.02, 0.004, abs(length(p).sub(FUSE))).mul(pose.y);
+    const plan = smoothstep(0.02, 0.006, abs(edge)).mul(0.75).add(inside.mul(0.12));
+    const rockets = add(quads(ROCKETS, { slot: slots(ROCKETS, 1) }), material({
+      positionNode: vec3(positionLocal.xy.mul(pod.z.mul(WIDE)).add(pod.xy), 0.03),
+      colorNode: mix(mix(hue.mul(1.5).add(0.4), skin.mul(pod.w.mul(0.55).add(0.9)), inside), vec3(0.85, 0.95, 1.2), paint.w),
+      opacityNode: mix(max(max(inside, halo), circle), plan, paint.w).mul(pose.z).clamp(0, 1),
+    }), 1);
+
+    // boom: where, how long ago, and how wide. tone: its colour, and how much light it throws on the sky around it
+    // Every spark is a streak that slows down in the air and then falls. The first of each burst is its glow
+    const booms = uniformArray(vectors(BOOMS), 'vec4'), tones = uniformArray(vectors(BOOMS), 'vec4');
+    const darts = new Float32Array(BOOMS * DARTS * 4);
+    for (let i = 0; i < BOOMS * DARTS; i++) {
+      const a = random(0, 6.283), up = random(-1, 1), flat = Math.sqrt(1 - up * up), core = Math.random() < 0.3;
+      darts.set([Math.cos(a) * flat, Math.sin(a) * flat, core ? random(0.4, 0.55) : random(0.86, 1), i % DARTS ? random(0.05, 1) : 0], i * 4);
+    }
+    const boom = booms.element(slot), tone = tones.element(slot), dart = attribute('dart', 'vec4'), t = boom.z, slow = exp(t.mul(-3.3)), pace = boom.w.mul(dart.z), glow = step(dart.w, 0.001);
+    const head = boom.xy.add(dart.xy.mul(pace).mul(slow.oneMinus())).sub(vec2(0, t.mul(t).mul(0.42)));
+    const v = dart.xy.mul(pace).mul(slow.mul(3.3)).sub(vec2(0, t.mul(0.84))), speed = max(length(v), 0.001), way = v.div(speed);
+    const streak = head.add(way.mul(positionLocal.x.sub(0.5).mul(min(speed.mul(0.13), 0.9).add(0.07)))).add(vec2(way.y.mul(-1), way.x).mul(positionLocal.y.mul(0.07)));
+    const late = t.mul(dart.w.mul(0.5).add(0.75)), across = clamp(abs(uv().y.sub(0.5)).mul(2).oneMinus(), 0, 1);
+    const flicker = mix(float(1), step(0.45, fract(dart.w.mul(91.7).add(t.mul(8)))), smoothstep(0.45, 0.8, late));
+    const spark = pow(across, 1.4).mul(pow(uv().x, 1.7)).mul(1.6).mul(smoothstep(1.25, 0.55, late)).mul(flicker);
+    const light = pow(clamp(length(uv().sub(0.5)).mul(2).oneMinus(), 0, 1), 2).mul(pow(clamp(t.div(0.45).oneMinus(), 0, 1), 2)).mul(tone.w);
+    const bursts = add(quads(BOOMS * DARTS, { slot: slots(BOOMS, DARTS), dart: new THREE.InstancedBufferAttribute(darts, 4) }), material({
+      // One that has burnt out shrinks to a point, so it costs nothing to draw
+      positionNode: vec3(mix(boom.xy, mix(streak, boom.xy.add(positionLocal.xy.mul(boom.w.mul(2.8))), glow), step(t, 1.7)), 0.04),
+      colorNode: mix(vec3(2.6, 2.4, 2.1), mix(vec3(2.1, 1.3, 0.5), tone.xyz.mul(2.3), step(0.7, dart.z)), smoothstep(0.02, 0.2, t.add(glow))),
+      opacityNode: mix(spark, light, glow).clamp(0, 1),
+    }, ADD), 3);
+    for (const b of booms.array as THREE.Vector4[]) b.z = 9;
+    return { rockets, bursts, pods: pods.array as THREE.Vector4[], paints: paints.array as THREE.Vector4[], poses: poses.array as THREE.Vector4[], booms: booms.array as THREE.Vector4[], tones: tones.array as THREE.Vector4[] };
+  }
+  /** These go off, ring after ring. Gives the seconds until each bang. */
+  setOff(waves: readonly (readonly Shell[])[]): number[] {
+    const at: number[] = [];
+    waves.forEach((wave, i) => wave.forEach((s, j) => {
+      const due = 0.03 + i * CHAIN + j * 0.045, rocket = this.rockets.find((r) => r.id === s.id);
+      at.push(due);
+      if (rocket) rocket.due = due;
+    }));
+    this.bangs = 0;
+    return at;
+  }
+  /** plan: what the aimed shot would set off, and where it would hang its own. lit: those the ball in the air has touched. */
+  drawFireworks(shells: readonly Shell[] | null, plan: { waves: readonly (readonly Shell[])[]; top: { x: number; y: number } } | null, lit: readonly Shell[], calm: boolean, dt: number): void {
+    const { show } = this;
+    if (!show) return;
+    if (!shells) this.rockets = [];
+    // A new one waits until the last bang is over
+    const busy = Math.max(0, ...this.rockets.map((r) => r.due ?? 0));
+    for (const s of shells ?? []) if (!this.rockets.some((r) => r.id === s.id)) this.rockets.push({ id: s.id, x: s.x, y: s.y, age: busy ? -busy - 0.1 : 0, due: null, gone: 0, glow: 0, near: 0 });
+    this.rockets = this.rockets.filter((r) => {
+      r.age += dt;
+      if (r.due === null) r.gone += shells!.some((s) => s.id === r.id) ? 0 : dt;
+      else if ((r.due -= dt) <= 0) {
+        const n = this.nextBoom++ % BOOMS, hue = POWDERS[r.id % POWDERS.length]!;
+        show.booms[n]!.set(r.x, r.y, 0, 1.15 + this.bangs++ * 0.24);
+        show.tones[n]!.set(...hue, calm ? 0 : 0.55);
+        return false;
+      }
+      return r.gone < 0.35;
+    });
+    const goes = new Set(plan?.waves.flat().map((s) => s.id)), ease = Math.min(1, dt * 14);
+    for (let i = 0; i < ROCKETS - 1; i++) {
+      const r = this.rockets[i], pose = show.poses[i]!;
+      if (!r || r.age < 0) {
+        pose.z = 0;
+        show.pods[i]!.z = 0;
+        continue;
+      }
+      const burning = r.due !== null || lit.some((s) => s.id === r.id), first = !!plan?.waves[0]?.some((s) => s.id === r.id);
+      if (burning && Math.random() < dt * 80) this.burst(r.x, r.y - 0.22, 1, 1.6, 4);
+      r.glow += ((burning ? 1.3 : goes.has(r.id) ? 1 : 0.16) - r.glow) * ease;
+      r.near += ((plan ? (first ? 0.95 : 0.26) : 0) - r.near) * ease;
+      const pop = Math.min(1, r.age / 0.22);
+      show.pods[i]!.set(r.x, r.y - r.gone * 1.4, pop * (1 + 0.4 * Math.sin(pop * Math.PI)), r.glow);
+      show.paints[i]!.set(...POWDERS[r.id % POWDERS.length]!, 0);
+      pose.set((((r.id * 37) % 11) / 10 - 0.5) * 0.5 + (burning ? random(-0.06, 0.06) : 0), r.near, 1 - r.gone / 0.35, 0);
+    }
+    // A cord joins those that go off together, and burns where the aimed shot would light it
+    const up = this.rockets.filter((r) => r.due === null && r.age >= 0 && !r.gone);
+    up.forEach((a, i) => up.slice(i + 1).forEach((b) => this.cord(a, b, goes.has(a.id) && goes.has(b.id))));
+    const n = ROCKETS - 1;
+    if (plan) {
+      show.pods[n]!.set(plan.top.x, plan.top.y, 1, 0);
+      show.paints[n]!.set(1, 1, 1, 1);
+      show.poses[n]!.set(0, 0, 0.85, 0);
+      for (const r of up) if (!goes.has(r.id)) this.cord(plan.top, r, false);
+    } else show.pods[n]!.z = show.poses[n]!.z = 0;
+    show.rockets.visible = !!plan || this.rockets.length > 0;
+    for (const b of show.booms) b.z += dt;
+    show.bursts.visible = show.booms.some((b) => b.z < 1.7);
+  }
+  private cord(a: { x: number; y: number }, b: { x: number; y: number }, burns: boolean): void {
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (d >= SPARK) return;
+    for (let s = 0.12; s < d - 0.08; s += 0.11) {
+      const u = s / d, sag = Math.sin(u * Math.PI) * 0.14 * d;
+      this.sprite(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u - sag, burns ? 0.2 : 0.16, burns ? 0.85 + 0.45 * Math.sin(s * 14 - time.value * 16) : 0.7, 4);
+    }
+  }
+  /** Sparks that fly off the edge of a ball. */
+  fizz(x: number, y: number, radius: number): void {
+    if (this.sparks.length > 380) return;
+    const a = random(0, 6.283), v = random(0.8, 2.2), c = Math.cos(a), s = Math.sin(a);
+    this.sparks.push({ x: x + c * radius, y: y + s * radius, vx: c * v, vy: s * v, life: random(0.35, 0.7), size: random(0.05, 0.1), kind: 4 });
   }
   /** The sun, the moon and the steps between them, all on one sheet. Places on it are counted from the middle of the sun. */
   private hangSun() {

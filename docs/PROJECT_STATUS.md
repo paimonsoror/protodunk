@@ -1,6 +1,6 @@
 # Project status
 
-Updated 29 December 2026.
+Updated 31 December 2026.
 
 **The owner has played 19 runs on the test phone and keeps coming back: "lots of fun so far", then "another fun round" and "another fun one".** One person is not proof, but it is the reaction the prototype was built to look for.
 
@@ -52,24 +52,25 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 - Two modes: 75 seconds, and 5 balls
 - Rematch: the same rings with another ball
-- 30 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
+- 31 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
 - Special shots: bank, high arc, fast
-- Weather for Dandelion, rock fields for Probe, water for Fishbowl, three bands of light for Aurora, a black hole for Eight ball, a storm for Live wire, stars for Starfish, a moon for Eclipse, ice for Snowglass, a planet for Sputnik and a river for Beaver
+- Weather for Dandelion, rock fields for Probe, water for Fishbowl, three bands of light for Aurora, a black hole for Eight ball, a storm for Live wire, stars for Starfish, a moon for Eclipse, ice for Snowglass, fireworks for Sparkler, a planet for Sputnik and a river for Beaver
 - Challenge links that carry a full round, with no server
 - Stardust and Ember Dust skies, all sound made in code, vibration on Android
 - Pause when the game loses focus, touch cancelling, safe areas, reduced motion
-- `?tune` for feel settings and frame times, `?all` for all 83 balls, `?webgl` for the older graphics path
+- `?tune` for feel settings and frame times, `?all` for all 84 balls, `?webgl` for the older graphics path
 
 ## Checked
 
 | Check | Result |
 | --- | --- |
-| 207 tests of the rules and the picture quality control | Pass |
+| 211 tests of the rules and the picture quality control | Pass |
 | Fishbowl's and Aurora's previews against what then happened, simulated | Right on all but 1 of 12,714 Fishbowl shots and all 1,106 Aurora shots. In the one miss the ball brushed a raised edge too softly to count as a rim hit, but enough to reach one more string |
 | Eight ball's roll and Pebble's skips against what the guide showed, simulated and by touch | Right on every clean shot: 4,664 rolls in simulation, and every roll and skip in a touch test |
 | Live wire's bolt against what the guide showed, simulated and by touch | Right on all 4,954 makes on still rings, rim shots included, and 274 of 275 on spinning ones. Right on every throw of a touch test |
+| Sparkler's fireworks against what the guide showed, simulated and by touch | The right ones went off on all but 4 of about 26,000 clean shots (3 on spinning rings, 1 on a raised edge), and the new one always hung where shown. Right on every clean shot of a touch test |
 | Old challenge links, 13 tried | All keep their scores |
-| Balls already live, new rules against the live ones | 524 rounds and 24,865 throws came out identical. All 300 links made with the live rules check out |
+| Balls already live, new rules against the live ones | 1,287 rounds and 61,080 throws came out identical. All 744 links made with the live rules check out |
 | Probe's rock fields | One clean gap in every sky tried. All 1,662 secret arcs thrown at still rings went in. A second route is very rare, and only by clipping the rim |
 | Upright phone that cannot lock the screen, in Chrome and the Safari engine: throws, scrolling, turning mid-round, layout | Pass |
 | The same round in Node, Chrome and the Safari engine | Same score for the balls tried |
@@ -77,7 +78,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 | Frame rate on a laptop | About 55 fps in headless Chrome, on WebGPU and WebGL 2 |
 | Next ball ready after a miss | About 120 ms, target 250 ms |
 | Ball balance in 5 balls, simulated | Every ball averages 0.83 to 1.12 times Reed. It was 0.47 to 2.07 before 5 balls had its own pay |
-| Ball balance in 75 seconds, simulated | Averages 0.87 to 1.14 times Reed for most balls. Triple shot reaches 1.23 since its 500 extra, though real rounds with it score far below Reed. The simulated player undersells Starfish, Eclipse, Snowglass and Beaver |
+| Ball balance in 75 seconds, simulated | Averages 0.87 to 1.14 times Reed for most balls. Triple shot reaches 1.23 since its 500 extra, though real rounds with it score far below Reed. The simulated player undersells Starfish, Eclipse, Snowglass and Beaver, and knows only roughly how to build a group with Sparkler |
 
 ## Not checked
 
@@ -88,6 +89,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Magpie's ghost ring is clear on a small screen
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
+- Sparkler on a real phone: whether people build a group or light the first firework they can, whether the cords can be seen among the strings, and whether one shot decides too much of a round. The playtester agent's biggest throw made 44% of the score in 75 seconds and 52% in 5 balls
 - Sputnik with more players. The owner calls it fun. Two 5 balls rounds on the Pixel made 237 and 41,406 points. ×8 was tried 19 times and scored 13 times. A score like that is not special to Sputnik: with a hand that steady, simulated Reed averages about 65,000
 - Beaver on a real phone since a log survives its first hit: whether a crack is noticed and acted on, and whether dams still feel special. The first 5 balls round on the Pixel, under the older rule, made 2,703 points and broke a log on 5 of 12 baskets. The playtester agent expects cracks to feel more like a second chance than something to plan around: they change the best throw 12 to 16% of the time
 - Why the Pixel lowered its picture three steps during a long streak with Sputnik. It went back up by itself later in the same round
@@ -108,6 +110,6 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 1. Play Live wire again and see whether "Bolt in reach" helps, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
 2. Decide whether the spinning ring needs a timing cue.
-3. Play Beaver again with logs that survive the first hit, and invent the next balls. Three more passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
+3. Play Sparkler, and Beaver again with logs that survive the first hit, then invent the next balls. Four more are designed and waiting: Gilder, Halt, Gannet and the bomb. Halt and Gannet need real tap timing first, which Slam's log will show.
 4. Agree the unlock ladder in the design document, then build it.
 5. Give it to 5 to 10 people and watch whether they press Again.

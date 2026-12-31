@@ -1,3 +1,4 @@
+import { burst, SPARK } from './shells.ts';
 import { AIM_SCALE, BANK_BONUS, BEAM_SPEED, BRAVE_BONUS, EDGES, FAST_BONUS, FAST_THROW, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
 import { cover } from './eclipse.ts';
 import type { Ball } from './balls.ts';
@@ -317,6 +318,8 @@ function position(r: Round, to: Roll | null): number {
 const SWERVE = 0.3;
 /** What one more log in the river is worth to later throws, in plain shots, and one fewer costs. A crack costs less. Guesses about people. */
 const A_LOG = 0.4, A_CRACK = 0.15;
+/** What each firework a new one would hang beside is worth to later throws, in plain shots, and what each one that goes off costs. A guess about people. */
+const A_ROCKET = 1.5;
 /** How much a better sky for the next bolt is worth next to points now. */
 const WAITS = 1.4;
 const skipPay = (ball: Ball, p: Plan): number => (ball.skims ? ball.skims.pay[Math.min(p.skips ?? 0, ball.skims.pay.length - 1)]! : 1);
@@ -327,7 +330,14 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p);
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p) * bangPay(p);
+  // The guide shows which fireworks each arc would set off
+  const bangPay = (p: Plan) => {
+    if (!r.shells.length) return 1;
+    const { waves, top } = r.sparks(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE)), goes = waves.flat();
+    const joins = burst(r.shells, r.shells.filter((s) => !goes.includes(s) && Math.hypot(s.x - top.x, s.y - top.y) < SPARK)).flat().length;
+    return Math.max(0.1, r.ball.shells![goes.length]! + (joins - goes.length) * A_ROCKET);
+  };
   // Each frozen string on the way multiplies the shot
   const icePay = (p: Plan) => {
     let pay = 1;

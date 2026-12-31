@@ -83,9 +83,9 @@ export class Audio {
       wave.stop(t + life + 0.02);
     }
   }
-  private air(from: number, to: number, seconds: number, volume: number): void {
+  private air(from: number, to: number, seconds: number, volume: number, delay = 0): void {
     if (!this.ready) return;
-    const ctx = this.ctx!, t = ctx.currentTime;
+    const ctx = this.ctx!, t = ctx.currentTime + delay;
     const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = this.hiss;
     f.type = 'bandpass';
@@ -249,6 +249,20 @@ export class Audio {
   /** The ball flies through a star: its strings ring out together, one after the other. */
   star(notes: readonly number[]): void {
     [...notes].sort((a, b) => a - b).forEach((n, i) => this.ring(pitch(n) * 2, 0.8 + notes.length * 0.15, 0.07, [[1, 1], [2.003, 0.45], [3.01, 0.15]], i * 0.045));
+  }
+  /** The ball lights a fuse: a hiss that climbs, and a few dry ticks. */
+  fuse(): void {
+    this.air(2600, 7600, 0.38, 0.16);
+    [0, 0.06, 0.1, 0.19].forEach((at, i) => this.ring(3600 + ((i * 731) % 1300), 0.03, 0.05, [[1, 1], [1.7, 0.6]], at));
+  }
+  /** Fireworks, each at its own moment: a thump and a crack, deeper every time. Then the sparks crackle, for longer the more there were. */
+  fireworks(at: readonly number[]): void {
+    at.forEach((t, i) => {
+      this.ring(74 - i * 6, 0.7 + i * 0.12, 0.36, [[1, 1], [1.62, 0.55], [2.7, 0.3]], t);
+      this.air(5200, 260, 0.3, 0.34, t);
+    });
+    const last = Math.max(...at);
+    for (let i = 0; i < 5 + at.length * 7; i++) this.ring(2700 + ((i * 1277) % 2600), 0.035, 0.05 / (1 + i * 0.03), [[1, 1], [1.83, 0.5]], last + 0.24 + i * 0.026 + ((i * 7) % 5) * 0.011);
   }
   /** Lightning is within reach: a few dry ticks from the cloud. */
   crackle(): void {

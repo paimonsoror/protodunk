@@ -9,6 +9,7 @@ import { beamOut, bounceOffFloor, fly, glance, MOST_BOUNCES, landing, type Body,
 import { findKnot, type Knot } from './knot.ts';
 import { bounceOffPanel } from './panel.ts';
 import { RUN_PAY } from './run-pay.ts';
+import { burst, peakOf, touching, type Shell } from './shells.ts';
 import { RINGS } from './rings.ts';
 import { GALE, WIND_BONUS, WIND_PUSH, windAt } from './wind.ts';
 import { gapTo, makeField, type Rock, type Way } from './rocks.ts';
@@ -50,7 +51,9 @@ export type SimEvent =
   | { type: 'load'; count: number }
   | { type: 'leave'; index: number }
   | { type: 'bump'; x: number; y: number }
+  | { type: 'burst'; waves: readonly (readonly Shell[])[]; count: number }
   | { type: 'crack'; x: number; y: number; id: number; count: number }
+  | { type: 'fuse'; x: number; y: number }
   | { type: 'ice'; frozen: number; smashed: readonly HarpString[] }
   | { type: 'moon'; from: number; steps: number; covered: 0 | 1 | 2 }
   | { type: 'star'; x: number; y: number; size: number }
@@ -93,6 +96,8 @@ export interface RoundStats {
   passes: number;
   /** The most logs joined up by one shot. */
   dam: number;
+  /** The most fireworks one shot has set off. */
+  bang: number;
   shattered: number;
   /** Rings knocked down the black hole. */
   potted: number;
@@ -190,7 +195,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, shattered: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, shattered: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -261,6 +266,9 @@ export class Round {
   /** The stars where strings cross, and the biggest one this throw has flown through. */
   stars: readonly Star[] = [];
   taken: Star | null = null;
+  /** The fireworks hanging in the sky, and those this throw has lit. They only go off if it scores. */
+  shells: Shell[] = [];
+  lit: Shell[] = [];
   /** Strings frozen solid, by id, and how many this throw has smashed. */
   ice: readonly number[] = [];
   smashed = 0;
@@ -382,6 +390,7 @@ export class Round {
     this.crossedNow = [];
     this.skips = [];
     this.taken = this.leapt = null;
+    this.lit = [];
     this.cold = [];
     this.smashed = 0;
     this.stats.throws++;
@@ -528,6 +537,21 @@ export class Round {
       before = after;
     }
     return { crossed: seen.size, seen, brushed: [...brushed].filter((h) => !seen.has(h)), top, star, near: near && near.strings.length > (star?.strings.length ?? 0) ? near : null };
+  }
+
+  /** What a pull would do to the fireworks: those that go off, wave by wave, and where it would hang its own. It says nothing about whether the shot goes in. */
+  sparks(x: number, y: number): { waves: Shell[][]; top: { x: number; y: number } } {
+    const b = { ...this.board }, s = { x: b.ox, y: b.oy, ...this.leaving(x, y) }, lit: Shell[] = [], path = [s.x, s.y];
+    for (let i = 1; i < 6 * HZ && (s.vy > 0 || s.y > b.ty - 1); i++) {
+      const before = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+      if (b.spin) Object.assign(b, turn(b, 1));
+      fly(s, this.ball, b, STEP);
+      if (b.panel) bounceOffPanel(s, this.ball.radius, b.panel);
+      path.push(s.x, s.y);
+      for (const k of touching(this.shells, s.x, s.y)) if (!lit.includes(k)) lit.push(k);
+      if (before > 0 && (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny <= 0 && Math.abs((s.x - b.tx) * b.ny - (s.y - b.ty) * b.nx) < RING_RADIUS * RINGS[b.ring].size) break;
+    }
+    return { waves: burst(this.shells, lit), top: peakOf(path) };
   }
 
   /** A copy of this round with this pull already let go, to look ahead with. Stepping it changes nothing here. */
@@ -784,6 +808,10 @@ export class Round {
     }
     this.touchKnot();
     if (this.stars.length && !this.touched) this.touchStar();
+    if (this.shells.length && !this.touched) for (const s of touching(this.shells, this.body.x, this.body.y)) if (!this.lit.includes(s)) {
+      this.lit.push(s);
+      this.events.push({ type: 'fuse', x: s.x, y: s.y });
+    }
     if (this.flightTicks % 4 === 0) this.touchStrings();
     // A spinning ring can sweep past the ball, so each moment uses the way the ring faced then. It counts from either side
     const before = (px - b.tx) * this.lastNx + (py - b.ty) * this.lastNy;
@@ -1054,6 +1082,13 @@ export class Round {
       this.leapt = { steps: crossed, covered };
       this.events.push({ type: 'moon', from: moon.left, steps: crossed, covered });
     }
+    if (ball.shells) {
+      const waves = burst(this.shells, this.lit), gone = waves.flat();
+      this.trick = ball.shells[gone.length]!;
+      this.shells = this.shells.filter((s) => !gone.includes(s));
+      this.stats.bang = Math.max(this.stats.bang, gone.length);
+      if (gone.length) this.events.push({ type: 'burst', waves, count: gone.length });
+    }
     if (ball.logs) {
       // A graze too light to see still counts as clean, so it must not push the log out of the place the guide showed
       const { body: s, board: b, sent } = this, kept = clean && sent ? this.drop(sent.vx, sent.vy) : -1;
@@ -1093,6 +1128,7 @@ export class Round {
       if (ball.twin) this.addString(0.55);
     }
     while (this.strings.length > ball.maxStrings) this.strings.shift();
+    if (ball.shells) this.shells = [...this.shells, { ...peakOf(this.path), id: this.nextId - 1 }].filter((s) => this.strings.some((h) => h.id === s.id));
     // Ice goes with the string it was on
     if (this.ice.length) this.ice = this.ice.filter((id) => this.strings.some((h) => h.id === id));
     const st = this.stats;

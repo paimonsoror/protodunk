@@ -2,7 +2,7 @@ import { MAX_STRINGS } from './constants.ts';
 import type { Flyby } from './planet.ts';
 import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -67,6 +67,8 @@ export interface BallTraits {
   readonly skims?: Skims;
   /** Lights a star wherever strings cross, in place of the knot. What a shot through one is multiplied by with no strings in it, one, two and so on. */
   readonly stars?: readonly number[];
+  /** Every make hangs a firework at the top of its arc. What a shot is multiplied by when it sets off none, one, two and so on. */
+  readonly shells?: readonly number[];
   /** Freezes every string it crosses. A frozen one is smashed instead, is gone, and multiplies the shot by this. */
   readonly frosts?: number;
   /** Every string crossed moves the moon a step towards the sun. What covering its edge pays, and all of it after a leap of no steps, one, two and so on. */
@@ -291,6 +293,8 @@ export const BALLS: readonly Ball[] = [
     "Strings move the moon. Leap onto the sun: up to ×12", "Short leaps pay little. Leap too far and it starts over", { eclipse: { edge: 2, leap: [1, 2, 3, 5, 8, 12] } }),
   ball("Snowglass", "Weavers", "prototype", [2, 2], ["#cdeeff", "#2a86c8", "snow", 0.24],
     "Freezes strings. Smash a frozen one to triple the shot", "Smashed strings are gone, so the sky starts again", { frosts: 3 }),
+  ball("Sparkler", "Weavers", "prototype", [2, 3], ["#2b2440", "#ffd98a", "sparkler", 0.2],
+    "Each shot hangs a firework. Near ones go off together: ×32", "Light it too soon and you only get a little bang", { shells: [1, 2, 4, 8, 16, 32] }),
   ball("Sputnik", "Weavers", "prototype", [4, 3], ["#c9ced8", "#ff5a4d", "satellite", 0.2],
     "Skim past the planet. The closer, the more: up to ×8", "It bends your arc, and a crash ruins most shots",
     { radius: 0.2, bounce: 0.2, flyby: { pull: 12, bands: [[0.15, 8], [0.35, 3], [0.7, 2]] } }),
