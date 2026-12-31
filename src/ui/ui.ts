@@ -251,15 +251,15 @@ export class Ui {
     const title = e.prize ? `All three! ${number.format(r.haul)}` : landed > 1 ? `Two in ${number.format(r.haul)}` : `${e.buzzer ? 'Buzzer beater' : r.slammed && e.grade !== 'rim' ? 'Slam dunk' : r.roll?.potted ? 'Potted!' : ball.current && e.trick > 1 ? 'Lightning!' : r.leapt?.covered === 2 ? 'Eclipse!' : r.smashed > 1 ? 'Shattered!' : ball.flyby && e.trick >= ball.flyby.bands[0]![1] ? 'Skimmed!' : r.falling?.lay.full ? 'Dam!' : ball.stars && e.trick >= ball.stars[ball.stars.length - 1]! ? 'Full star!' : GRADES[e.grade]} ${number.format(e.points)}${e.saved ? ' saved' : ''}`;
     this.say(title, extra, at);
   }
-  /** A label that stays by the ball: what a shot is worth right now, or what the pig is holding. Bad news is red. */
-  tag(text: string, at: { x: number; y: number } | null, size = 1, bad = false): void {
+  /** A label that stays by the ball: what a shot is worth right now, or what the pig is holding. A warning is orange and bad news is red. */
+  tag(text: string, at: { x: number; y: number } | null, size = 1, news: '' | 'warn' | 'bad' = ''): void {
     const e = $('pay'), now = at ? text : '';
     // It moves with what it belongs to, even when the words stay the same
     const place = at ? `${Math.round(at.x)} ${Math.round(at.y)} ${size}` : '';
     if (e.textContent === now && e.dataset.at === place) return;
     e.dataset.at = place;
     e.textContent = now;
-    e.classList.toggle('bad', bad);
+    e.className = news;
     if (at) Object.assign(e.style, { left: `${Math.min(view.width - Math.max(84, text.length * 6 + 10), at.x)}px`, top: `${Math.min(view.height - 20, at.y)}px`, scale: String(size) });
   }
   /** What each band of the sky pays, written in the sky itself. The one being aimed at stands out. */

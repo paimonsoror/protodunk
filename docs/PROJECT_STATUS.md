@@ -64,7 +64,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 | Check | Result |
 | --- | --- |
-| 206 tests of the rules and the picture quality control | Pass |
+| 207 tests of the rules and the picture quality control | Pass |
 | Fishbowl's and Aurora's previews against what then happened, simulated | Right on all but 1 of 12,714 Fishbowl shots and all 1,106 Aurora shots. In the one miss the ball brushed a raised edge too softly to count as a rim hit, but enough to reach one more string |
 | Eight ball's roll and Pebble's skips against what the guide showed, simulated and by touch | Right on every clean shot: 4,664 rolls in simulation, and every roll and skip in a touch test |
 | Live wire's bolt against what the guide showed, simulated and by touch | Right on all 4,954 makes on still rings, rim shots included, and 274 of 275 on spinning ones. Right on every throw of a touch test |
@@ -89,7 +89,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
 - Sputnik with more players. The owner calls it fun. Two 5 balls rounds on the Pixel made 237 and 41,406 points. ×8 was tried 19 times and scored 13 times. A score like that is not special to Sputnik: with a hand that steady, simulated Reed averages about 65,000
-- Whether Beaver is fair. The first 5 balls round on the Pixel made 2,703 points, and 5 of 12 baskets broke a log. In simulation 43% of broken logs could not be avoided, because every arc tried into that ring came down on a log. That happens on 24% of throws with a row of three, 43% with four and 62% with five
+- Beaver on a real phone since a log survives its first hit: whether a crack is noticed and acted on, and whether dams still feel special. The first 5 balls round on the Pixel, under the older rule, made 2,703 points and broke a log on 5 of 12 baskets. The playtester agent expects cracks to feel more like a second chance than something to plan around: they change the best throw 12 to 16% of the time
 - Why the Pixel lowered its picture three steps during a long streak with Sputnik. It went back up by itself later in the same round
 - Snowglass on a real phone: whether saying what is in reach helps people see the big smashes. The first 5 balls round on the Pixel made 4,407 points, over half of them from two smashes, and nine better ones went unseen
 - Eclipse with more players. The first 5 balls round on the Pixel made 7,052 points, with two ×8 leaps that were both set up a throw earlier, so planning the last leap seems clear. Whether the first throws still feel slow is open
@@ -108,6 +108,6 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 1. Play Live wire again and see whether "Bolt in reach" helps, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
 2. Decide whether the spinning ring needs a timing cue.
-3. Decide whether a log in Beaver should survive its first hit, then invent the next balls. Three more passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
+3. Play Beaver again with logs that survive the first hit, and invent the next balls. Three more passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
 4. Agree the unlock ladder in the design document, then build it.
 5. Give it to 5 to 10 people and watch whether they press Again.

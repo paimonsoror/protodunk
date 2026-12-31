@@ -55,7 +55,7 @@ const HINTS = {
   ice: 'Cross a string to freeze it, and again to smash it',
   moon: 'Strings move the moon. Land it on the sun',
   star: 'Fly through a star. More strings in it pay more',
-  dam: 'Join logs for a bonus. Hit one and it breaks',
+  dam: 'Join logs for a bonus. Hit one and it cracks',
   planet: 'Skim past the planet. Closer pays more, but do not hit it',
   higher: 'The cloud needs a string too. Throw higher',
   lower: 'The mast needs a string too. Throw lower',
@@ -448,9 +448,9 @@ export class Game {
       this.ui.tag(covers === 2 ? `Eclipse ×${leap[steps]}` : covers ? `Edge ×${edge}` : to < 0 ? 'Too far, new moon' : `${to} to go`, this.stage.toScreen(at.x, at.y - 0.72), covers === 2 ? 1 + leap[steps]! / 30 : covers ? 1 : 0.85);
     } else if ((this.lay || this.landed) && live) {
       // Before the shot it says what would happen, and once the log is down what did
-      const { from, long, full, place } = this.lay ?? this.landed!.lay, logs = r.ball.logs!, pays = logs[long]!;
-      const says = full ? `Dam ×${pays}` : long > 1 ? `${long} joined ×${pays}` : this.lay ? (long ? 'New log' : 'Breaks it, no bonus') : long ? `Land beside it for ×${logs[2]}` : 'Log broken, no bonus';
-      this.ui.tag(says, this.stage.toScreen(Math.min(4.2, Math.max(says.length > 12 ? 2.5 : 1.8, long ? from + long / 2 : place + 0.5)), 0.72), long > 1 ? 0.9 + long * 0.08 : 0.85, !long);
+      const { from, long, full, place, breaks } = this.lay ?? this.landed!.lay, logs = r.ball.logs!, pays = logs[long]!;
+      const says = full ? `Dam ×${pays}` : long > 1 ? `${long} joined ×${pays}` : this.lay ? (long ? 'New log' : `${breaks ? 'Breaks' : 'Cracks'} it, no bonus`) : long ? `Land beside it for ×${logs[2]}` : `Log ${breaks ? 'broken' : 'cracked'}, no bonus`;
+      this.ui.tag(says, this.stage.toScreen(Math.min(4.2, Math.max(says.length > 12 ? 2.5 : 1.8, long ? from + long / 2 : place + 0.5)), 0.72), long > 1 ? 0.9 + long * 0.08 : 0.85, breaks ? 'bad' : long ? '' : 'warn');
     } else if (r.board.planet && live && r.phase === 'aim' && this.dare !== null) {
       const { x: px, y: py } = r.board.planet, pays = r.ball.flyby!.bands[this.dare]?.[1];
       this.ui.tag(this.dare < 0 ? 'Crash' : pays ? `Skim ×${pays}` : 'Too far to pay', this.stage.toScreen(px, py > 2.6 ? py - 1.35 : py + 1.35), pays ? 0.95 + pays / 20 : 0.85);
@@ -909,7 +909,7 @@ export class Game {
         }
         break;
       case 'log': {
-        const { long, full } = e.lay;
+        const { long, full, breaks } = e.lay;
         court.layLog(e.x, e.lay);
         if (full) {
           court.ringOut(1.8);
@@ -918,11 +918,11 @@ export class Game {
         if (live) {
           if (full) audio.flood();
           else if (long) audio.log(long);
-          else audio.breakLog();
-          log('log', { place: e.lay.place + 1, joined: long });
+          else audio.breakLog(breaks);
+          log('log', { place: e.lay.place + 1, joined: long, ...(!long && { hit: breaks ? 'broke' : 'cracked' }) });
           this.landed = { lay: e.lay, left: 1.8 };
         }
-        buzz(full ? [30, 30, 60, 30, 110] : long ? 8 + long * 7 : [18, 16, 26]);
+        buzz(full ? [30, 30, 60, 30, 110] : long ? 8 + long * 7 : breaks ? [18, 16, 26] : 22);
         if (long > 2) this.finishHint('dam');
         break;
       }

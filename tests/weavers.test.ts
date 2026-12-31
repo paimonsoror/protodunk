@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALLS } from '../src/sim/balls.ts';
 import { isFair, makeBoard } from '../src/sim/board.ts';
 import { AIM_SCALE, STEP } from '../src/sim/constants.ts';
-import { lay, RIVER } from '../src/sim/dam.ts';
+import { lay, RIVER, type Spot } from '../src/sim/dam.ts';
 import { newMoon } from '../src/sim/eclipse.ts';
 import { fly } from '../src/sim/flight.ts';
 import { marks } from '../src/sim/marks.ts';
@@ -531,8 +531,8 @@ describe('sputnik', () => {
 describe('beaver', () => {
   const PAY = BALLS.find((b) => b.id === 'beaver')!.logs!;
   it('drops a log just where the guide said on every clean shot, and pays for the row it joins', () => {
-    const seen = { clean: 0, rim: 0, alone: 0, joined: 0, snapped: 0, misses: 0 };
-    shots('beaver', 40, 14, (r, x, y) => {
+    const seen = { clean: 0, rim: 0, alone: 0, joined: 0, cracked: 0, broken: 0, misses: 0 };
+    shots('beaver', 40, 18, (r, x, y) => {
       const said = r.splash(x, y)!, logs = [...r.logs];
       expect(said).toEqual(lay(logs, said.place));
       return (all) => {
@@ -546,7 +546,8 @@ describe('beaver', () => {
         expect(log.lay).toEqual(lay(logs, log.lay.place));
         expect(r.logs).toEqual(log.lay.logs);
         expect(e.trick).toBe(PAY[log.lay.long]);
-        if (!log.lay.long) seen.snapped++;
+        if (log.lay.breaks) seen.broken++;
+        else if (!log.lay.long) seen.cracked++;
         else if (log.lay.long > 1) seen.joined++;
         else seen.alone++;
         if (e.grade === 'rim') return void seen.rim++;
@@ -558,17 +559,46 @@ describe('beaver', () => {
     }, 0.2);
     for (const [what, n] of Object.entries(seen)) expect(n, what).toBeGreaterThan(8);
   });
-  it('counts the whole row a log joins, snaps a log that is hit, and washes a full dam away', () => {
-    const row = (s: string) => [...s].map((c) => c === '1');
+  it('counts the whole row a log joins, cracks a log that is hit and then breaks it, and washes a full dam away', () => {
+    const row = (s: string) => [...s].map((c) => Number(c) as Spot);
     expect(lay(row('000000'), 3)).toMatchObject({ from: 3, long: 1, full: false, logs: row('000100') });
     expect(lay(row('110100'), 2)).toMatchObject({ from: 0, long: 4, full: false, logs: row('111100') });
     expect(lay(row('100001'), 2)).toMatchObject({ from: 2, long: 1, full: false });
-    expect(lay(row('111000'), 1)).toMatchObject({ long: 0, full: false, logs: row('101000') });
-    expect(lay(row('111011'), 3)).toMatchObject({ from: 0, long: RIVER.logs, full: true, logs: row('000000') });
-    // A longer row always pays more, and a snapped log never pays more than a new one
+    expect(lay(row('111000'), 1)).toMatchObject({ long: 0, full: false, breaks: false, logs: row('121000') });
+    expect(lay(row('121000'), 1)).toMatchObject({ long: 0, full: false, breaks: true, logs: row('101000') });
+    // A cracked log still counts in its row, and stays cracked
+    expect(lay(row('120000'), 2)).toMatchObject({ from: 0, long: 3, breaks: false, logs: row('121000') });
+    expect(lay(row('121012'), 3)).toMatchObject({ from: 0, long: RIVER.logs, full: true, logs: row('000000') });
+    // A longer row always pays more, and hitting a log never pays more than a new one
     expect(PAY).toHaveLength(RIVER.logs + 1);
     for (let n = 2; n <= RIVER.logs; n++) expect(PAY[n]!).toBeGreaterThan(PAY[n - 1]!);
     expect(PAY[0]!).toBeLessThanOrEqual(PAY[1]!);
+  });
+  it('breaks a log on the first hit and pays a little more under older rules', () => {
+    let hits = 0, scores = 0;
+    for (let seed = 1; seed <= 14; seed++) {
+      const now = new Round(seed, 'beaver', { endless: true }), then = new Round(seed, 'beaver', { endless: true, rules: 9 });
+      for (const r of [now, then]) r.logs = [1, 1, 1, 1, 1, 0];
+      for (const p of options(now, 6).slice(0, 1)) {
+        const [a, b] = [now, then].map((r) => {
+          while (r.phase !== 'aim') r.step();
+          r.takeEvents();
+          r.launch(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE));
+          for (let i = 0; i < 1200 && r.phase !== 'aim'; i++) r.step();
+          return r.takeEvents();
+        }) as [SimEvent[], SimEvent[]];
+        const e = of(a, 'score'), f = of(b, 'score');
+        if (!e || !f) continue;
+        scores++;
+        expect(f.points / e.points).toBeCloseTo(13 / 12, 1);
+        if (e.trick > 1) continue;
+        hits++;
+        const { place } = of(a, 'log')!.lay;
+        expect([now.logs[place], then.logs[place]]).toEqual([2, 0]);
+      }
+    }
+    expect(scores).toBeGreaterThan(8);
+    expect(hits).toBeGreaterThan(5);
   });
   it('lets the log land before the next throw, replays from a link in both modes, and no other ball has a river', () => {
     shots('beaver', 12, 10, (r) => {

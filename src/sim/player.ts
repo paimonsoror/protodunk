@@ -315,8 +315,8 @@ function position(r: Round, to: Roll | null): number {
 
 /** Passing a planet with less room than this is a gamble. A guess about people. */
 const SWERVE = 0.3;
-/** What one more log in the river is worth to later throws, in plain shots, and one fewer costs. A guess about people. */
-const A_LOG = 0.4;
+/** What one more log in the river is worth to later throws, in plain shots, and one fewer costs. A crack costs less. Guesses about people. */
+const A_LOG = 0.4, A_CRACK = 0.15;
 /** How much a better sky for the next bolt is worth next to points now. */
 const WAITS = 1.4;
 const skipPay = (ball: Ball, p: Plan): number => (ball.skims ? ball.skims.pay[Math.min(p.skips ?? 0, ball.skims.pay.length - 1)]! : 1);
@@ -336,7 +336,7 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   };
   // The guide shows where each arc would drop its log
   const lays = new Map(r.ball.logs ? all.map((p) => [p, r.splash(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE))!]) : []);
-  const logPay = (p: Plan) => (lays.size ? r.ball.logs![lays.get(p)!.long]! + (lays.get(p)!.long ? A_LOG : -A_LOG) : 1);
+  const logPay = (p: Plan) => (lays.size ? r.ball.logs![lays.get(p)!.long]! + (lays.get(p)!.long ? A_LOG : lays.get(p)!.breaks ? -A_LOG : -A_CRACK) : 1);
   const moonPay = (p: Plan) => {
     const covered = r.moon ? cover(r.moon, p.crossed) : 0;
     return covered === 2 ? r.ball.eclipse!.leap[p.crossed]! : covered ? r.ball.eclipse!.edge : 1;

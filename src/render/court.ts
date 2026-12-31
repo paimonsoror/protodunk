@@ -6,7 +6,7 @@ import { PANEL_HALF, type Panel } from '../sim/panel.ts';
 import { RINGS } from '../sim/rings.ts';
 import { MOST_ROCKS, type Rock } from '../sim/rocks.ts';
 import type { Moon } from '../sim/eclipse.ts';
-import { RIVER, type Lay } from '../sim/dam.ts';
+import { RIVER, type Lay, type Spot } from '../sim/dam.ts';
 import { PLANET_RADIUS, type Flyby, type Planet } from '../sim/planet.ts';
 import type { HarpString } from '../sim/strings.ts';
 import type { Star } from '../sim/stars.ts';
@@ -888,7 +888,7 @@ export class Court {
   private pourRiver() {
     const W = 10.4, H = 2.9, X = -2.4, Y = -0.85, { logs, level } = RIVER, R = 0.17;
     // For each place: how far up its log floats, how much it glows, how clearly the aimed shot shows there, and a jolt. One spare at each end
-    const places = uniformArray(vectors(logs + 2), 'vec4'), omen = uniform(new THREE.Vector3(1, 1, 1)), surge = uniform(new THREE.Vector2(-9, 0)), show = uniform(0), wreck = uniform(new THREE.Vector2(-9, 1));
+    const places = uniformArray(vectors(logs + 2), 'vec4'), cracks = uniformArray(vectors(logs), 'vec4'), omen = uniform(new THREE.Vector3(1, 1, 1)), surge = uniform(new THREE.Vector2(-9, 0)), show = uniform(0), wreck = uniform(new THREE.Vector2(-9, 1));
     const at = uv().mul(vec2(W, H)).add(vec2(X, Y)), x = at.x, y = at.y;
     const wave = sin(x.mul(2.1).add(time.mul(1.3))).mul(0.018).add(sin(x.mul(4.7).sub(time.mul(1.9))).mul(0.011));
     // When the dam goes, a wall of water runs down the river
@@ -902,7 +902,7 @@ export class Court {
     const earth = vec3(0.045, 0.036, 0.042).mul(noise(at.mul(0.4)).g.mul(1.2).add(0.4)).add(this.tints.ballEdge.mul(exp(ground.sub(y).max(0).mul(-22))).mul(0.16));
     // Which place this spot belongs to
     const k = clamp(floor(x), 0, logs - 1), A = places.element(k.toInt().add(1)), before = places.element(k.toInt()), after = places.element(k.toInt().add(2));
-    const fx = x.sub(k).sub(0.5), lift = sin(x.mul(0.5).add(time.mul(1.4))).mul(0.016).add(A.x.oneMinus().mul(-0.62)).add(A.w), p = vec2(fx, y.sub(level).sub(lift));
+    const fx = x.sub(k).sub(0.5), lift = sin(x.mul(0.5).add(time.mul(1.4))).mul(0.016).add(A.x.oneMinus().mul(-0.62)).add(A.w), crack = cracks.element(k.toInt()).x, p = vec2(fx, y.sub(level).sub(lift).add(abs(fx).sub(0.42).mul(crack).mul(-0.2)));
     const shape = (h: any) => length(max(abs(vec2(fx, h)).sub(vec2(0.42, R - 0.065)), 0)).sub(0.065);
     const d = shape(p.y), log = smoothstep(0.012, -0.012, d).mul(step(0.02, A.x));
     const ny = clamp(p.y.div(R), -1, 1), N = vec3(0, ny, pow(ny.mul(ny).oneMinus().max(0), 0.5)), day = clamp(dot(N, normalize(this.tints.light)), 0, 1);
@@ -911,7 +911,9 @@ export class Court {
     // A pale sawn end where nothing is joined on, and a rope where something is
     const e = length(vec2(fx.sub(0.425).div(0.052), p.y.div(R * 0.94))), sawn = smoothstep(1.05, 0.95, e).mul(after.x.oneMinus()), rings = sin(e.mul(15)).mul(0.12).add(0.88);
     const tied = max(step(0.4, fx).mul(after.x), step(fx, -0.4).mul(before.x)), rope = vec3(1.05, 0.72, 0.3).mul(sin(p.y.mul(70).add(fx.mul(60))).mul(0.3).add(0.7));
-    const paint = mix(mix(wood, vec3(1.05, 0.72, 0.42).mul(rings), sawn), rope, tied);
+    // A crack: the log sags in the middle, with a dark gash and torn pale wood on both sides of it
+    const torn = abs(fx.add(sin(p.y.mul(41)).mul(0.024)).add(sin(p.y.mul(17)).mul(0.03))), gash = smoothstep(0.03, 0.016, torn).mul(crack), fray = smoothstep(0.1, 0.045, torn.add(sin(p.y.mul(90)).mul(0.014))).mul(crack);
+    const paint = mix(mix(mix(mix(wood, vec3(1.05, 0.72, 0.42).mul(rings), sawn), rope, tied), vec3(1.15, 0.8, 0.48), fray), vec3(0.03, 0.012, 0.005), gash);
     const lit = paint.mul(day.mul(1.35).add(0.16)).add(vec3(1.5, 0.72, 0.16).mul(A.y).mul(pow(N.z.oneMinus(), 1.4).mul(0.9).add(0.2)));
     const afloat = mix(lit, water, smoothstep(0.01, -0.05, y.sub(top)).mul(0.62));
     // A broken log: two halves that tip towards the break and go under. wreck: its place, and how far gone it is
@@ -925,10 +927,10 @@ export class Court {
     sheet.frustumCulled = sheet.visible = false;
     sheet.renderOrder = -0.6;
     this.scene.add(sheet);
-    return { sheet, places: places.array as THREE.Vector4[], omen, surge, show, wreck, sweep: 9 };
+    return { sheet, places: places.array as THREE.Vector4[], cracks: cracks.array as THREE.Vector4[], omen, surge, show, wreck, sweep: 9 };
   }
   /** logs: what floats in the river now. aimed: what the aimed shot would do there. */
-  drawRiver(logs: readonly boolean[] | null, aimed: Lay | null, dt: number): void {
+  drawRiver(logs: readonly Spot[] | null, aimed: Lay | null, dt: number): void {
     const w = this.river;
     if (!w) return;
     w.show.value += ((logs ? 1 : 0) - w.show.value) * Math.min(1, dt * 12);
@@ -941,29 +943,32 @@ export class Court {
     if (aimed) {
       const n = aimed.long / RIVER.logs;
       if (aimed.long) w.omen.value.set(0.75 + n * 0.8, 1.25 - n * 0.2, 1.3 - n * 1.05);
-      else w.omen.value.set(1.6, 0.24, 0.14);
+      else if (aimed.breaks) w.omen.value.set(1.6, 0.14, 0.12);
+      // Orange, far enough from the gold of a long row
+      else w.omen.value.set(1.6, 0.4, 0.1);
     }
     logs.forEach((there, i) => {
       const A = w.places[i + 1]!, swept = w.sweep < 1 && run < i;
       A.x += ((there || swept ? 1 : 0) - A.x) * Math.min(1, dt * (there ? 9 : 16));
       A.w *= Math.exp(-dt * 6);
+      const c = w.cracks[i]!;
+      c.x += ((there === 2 ? 1 : 0) - c.x) * Math.min(1, dt * 26);
       const joins = !!aimed && aimed.long > 0 && i >= aimed.from && i < aimed.from + aimed.long, hit = aimed?.place === i;
       A.y += ((joins && there ? 0.16 + aimed.long * 0.065 : 0) - A.y) * Math.min(1, dt * 14);
       A.z += ((hit ? 1 : 0) - A.z) * Math.min(1, dt * 20);
     });
   }
-  /** A new log bobs up and nudges its neighbours, one it hits breaks in two and goes under, and a full dam is swept away. */
+  /** A new log bobs up and nudges its neighbours. One it hits ducks and cracks, or breaks in two and goes under. A full dam is swept away. */
   layLog(x: number, l: Lay): void {
     const w = this.river;
     if (!w) return;
     const y = RIVER.level;
     this.splashes.push({ x, y, age: 0 });
     this.burst(x, y + 0.1, 16, 2.6, 5);
-    if (!l.long) {
-      w.wreck.value.set(l.place, 0);
-      this.burst(l.place + 0.5, y, 8, 2, 3);
-    }
-    w.places[l.place + 1]!.x = 0;
+    if (!l.long) this.burst(l.place + 0.5, y, 8, 2, 3);
+    if (l.breaks) w.wreck.value.set(l.place, 0);
+    if (l.long || l.breaks) w.places[l.place + 1]!.x = 0;
+    else w.places[l.place + 1]!.w = -0.26;
     for (let i = l.from; i < l.from + l.long; i++) if (i !== l.place) w.places[i + 1]!.w = -0.07;
     if (l.long > 1) for (let i = l.from; i < l.from + l.long; i++) this.burst(i + 0.5, y + 0.2, 3 + l.long * 2, 1.6 + l.long * 0.35, 4);
     if (!l.full) return;

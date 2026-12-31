@@ -221,10 +221,10 @@ export class Audio {
     this.ring(150, 0.16, 0.2, [[1, 1], [1.6, 0.4]]);
     for (let i = 0; i < long; i++) this.ring(262 * 1.189 ** i, 0.13, 0.15, [[1, 1], [2.72, 0.5], [5.2, 0.22]], 0.09 + i * 0.065);
   }
-  /** A log breaks: two dry cracks. */
-  breakLog(): void {
-    this.air(4200, 700, 0.1, 0.32);
-    [0, 0.055].forEach((at, i) => this.ring(190 - i * 45, 0.1, 0.26, [[1, 1], [1.61, 0.8], [2.9, 0.6], [4.7, 0.4]], at));
+  /** A log cracks: one dry crack. When it breaks there are two, and lower. */
+  breakLog(through: boolean): void {
+    this.air(4200, 700, 0.1, through ? 0.32 : 0.2);
+    (through ? [0, 0.055] : [0]).forEach((at, i) => this.ring(190 - i * 45, 0.1, 0.26, [[1, 1], [1.61, 0.8], [2.9, 0.6], [4.7, 0.4]], at));
   }
   /** The dam bursts and the whole river comes down. */
   flood(): void {

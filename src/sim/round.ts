@@ -13,7 +13,7 @@ import { RINGS } from './rings.ts';
 import { GALE, WIND_BONUS, WIND_PUSH, windAt } from './wind.ts';
 import { gapTo, makeField, type Rock, type Way } from './rocks.ts';
 import { crosses, isNear, meets, resample, skim, type HarpString, type Skims } from './strings.ts';
-import { lay, RIVER, sink, splash, type Lay } from './dam.ts';
+import { lay, RIVER, sink, splash, type Lay, type Spot } from './dam.ts';
 import { cover, newMoon, type Moon } from './eclipse.ts';
 import { findStars, type Star } from './stars.ts';
 import { conduct, makeStorm, sides, strikePay, wire, type Charge, type Storm } from './storm.ts';
@@ -106,7 +106,7 @@ export const BRIGHTEST = 6;
 /** An arc that peaks this close to a line between bands counts for the brighter one. */
 const ON_THE_LINE = 0.15;
 
-export type OldRules = 3 | 4 | 5 | 6 | 7 | 8;
+export type OldRules = 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 export interface RoundOptions {
   mode?: Mode;
@@ -117,6 +117,7 @@ export interface RoundOptions {
    * touch too soft to see or hear still counted, and the knot paid double but could count only one of its two strings.
    * In 3 to 5, a high arc paid half as much again instead of double. In 6, any miss in a volley cost a ball in 5 balls.
    * In 7, one of a volley going in always kept it. In 3 to 8, a full volley tripled its last ball instead of paying extra.
+   * In 9, a log in the river broke on the first hit, and Beaver paid a little more.
    */
   rules?: OldRules;
 }
@@ -148,9 +149,9 @@ export const ROUND_TICKS = ROUND_SECONDS * HZ;
 const BUZZER_BONUS = 3;
 /** A puffer let go at its largest pays 1 plus this, if it swishes. A miss costs more in 5 balls, so size has to pay more there. */
 /** What a few balls paid in 5 balls before the given versions, oldest first, for older links. */
-const OLD_RUN_PAY: Readonly<Record<string, readonly (readonly [before: number, pay: number])[]>> = { reaper: [[6, 2.36]], soloist: [[6, 2.36]], 'triple-shot': [[7, 2.9], [8, 0.35]] };
-/** What a few balls paid under older rules, before the knot stopped paying double. */
-const OLD_POINTS: Readonly<Record<string, readonly [make: number, string: number]>> = { goat: [7, 7], reaper: [13, 60], soloist: [68, 0] };
+const OLD_RUN_PAY: Readonly<Record<string, readonly (readonly [before: number, pay: number])[]>> = { reaper: [[6, 2.36]], soloist: [[6, 2.36]], 'triple-shot': [[7, 2.9], [8, 0.35]], beaver: [[10, 2.2]] };
+/** What a few balls paid under older rules: until the knot stopped paying double, and for Beaver while a log still broke on the first hit. */
+const OLD_POINTS: Readonly<Record<string, readonly [before: number, make: number, string: number]>> = { goat: [5, 7, 7], reaper: [5, 13, 60], soloist: [5, 68, 0], beaver: [10, 13, 0] };
 
 /** What a straight ball's shot is multiplied by after no bounces, one, two and so on. A miss costs more in 5 balls. */
 export const BOUNCE_PAY: Record<Mode, readonly number[]> = { time: [1, 1, 1.5, 3, 5], balls: [1, 1, 2, 8, 16] };
@@ -268,9 +269,9 @@ export class Round {
   /** The moon on its way to the sun, and how this throw moved it. */
   moon: Moon | null = null;
   leapt: { steps: number; covered: 0 | 1 | 2 } | null = null;
-  /** Which places in the river have a log, from the left bank. And after a make, the log on its way down and the steps until it lands. */
-  logs: readonly boolean[] = [];
-  falling: { lay: Lay; steps: number; before: readonly boolean[] } | null = null;
+  /** What lies in each place in the river, from the left bank. And after a make, the log on its way down and the steps until it lands. */
+  logs: readonly Spot[] = [];
+  falling: { lay: Lay; steps: number; before: readonly Spot[] } | null = null;
   private sunk = 0;
   /** The cloud and the mast that strings can link. */
   storm: Storm | null = null;
@@ -291,15 +292,15 @@ export class Round {
     this.seed = seed;
     this.ballId = ballId;
     this.options = options;
-    const old = this.older(5) && OLD_POINTS[ballId];
-    this.ball = this.thin = old ? { ...ball, makePoints: old[0], stringPoints: old[1] } : ball;
+    const old = OLD_POINTS[ballId];
+    this.ball = this.thin = old && this.older(old[0]) ? { ...ball, makePoints: old[1], stringPoints: old[2] } : ball;
     this.mode = options.mode ?? 'time';
     this.level = ball.brimStart ?? 0;
     if (ball.bands) this.glow = [1, ...ball.bands.map(() => 1)];
     this.board = makeBoard(seed, 0, this.mode === 'balls');
     if (ball.knocks) this.newRing();
     if (ball.current) this.storm = makeStorm(seed, 0, []);
-    if (ball.logs) this.logs = Array.from({ length: RIVER.logs }, () => false);
+    if (ball.logs) this.logs = Array.from({ length: RIVER.logs }, () => 0);
     if (ball.eclipse) this.moon = newMoon(seed, 0);
     this.body = { x: 0, y: 0, vx: 0, vy: 0 };
     this.place();
@@ -558,7 +559,7 @@ export class Round {
   /** What a clean shot from this pull would do in the river. It is worked out for any arc, and says nothing about whether the shot goes in. */
   splash(x: number, y: number): Lay | null {
     const { vx, vy } = this.leaving(x, y);
-    return this.ball.logs ? lay(this.logs, this.drop(vx, vy)) : null;
+    return this.ball.logs ? lay(this.logs, this.drop(vx, vy), this.older(10)) : null;
   }
   /** The place in the river a ball thrown at this speed falls into if nothing but a panel touches it. */
   private drop(vx: number, vy: number): number {
@@ -1058,7 +1059,7 @@ export class Round {
       const { body: s, board: b, sent } = this, kept = clean && sent ? this.drop(sent.vx, sent.vy) : -1;
       if (sent && kept >= 0 && !this.banked) Object.assign(s, { vx: sent.vx, vy: -Math.sqrt(Math.max(0, sent.vy * sent.vy - 2 * GRAVITY * ball.gravity * (s.y - b.oy))) });
       const fall = splash(s, ball, b), { steps } = fall, place = kept < 0 ? fall.place : kept;
-      this.falling = { lay: lay(this.logs, place), steps, before: this.logs };
+      this.falling = { lay: lay(this.logs, place, this.older(10)), steps, before: this.logs };
       this.trick = ball.logs[this.falling.lay.long]!;
       this.logs = this.falling.lay.logs;
       this.sunk = 0;

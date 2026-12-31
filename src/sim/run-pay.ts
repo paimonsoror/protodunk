@@ -72,7 +72,7 @@ export const RUN_PAY: Readonly<Record<string, number>> = {
   'aurora': 2.15,
   'fishbowl': 2.05,
   'eight-ball': 1.74,
-  'beaver': 2.20,
+  'beaver': 2.25,
   'pebble': 2.60,
   'live-wire': 2.00,
   'starfish': 2.10,
