@@ -8,7 +8,7 @@ import { BRAVE_BONUS, AIM_SCALE, EDGES, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, ST
 import { marks, type Mark } from '../sim/marks.ts';
 import { cover } from '../sim/eclipse.ts';
 import type { Lay } from '../sim/dam.ts';
-import type { Leap } from '../sim/puppy.ts';
+import { LAWN, leap, type Leap, type Pup } from '../sim/puppy.ts';
 import { gapAt } from '../sim/planet.ts';
 import { burst, SPARK, type Shell } from '../sim/shells.ts';
 import type { Star } from '../sim/stars.ts';
@@ -119,6 +119,8 @@ export class Game {
   private cold: { smash: number; freeze: number; past: number } | null = null;
   /** What the puppy would do about the aimed shot, and a basket whose words wait until it has the ball. */
   private hop: Leap | null = null;
+  /** The puppy as the player last saw it sit. While a ball falls the grass still shows what it paid before. */
+  private sits: Pup | null = null;
   private owed: Extract<SimEvent, { type: 'score' }> | null = null;
   /** What the aimed shot would do in the river. */
   private lay: Lay | null = null;
@@ -290,6 +292,7 @@ export class Game {
     save(this.saved);
     this.ui.hint(null);
     this.ui.tag('', null);
+    this.ui.lawn(null);
     const mine = toChallenge(r);
     this.lastRun = mine;
     this.ui.results(r, before, best, this.versus, canShare(mine) ? mine : null);
@@ -424,6 +427,10 @@ export class Game {
 
   private drawExtras(x: number, y: number, adds: number | null, band: number, high: boolean, knock: Roll | null): void {
     const r = this.round, { court } = this.stage, live = this.mode === 'play';
+    if (!r.leaping || r.fallen >= 1) this.sits = r.pup;
+    const { sits } = this;
+    // A ball that comes down out of reach pays nothing extra, so nothing stands there
+    this.ui.lawn(sits && live ? Array.from({ length: LAWN.spots }, (_, to) => { const l = leap(sits, to, r.ball.leaps!); return l.caught ? l.pay : 0; }) : null, this.hop?.to ?? -1, (i) => this.stage.toScreen(i + 0.5, 0.95));
     if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
     if (r.ball.straight) court.drawEdges(EDGES, 0.5);
     if (r.ball.climbs && r.flag && !r.summit) court.drawLine(r.flag, 0.5);
@@ -473,8 +480,8 @@ export class Game {
       const steps = this.leap, covers = cover(r.moon, steps), to = r.moon.left - steps, at = court.moonSpot(covers ? 0 : Math.max(0, to)), { edge, leap } = r.ball.eclipse!;
       this.ui.tag(covers === 2 ? `Eclipse ×${leap[steps]}` : covers ? `Edge ×${edge}` : to < 0 ? 'Too far, new moon' : `${to} to go`, this.stage.toScreen(at.x, at.y - 0.72), covers === 2 ? 1 + leap[steps]! / 30 : covers ? 1 : 0.85);
     } else if (this.hop && live) {
-      const { far, caught, to } = this.hop, pays = r.ball.leaps![far]!;
-      this.ui.tag(caught ? (far ? `Leap ×${pays}` : 'No leap, no bonus') : 'Out of reach', this.stage.toScreen(Math.max(caught && far ? 1.1 : 1.7, to + 0.5), 0.58), caught ? 0.85 + far * 0.09 : 0.85, caught ? '' : 'warn');
+      // What a leap pays stands in the stone below the grass
+      this.ui.tag(this.hop.caught ? '' : 'Out of reach', this.stage.toScreen(Math.max(1.4, this.hop.to + 0.5), 0.95), 0.85, 'warn');
     } else if ((this.lay || this.landed) && live) {
       // Before the shot it says what would happen, and once the log is down what did
       const { from, long, full, place, breaks } = this.lay ?? this.landed!.lay, logs = r.ball.logs!, pays = logs[long]!;

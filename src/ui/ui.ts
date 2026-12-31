@@ -277,6 +277,23 @@ export class Ui {
       return e;
     }));
   }
+  /** What a ball on each spot of the grass pays, carved in the stone below it. Nothing stands where the puppy cannot get to. */
+  lawn(pays: readonly number[] | null, aimed = -1, at: (spot: number) => { x: number; y: number } = () => ({ x: 0, y: 0 })): void {
+    const box = $('lawn'), key = pays ? `${pays.join()} ${view.width} ${view.height}` : '';
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.dataset.aimed = '';
+      box.replaceChildren(...(pays ?? []).map((n, i) => {
+        const e = document.createElement('b'), { x, y } = at(i);
+        e.textContent = n ? `×${n}` : '';
+        Object.assign(e.style, { left: `${x}px`, top: `${y}px` });
+        return e;
+      }));
+    }
+    if (!pays || box.dataset.aimed === String(aimed)) return;
+    box.dataset.aimed = String(aimed);
+    [...box.children].forEach((e, i) => (e.className = `${pays[i]! >= 20 ? 'big' : ''} ${i === aimed ? 'on' : ''}`));
+  }
   /** The pig broke. The score rolls up to what it paid. */
   smash(r: Round, e: Extract<SimEvent, { type: 'smash' }>, at: { x: number; y: number }): void {
     const paid = number.format(e.points), saved = number.format(e.saved);
