@@ -888,7 +888,7 @@ export class Court {
   private pourRiver() {
     const W = 10.4, H = 2.9, X = -2.4, Y = -0.85, { logs, level } = RIVER, R = 0.17;
     // For each place: how far up its log floats, how much it glows, how clearly the aimed shot shows there, and a jolt. One spare at each end
-    const places = uniformArray(vectors(logs + 2), 'vec4'), omen = uniform(new THREE.Vector3(1, 1, 1)), surge = uniform(new THREE.Vector2(-9, 0)), show = uniform(0);
+    const places = uniformArray(vectors(logs + 2), 'vec4'), omen = uniform(new THREE.Vector3(1, 1, 1)), surge = uniform(new THREE.Vector2(-9, 0)), show = uniform(0), wreck = uniform(new THREE.Vector2(-9, 1));
     const at = uv().mul(vec2(W, H)).add(vec2(X, Y)), x = at.x, y = at.y;
     const wave = sin(x.mul(2.1).add(time.mul(1.3))).mul(0.018).add(sin(x.mul(4.7).sub(time.mul(1.9))).mul(0.011));
     // When the dam goes, a wall of water runs down the river
@@ -914,14 +914,18 @@ export class Court {
     const paint = mix(mix(wood, vec3(1.05, 0.72, 0.42).mul(rings), sawn), rope, tied);
     const lit = paint.mul(day.mul(1.35).add(0.16)).add(vec3(1.5, 0.72, 0.16).mul(A.y).mul(pow(N.z.oneMinus(), 1.4).mul(0.9).add(0.2)));
     const afloat = mix(lit, water, smoothstep(0.01, -0.05, y.sub(top)).mul(0.62));
+    // A broken log: two halves that tip towards the break and go under. wreck: its place, and how far gone it is
+    const gone = wreck.y, reach = abs(fx), tip = reach.sub(0.44).mul(gone.mul(2.4)), hy = y.sub(level).add(gone.mul(gone).mul(0.7)).sub(tip), split = reach.sub(gone.mul(0.05)).add(sin(hy.mul(48)).mul(0.016));
+    const half = length(max(abs(vec2(split.sub(0.225), hy)).sub(vec2(0.135, R - 0.065)), 0)).sub(0.065), broken = smoothstep(0.012, -0.012, half).mul(step(abs(k.sub(wreck.x)), 0.5)).mul(smoothstep(1, 0.75, gone));
+    const chip = mix(wood.mul(1.1), vec3(1.05, 0.72, 0.42), smoothstep(0.13, 0.07, split)).mul(clamp(hy.div(R).mul(0.45).add(0.7), 0.2, 1.2)), sinking = mix(chip, water, smoothstep(0.01, -0.05, y.sub(top)).mul(0.62));
     // The aimed shot: an outline where its log would lie
     const g = shape(y.sub(level)), ghost = exp(abs(g).mul(-34)).mul(1.1).add(smoothstep(0.01, -0.01, g).mul(0.22)).mul(A.z).clamp(0, 1);
-    const scene = mix(mix(water, earth, land), afloat, log), cover = max(max(land.mul(0.97), wet.mul(0.9)), log);
+    const scene = mix(mix(mix(water, earth, land), afloat, log), sinking, broken), cover = max(max(max(land.mul(0.97), wet.mul(0.9)), log), broken);
     const sheet = new THREE.Mesh(new THREE.PlaneGeometry(W, H).translate(X + W / 2, Y + H / 2, -0.5), material({ colorNode: mix(scene, omen, ghost), opacityNode: max(cover, ghost).mul(show) }));
     sheet.frustumCulled = sheet.visible = false;
     sheet.renderOrder = -0.6;
     this.scene.add(sheet);
-    return { sheet, places: places.array as THREE.Vector4[], omen, surge, show, sweep: 9 };
+    return { sheet, places: places.array as THREE.Vector4[], omen, surge, show, wreck, sweep: 9 };
   }
   /** logs: what floats in the river now. aimed: what the aimed shot would do there. */
   drawRiver(logs: readonly boolean[] | null, aimed: Lay | null, dt: number): void {
@@ -930,6 +934,7 @@ export class Court {
     w.show.value += ((logs ? 1 : 0) - w.show.value) * Math.min(1, dt * 12);
     w.sheet.visible = w.show.value > 0.01;
     w.sweep += dt;
+    w.wreck.value.y = Math.min(1, w.wreck.value.y + dt * 1.1);
     const S = w.surge.value, run = w.sweep * 13 - 0.6;
     S.set(run, w.sweep < 0.7 ? 1 - (w.sweep / 0.7) ** 3 : 0);
     if (!logs) return;
@@ -947,14 +952,17 @@ export class Court {
       A.z += ((hit ? 1 : 0) - A.z) * Math.min(1, dt * 20);
     });
   }
-  /** A new log bobs up and nudges its neighbours, one it hits goes under in pieces, and a full dam is swept away. */
+  /** A new log bobs up and nudges its neighbours, one it hits breaks in two and goes under, and a full dam is swept away. */
   layLog(x: number, l: Lay): void {
     const w = this.river;
     if (!w) return;
     const y = RIVER.level;
     this.splashes.push({ x, y, age: 0 });
     this.burst(x, y + 0.1, 16, 2.6, 5);
-    if (!l.long) this.burst(l.place + 0.5, y, 26, 3.2, 3);
+    if (!l.long) {
+      w.wreck.value.set(l.place, 0);
+      this.burst(l.place + 0.5, y, 8, 2, 3);
+    }
     w.places[l.place + 1]!.x = 0;
     for (let i = l.from; i < l.from + l.long; i++) if (i !== l.place) w.places[i + 1]!.w = -0.07;
     if (l.long > 1) for (let i = l.from; i < l.from + l.long; i++) this.burst(i + 0.5, y + 0.2, 3 + l.long * 2, 1.6 + l.long * 0.35, 4);

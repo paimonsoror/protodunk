@@ -88,7 +88,9 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Magpie's ghost ring is clear on a small screen
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
-- Sputnik and Beaver on a real phone: whether ×8 feels worth the risk of a crash, and whether a log snapped by a slip of the hand feels unfair. It happened on 5 of a playtester agent's 33 baskets
+- Sputnik with more players. The owner calls it fun. Two 5 balls rounds on the Pixel made 237 and 41,406 points. ×8 was tried 19 times and scored 13 times. A score like that is not special to Sputnik: with a hand that steady, simulated Reed averages about 65,000
+- Whether Beaver is fair. The first 5 balls round on the Pixel made 2,703 points, and 5 of 12 baskets broke a log. In simulation 43% of broken logs could not be avoided, because every arc tried into that ring came down on a log. That happens on 24% of throws with a row of three, 43% with four and 62% with five
+- Why the Pixel lowered its picture three steps during a long streak with Sputnik. It went back up by itself later in the same round
 - Snowglass on a real phone: whether saying what is in reach helps people see the big smashes. The first 5 balls round on the Pixel made 4,407 points, over half of them from two smashes, and nine better ones went unseen
 - Eclipse with more players. The first 5 balls round on the Pixel made 7,052 points, with two ×8 leaps that were both set up a throw earlier, so planning the last leap seems clear. Whether the first throws still feel slow is open
 - Starfish on a real phone: whether there is enough to decide, since the playtester agent found the best shot obvious on about half of its throws, and whether missing a star but scoring feels fair
@@ -106,6 +108,6 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 1. Play Live wire again and see whether "Bolt in reach" helps, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
 2. Decide whether the spinning ring needs a timing cue.
-3. Play Sputnik and Beaver on the phone, then invent the next balls. Three more passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
+3. Decide whether a log in Beaver should survive its first hit, then invent the next balls. Three more passed their tests: Gilder, Halt and Gannet. Halt and Gannet need real tap timing first, which Slam's log will show.
 4. Agree the unlock ladder in the design document, then build it.
 5. Give it to 5 to 10 people and watch whether they press Again.

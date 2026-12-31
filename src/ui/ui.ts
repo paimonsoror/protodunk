@@ -245,20 +245,21 @@ export class Ui {
     const lost = ball.brim ? e.crossed - r.drops : 0;
     // The way the guide showed is only kept by a clean shot
     const veered = !!ball.knocks && e.grade === 'rim' && !!r.sent && !r.roll?.potted && !!r.knock(Math.round(r.sent.vx * AIM_SCALE), Math.round(r.sent.vy * AIM_SCALE))?.potted;
-    const extra = [ball.logs && r.falling && !r.falling.lay.long ? 'a log snapped' : '', veered ? 'the rim knocked the ring off course' : '', r.slammed && e.grade !== 'rim' && r.streak ? 'streak saved' : '', lost > 0 ? `${lost} ${lost === 1 ? 'drop' : 'drops'} lost off the rim` : '', ball.puffs && e.grade === 'rim' && r.trick > 1.5 ? 'off the rim, no size bonus' : '', e.prize ? `bonus +${number.format(e.prize)}` : '', e.trick > 1 ? `${trick} ×${Math.round(e.trick * 100) / 100}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? `knot ×${KNOT_BONUS}` : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', r.board.brave ? `harder ring ×${BRAVE_BONUS[r.mode]}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
+    const extra = [ball.logs && r.falling && !r.falling.lay.long ? 'no log bonus' : '', veered ? 'the rim knocked the ring off course' : '', r.slammed && e.grade !== 'rim' && r.streak ? 'streak saved' : '', lost > 0 ? `${lost} ${lost === 1 ? 'drop' : 'drops'} lost off the rim` : '', ball.puffs && e.grade === 'rim' && r.trick > 1.5 ? 'off the rim, no size bonus' : '', e.prize ? `bonus +${number.format(e.prize)}` : '', e.trick > 1 ? `${trick} ×${Math.round(e.trick * 100) / 100}` : '', e.banked ? `bank ×${BANK_BONUS}` : '', e.high ? `high arc ×${HIGH_BONUS}` : '', e.fast ? `fast ×${FAST_BONUS}` : '', e.threaded ? `knot ×${KNOT_BONUS}` : '', e.crossed ? `${e.crossed} ${e.crossed === 1 ? 'string' : 'strings'}` : '', r.board.brave ? `harder ring ×${BRAVE_BONUS[r.mode]}` : '', ring.bonus > 1 ? `${ring.name.toLowerCase()} ×${ring.bonus}` : ''].filter(Boolean).join(', ');
     // A volley lands in quick succession, so the words count it up
     const landed = r.volley.filter((f) => f.state === 'in').length;
     const title = e.prize ? `All three! ${number.format(r.haul)}` : landed > 1 ? `Two in ${number.format(r.haul)}` : `${e.buzzer ? 'Buzzer beater' : r.slammed && e.grade !== 'rim' ? 'Slam dunk' : r.roll?.potted ? 'Potted!' : ball.current && e.trick > 1 ? 'Lightning!' : r.leapt?.covered === 2 ? 'Eclipse!' : r.smashed > 1 ? 'Shattered!' : ball.flyby && e.trick >= ball.flyby.bands[0]![1] ? 'Skimmed!' : r.falling?.lay.full ? 'Dam!' : ball.stars && e.trick >= ball.stars[ball.stars.length - 1]! ? 'Full star!' : GRADES[e.grade]} ${number.format(e.points)}${e.saved ? ' saved' : ''}`;
     this.say(title, extra, at);
   }
-  /** A label that stays by the ball: what a shot is worth right now, or what the pig is holding. */
-  tag(text: string, at: { x: number; y: number } | null, size = 1): void {
+  /** A label that stays by the ball: what a shot is worth right now, or what the pig is holding. Bad news is red. */
+  tag(text: string, at: { x: number; y: number } | null, size = 1, bad = false): void {
     const e = $('pay'), now = at ? text : '';
     // It moves with what it belongs to, even when the words stay the same
     const place = at ? `${Math.round(at.x)} ${Math.round(at.y)} ${size}` : '';
     if (e.textContent === now && e.dataset.at === place) return;
     e.dataset.at = place;
     e.textContent = now;
+    e.classList.toggle('bad', bad);
     if (at) Object.assign(e.style, { left: `${Math.min(view.width - Math.max(84, text.length * 6 + 10), at.x)}px`, top: `${Math.min(view.height - 20, at.y)}px`, scale: String(size) });
   }
   /** What each band of the sky pays, written in the sky itself. The one being aimed at stands out. */

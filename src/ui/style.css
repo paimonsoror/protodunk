@@ -98,6 +98,7 @@ button.main { min-height: 60px; padding: 0 38px; border-radius: 30px; font-size:
 #bands .far { opacity: 0.28; }
 #bands .on { opacity: 1; scale: 1.5; }
 #pay { position: fixed; translate: -50% -50%; white-space: nowrap; pointer-events: none; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px var(--deep), 0 0 10px var(--deep); }
+#pay.bad { color: #ff9a86; }
 #hint { position: fixed; left: 50%; bottom: calc(var(--bottom) + 8px); translate: -50% 0; max-width: calc(100cqw - 36px); padding: 9px 20px; border-radius: 22px; background: color-mix(in srgb, var(--deep) 82%, transparent); font-size: 18px; text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
 #hint.on { opacity: 1; }
 .river #hint { left: 68%; }

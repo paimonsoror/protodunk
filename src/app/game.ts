@@ -55,7 +55,7 @@ const HINTS = {
   ice: 'Cross a string to freeze it, and again to smash it',
   moon: 'Strings move the moon. Land it on the sun',
   star: 'Fly through a star. More strings in it pay more',
-  dam: 'Every basket drops a log. Longer rows pay more',
+  dam: 'Join logs for a bonus. Hit one and it breaks',
   planet: 'Skim past the planet. Closer pays more, but do not hit it',
   higher: 'The cloud needs a string too. Throw higher',
   lower: 'The mast needs a string too. Throw lower',
@@ -115,6 +115,8 @@ export class Game {
   private cold: { smash: number; freeze: number; past: number } | null = null;
   /** What the aimed shot would do in the river. */
   private lay: Lay | null = null;
+  /** What the last log did, and for how many more seconds the river says so. */
+  private landed: { lay: Lay; left: number } | null = null;
   /** Which ring around the planet the aimed shot would reach. See readPass. */
   private dare: number | null = null;
   /** How many steps the aimed shot would move the moon. */
@@ -262,7 +264,7 @@ export class Game {
     this.stage.court.setBall(r.ball);
     this.snapRing = true;
     this.behind = this.demoWait = this.slowFor = 0;
-    this.hinting = null;
+    this.hinting = this.landed = null;
     this.ui.hint(null);
   }
   private end(): void {
@@ -365,6 +367,7 @@ export class Game {
     court.drawMoon(over ? null : r.moon, this.leap, r.moon ? cover(r.moon, this.leap) : 0, !!pull && r.phase === 'aim', still);
     this.dare = pull && r.phase === 'aim' && r.board.planet ? this.readPass(pull) : null;
     this.lay = pull && r.phase === 'aim' ? r.splash(pull.x, pull.y) : null;
+    if (this.landed && (this.lay || (this.landed.left -= still) <= 0)) this.landed = null;
     // The river stays as it was until the log lands
     court.drawRiver(over || !r.ball.logs ? null : r.falling && !r.sunken ? r.falling.before : r.logs, this.lay, still);
     court.drawPlanet(over ? null : (r.board.planet ?? null), this.dare, still);
@@ -443,9 +446,11 @@ export class Game {
       // Under the sun when the shot would reach it, else under where it would leave the moon
       const steps = this.leap, covers = cover(r.moon, steps), to = r.moon.left - steps, at = court.moonSpot(covers ? 0 : Math.max(0, to)), { edge, leap } = r.ball.eclipse!;
       this.ui.tag(covers === 2 ? `Eclipse ×${leap[steps]}` : covers ? `Edge ×${edge}` : to < 0 ? 'Too far, new moon' : `${to} to go`, this.stage.toScreen(at.x, at.y - 0.72), covers === 2 ? 1 + leap[steps]! / 30 : covers ? 1 : 0.85);
-    } else if (this.lay && live) {
-      const { from, long, full, place } = this.lay, pays = r.ball.logs![long]!;
-      this.ui.tag(!long ? 'Snaps this log' : full ? `Dam ×${pays}` : long > 1 ? `${long} joined ×${pays}` : 'New log', this.stage.toScreen(Math.min(4.2, Math.max(1.8, long ? from + long / 2 : place + 0.5)), 0.72), long > 1 ? 0.9 + long * 0.08 : 0.85);
+    } else if ((this.lay || this.landed) && live) {
+      // Before the shot it says what would happen, and once the log is down what did
+      const { from, long, full, place } = this.lay ?? this.landed!.lay, logs = r.ball.logs!, pays = logs[long]!;
+      const says = full ? `Dam ×${pays}` : long > 1 ? `${long} joined ×${pays}` : this.lay ? (long ? 'New log' : 'Breaks it, no bonus') : long ? `Land beside it for ×${logs[2]}` : 'Log broken, no bonus';
+      this.ui.tag(says, this.stage.toScreen(Math.min(4.2, Math.max(says.length > 12 ? 2.5 : 1.8, long ? from + long / 2 : place + 0.5)), 0.72), long > 1 ? 0.9 + long * 0.08 : 0.85, !long);
     } else if (r.board.planet && live && r.phase === 'aim' && this.dare !== null) {
       const { x: px, y: py } = r.board.planet, pays = r.ball.flyby!.bands[this.dare]?.[1];
       this.ui.tag(this.dare < 0 ? 'Crash' : pays ? `Skim ×${pays}` : 'Too far to pay', this.stage.toScreen(px, py > 2.6 ? py - 1.35 : py + 1.35), pays ? 0.95 + pays / 20 : 0.85);
@@ -915,6 +920,7 @@ export class Game {
           else if (long) audio.log(long);
           else audio.breakLog();
           log('log', { place: e.lay.place + 1, joined: long });
+          this.landed = { lay: e.lay, left: 1.8 };
         }
         buzz(full ? [30, 30, 60, 30, 110] : long ? 8 + long * 7 : [18, 16, 26]);
         if (long > 2) this.finishHint('dam');

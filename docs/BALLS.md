@@ -168,7 +168,7 @@ Change the strings themselves.
 | Eclipse | Prototype | Strings move the moon. Leap onto the sun: up to ×12 | Short leaps pay little. Leap too far and it starts over | 2 | 5 | 0.73 | 0.73 | 0.79 |
 | Snowglass | Prototype | Freezes strings. Smash a frozen one to triple the shot | Smashed strings are gone, so the sky starts again | 2 | 2 | 0.43 | 0.46 | 0.49 |
 | Sputnik | Prototype | Skim past the planet. The closer, the more: up to ×8 | It bends your arc, and a crash ruins most shots | 4 | 3 | 0.94 | 0.95 | 0.84 |
-| Beaver | Prototype | Drops logs below the ring. Joined logs pay up to ×18 | Hit a log and it snaps. A log on its own pays little | 13 | 0 | 0.90 | 0.90 | 0.88 |
+| Beaver | Prototype | Drops logs below the ring. Joined logs pay up to ×18 | Hit a log and it breaks, and that basket earns no bonus | 13 | 0 | 0.90 | 0.90 | 0.88 |
 | Piggy | Prototype | Saves every swish. Smash it on the rim to get paid | Gets fatter. Break it by accident and most is gone | 30 | 30 | 1.04 | 0.98 | 0.84 |
 | Twin | Later | Leaves two strings per make | Old strings vanish twice as fast | 14 | 9 | 1.00 | 1.05 | 1.10 |
 | Reaper | Later | Strings pay a fortune | Cuts every string it crosses | 10 | 48 | 1.04 | 1.10 | 1.20 |
