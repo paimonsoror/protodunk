@@ -5,6 +5,7 @@ import type { Ball } from './balls.ts';
 import { turn, type Board } from './board.ts';
 import { arrive, arriveStraight, fly, landing, MOST_BOUNCES, type Arrival } from './flight.ts';
 import { passPay } from './planet.ts';
+import { LAWN } from './puppy.ts';
 import { RINGS, type RingId } from './rings.ts';
 import { forecast } from './bolts.ts';
 import { gapTo, trail } from './rocks.ts';
@@ -320,6 +321,8 @@ const SWERVE = 0.3;
 const A_LOG = 0.4, A_CRACK = 0.15;
 /** What each firework a new one would hang beside is worth to later throws, in plain shots, and what each one that goes off costs. A guess about people. */
 const A_ROCKET = 1.5;
+/** What a keener puppy is worth to later throws, in plain shots, and one that sits a spot nearer an end of the lawn. Guesses about people. */
+const A_STEP = 2, AT_AN_END = 1;
 /** How much a better sky for the next bolt is worth next to points now. */
 const WAITS = 1.4;
 const skipPay = (ball: Ball, p: Plan): number => (ball.skims ? ball.skims.pay[Math.min(p.skips ?? 0, ball.skims.pay.length - 1)]! : 1);
@@ -330,7 +333,7 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p) * bangPay(p);
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p) * bangPay(p) * leapPay(p);
   // The guide shows which fireworks each arc would set off
   const bangPay = (p: Plan) => {
     if (!r.shells.length) return 1;
@@ -347,6 +350,12 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   // The guide shows where each arc would drop its log
   const lays = new Map(r.ball.logs ? all.map((p) => [p, r.splash(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE))!]) : []);
   const logPay = (p: Plan) => (lays.size ? r.ball.logs![lays.get(p)!.long]! + (lays.get(p)!.long ? A_LOG : lays.get(p)!.breaks ? -A_LOG : -A_CRACK) : 1);
+  // The guide shows how far the puppy would have to leap
+  const leaps = new Map(r.pup ? all.map((p) => [p, r.fetch(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE))!]) : []);
+  const leapPay = (p: Plan) => {
+    const l = leaps.get(p);
+    return l ? l.pay + A_STEP * (l.pup.keen - r.pup!.keen) + AT_AN_END * Math.abs(l.pup.at - (LAWN.spots - 1) / 2) : 1;
+  };
   const moonPay = (p: Plan) => {
     const covered = r.moon ? cover(r.moon, p.crossed) : 0;
     return covered === 2 ? r.ball.eclipse!.leap[p.crossed]! : covered ? r.ball.eclipse!.edge : 1;

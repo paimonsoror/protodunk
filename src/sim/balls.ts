@@ -2,7 +2,7 @@ import { MAX_STRINGS } from './constants.ts';
 import type { Flyby } from './planet.ts';
 import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -69,6 +69,8 @@ export interface BallTraits {
   readonly stars?: readonly number[];
   /** Every make hangs a firework at the top of its arc. What a shot is multiplied by when it sets off none, one, two and so on. */
   readonly shells?: readonly number[];
+  /** A puppy leaps for every ball that goes in. What a leap pays, by how many spots it is long. */
+  readonly leaps?: readonly number[];
   /** Freezes every string it crosses. A frozen one is smashed instead, is gone, and multiplies the shot by this. */
   readonly frosts?: number;
   /** Every string crossed moves the moon a step towards the sun. What covering its edge pays, and all of it after a leap of no steps, one, two and so on. */
@@ -300,6 +302,8 @@ export const BALLS: readonly Ball[] = [
     { radius: 0.2, bounce: 0.2, flyby: { pull: 12, bands: [[0.15, 8], [0.35, 3], [0.7, 2]] } }),
   ball("Beaver", "Weavers", "prototype", [12, 0], ["#8a5a34", "#e9c496", "beaver", 0.12],
     "Drops logs below the ring. Joined logs pay up to ×18", "Hit a log and it cracks. Hit it again and it breaks", { noString: true, logs: [1, 1, 3, 5, 8, 12, 18] }),
+  ball("Puppy", "Weavers", "prototype", [4, 0], ["#d63a2a", "#fff0d6", "paw", 0.12],
+    "A puppy leaps for the ball. The longer the leap, the more", "Drop it out of reach and the puppy calms down again", { noString: true, leaps: [1, 2, 4, 10, 20, 50] }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],

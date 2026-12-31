@@ -6,7 +6,7 @@ A family is one idea you can feel. A ball is one trade-off within it.
 
 The last three columns compare average points with Reed, the starting ball, over 240 simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth and Slam are the exceptions, with a guess at how well people read a flight and time a tap. The players also choose one shot at a time, so they undersell balls that reward planning ahead, most of all Snowglass and Eclipse.
 
-Launch means the first 34, which include the 31 prototype balls. Add `?all` to the game address to try all 84.
+Launch means the first 35, which include the 32 prototype balls. Add `?all` to the game address to try all 85.
 
 ## Earthlings
 
@@ -170,6 +170,7 @@ Change the strings themselves.
 | Sparkler | Prototype | Each shot hangs a firework. Near ones go off together: ×32 | Light it too soon and you only get a little bang | 2 | 3 | 1.04 | 1.01 | 0.91 |
 | Sputnik | Prototype | Skim past the planet. The closer, the more: up to ×8 | It bends your arc, and a crash ruins most shots | 4 | 3 | 0.94 | 0.95 | 0.84 |
 | Beaver | Prototype | Drops logs below the ring. Joined logs pay up to ×18 | Hit a log and it cracks. Hit it again and it breaks | 12 | 0 | 0.86 | 0.88 | 0.92 |
+| Puppy | Prototype | A puppy leaps for the ball. The longer the leap, the more | Drop it out of reach and the puppy calms down again | 4 | 0 | 0.82 | 0.80 | 0.82 |
 | Piggy | Prototype | Saves every swish. Smash it on the rim to get paid | Gets fatter. Break it by accident and most is gone | 30 | 30 | 1.04 | 0.98 | 0.84 |
 | Twin | Later | Leaves two strings per make | Old strings vanish twice as fast | 14 | 9 | 1.00 | 1.05 | 1.10 |
 | Reaper | Later | Strings pay a fortune | Cuts every string it crosses | 10 | 48 | 1.04 | 1.10 | 1.20 |

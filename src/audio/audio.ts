@@ -215,6 +215,45 @@ export class Audio {
     (covered > 1 ? [65, 98, 131, 196] : [131, 196]).forEach((f, i) => this.ring(f, 1 + steps * 0.22, 0.24 - i * 0.04, [[1, 1], [2.003, 0.5], [3.01, 0.2]], at + i * 0.05));
     if (covered > 1) [784, 988, 1175, 1568, 1976].slice(0, steps).forEach((f, i) => this.ring(f, 1.5, 0.05, [[1, 1], [2.005, 0.3]], at + 0.22 + i * 0.08));
   }
+  /** A small dog's voice: a buzz through two hollows, sliding from one pitch to the next. */
+  private voice(from: number, top: number, to: number, seconds: number, volume: number, delay = 0): void {
+    if (!this.ready) return;
+    const ctx = this.ctx!, t = ctx.currentTime + delay, wave = ctx.createOscillator(), level = ctx.createGain();
+    wave.type = 'sawtooth';
+    wave.frequency.setValueAtTime(from, t);
+    wave.frequency.exponentialRampToValueAtTime(top, t + seconds * 0.3);
+    wave.frequency.exponentialRampToValueAtTime(to, t + seconds);
+    level.gain.setValueAtTime(0, t);
+    level.gain.linearRampToValueAtTime(volume, t + seconds * 0.12);
+    level.gain.linearRampToValueAtTime(volume * 0.7, t + seconds * 0.5);
+    level.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    for (const [at, share] of [[950, 1], [2500, 0.55]] as const) {
+      const hollow = ctx.createBiquadFilter(), part = ctx.createGain();
+      hollow.type = 'bandpass';
+      hollow.frequency.value = at;
+      hollow.Q.value = 2.6;
+      part.gain.value = share;
+      wave.connect(hollow).connect(part).connect(level);
+    }
+    level.connect(this.out!);
+    wave.start(t);
+    wave.stop(t + seconds + 0.02);
+  }
+  /** The puppy has the ball: a yip, higher for a longer leap, and after a very long one it cannot stop. */
+  bark(far: number): void {
+    const v = 0.3 + far * 0.04;
+    for (let i = 0; i < (far > 4 ? 4 : far > 3 ? 3 : far > 1 ? 2 : 1); i++) {
+      const at = i * 0.17 + (i > 1 ? 0.12 : 0);
+      this.voice(330 + far * 26, 620 + far * 60 + i * 30, 300 + far * 20, 0.12, v, at);
+      this.air(1900, 900, 0.07, 0.06, at);
+    }
+    if (far > 3) [523, 659, 784, 1047].slice(0, far - 1).forEach((f, i) => this.ring(f, 1.1, 0.09, [[1, 1], [2.005, 0.35], [3.01, 0.12]], 0.06 + i * 0.07));
+  }
+  /** It snapped at air. */
+  whimper(): void {
+    this.voice(760, 900, 560, 0.3, 0.13);
+    this.voice(700, 780, 430, 0.42, 0.11, 0.3);
+  }
   /** A log joins the row: a splash, then a wooden knock for every log in it, each higher than the last. */
   log(long: number): void {
     this.air(1300, 260, 0.2, 0.2);

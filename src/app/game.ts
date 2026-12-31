@@ -8,6 +8,7 @@ import { BRAVE_BONUS, AIM_SCALE, EDGES, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, ST
 import { marks, type Mark } from '../sim/marks.ts';
 import { cover } from '../sim/eclipse.ts';
 import type { Lay } from '../sim/dam.ts';
+import type { Leap } from '../sim/puppy.ts';
 import { gapAt } from '../sim/planet.ts';
 import { burst, SPARK, type Shell } from '../sim/shells.ts';
 import type { Star } from '../sim/stars.ts';
@@ -58,6 +59,7 @@ const HINTS = {
   spark: 'Fly through a firework to light all near it',
   star: 'Fly through a star. More strings in it pay more',
   dam: 'Join logs for a bonus. Hit one and it cracks',
+  puppy: 'A longer leap pays more, but stay within its reach',
   planet: 'Skim past the planet. Closer pays more, but do not hit it',
   higher: 'The cloud needs a string too. Throw higher',
   lower: 'The mast needs a string too. Throw lower',
@@ -67,7 +69,7 @@ const HINTS = {
 /** A bolt only counts as within reach if the arc for it has at least this much room in the ring. */
 const EASY_ROOM = 0.2;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -115,6 +117,9 @@ export class Game {
   private skipsAt = '';
   /** What the aimed shot would do to the ice. */
   private cold: { smash: number; freeze: number; past: number } | null = null;
+  /** What the puppy would do about the aimed shot, and a basket whose words wait until it has the ball. */
+  private hop: Leap | null = null;
+  private owed: Extract<SimEvent, { type: 'score' }> | null = null;
   /** What the aimed shot would do in the river. */
   private lay: Lay | null = null;
   /** What the last log did, and for how many more seconds the river says so. */
@@ -378,6 +383,9 @@ export class Game {
     if (this.landed && (this.lay || (this.landed.left -= still) <= 0)) this.landed = null;
     // The river stays as it was until the log lands
     court.drawRiver(over || !r.ball.logs ? null : r.falling && !r.sunken ? r.falling.before : r.logs, this.lay, still);
+    this.hop = pull && r.phase === 'aim' ? r.fetch(pull.x, pull.y) : null;
+    const { leaping } = r;
+    court.drawMeadow(over || !r.pup ? null : { pup: r.pup, pays: r.ball.leaps!, aimed: this.hop, fall: leaping && { leap: leaping.leap, x: leaping.x, done: Math.min(1, r.fallen + (r.fallen < 1 ? this.behind / STEP / leaping.steps : 0)) }, ball: { x, y }, flying: r.phase === 'fly' }, this.stage.calm, still);
     court.drawPlanet(over ? null : (r.board.planet ?? null), this.dare, still);
     const band = r.ball.bands && ahead ? r.band(ahead.top) : -1;
     court.drawBands(r.ball.bands && !over ? r.glow : null, r.bandEdges, BRIGHTEST, band, still);
@@ -464,6 +472,9 @@ export class Game {
       // Under the sun when the shot would reach it, else under where it would leave the moon
       const steps = this.leap, covers = cover(r.moon, steps), to = r.moon.left - steps, at = court.moonSpot(covers ? 0 : Math.max(0, to)), { edge, leap } = r.ball.eclipse!;
       this.ui.tag(covers === 2 ? `Eclipse ×${leap[steps]}` : covers ? `Edge ×${edge}` : to < 0 ? 'Too far, new moon' : `${to} to go`, this.stage.toScreen(at.x, at.y - 0.72), covers === 2 ? 1 + leap[steps]! / 30 : covers ? 1 : 0.85);
+    } else if (this.hop && live) {
+      const { far, caught, to } = this.hop, pays = r.ball.leaps![far]!;
+      this.ui.tag(caught ? (far ? `Leap ×${pays}` : 'No leap, no bonus') : 'Out of reach', this.stage.toScreen(Math.max(caught && far ? 1.1 : 1.7, to + 0.5), 0.58), caught ? 0.85 + far * 0.09 : 0.85, caught ? '' : 'warn');
     } else if ((this.lay || this.landed) && live) {
       // Before the shot it says what would happen, and once the log is down what did
       const { from, long, full, place, breaks } = this.lay ?? this.landed!.lay, logs = r.ball.logs!, pays = logs[long]!;
@@ -655,6 +666,7 @@ export class Game {
         else if (round.shells.length) this.hint('spark');
         else if (round.stars.length) this.hint('star');
         else if (round.ball.logs) this.hint('dam');
+        else if (round.pup) this.hint('puppy');
         else if (round.board.planet) this.hint('planet');
         else if (round.moon && round.strings.length) this.hint('moon');
         else if (round.ball.frosts && round.strings.length) this.hint('ice');
@@ -881,6 +893,8 @@ export class Game {
           if (live) audio.crumble();
         }
         stage.kick(round.body.vx * 0.006, clean ? -0.05 : -0.03);
+        // Time slows down for the longest leaps, or they would be over in a third of a second
+        if (round.leaping?.leap.caught && round.leaping.leap.far > 3 && !stage.calm) this.slowFor = (round.leaping.steps * STEP * (round.leaping.leap.far > 4 ? 0.9 : 0.55)) / 0.3;
         if (live) {
           audio.swish(e.note, e.grade === 'perfect');
           if (round.slammed && clean) {
@@ -891,7 +905,9 @@ export class Game {
           if (e.saved && e.points) audio.coin(Math.min(1, (round.ball.radius - 0.26) * 3));
           // Below the ring while more of a volley is on its way or fireworks go off, so the words never cover them
           const low = (round.volley.some((v) => v.state === 'fly') || (!!round.ball.shells && e.trick > round.ball.shells[2]!)) && e.y > 3;
-          this.ui.score(round, e, e.points || e.saved || round.ball.brim || round.ball.bands ? stage.toScreen(e.x, low ? e.y - 1.3 : e.y + 1.3) : null);
+          // The puppy still has to catch it
+          if (round.leaping) this.owed = e;
+          else this.ui.score(round, e, e.points || e.saved || round.ball.brim || round.ball.bands ? stage.toScreen(e.x, low ? e.y - 1.3 : e.y + 1.3) : null);
           if (e.threaded) this.finishHint('knot');
           if (e.high || e.fast) this.finishHint('arc');
           if (e.banked) this.finishHint('bank');
@@ -950,6 +966,20 @@ export class Game {
           log('ice', { frozen: e.frozen, smashed: e.smashed.length });
         }
         break;
+      case 'leap': {
+        const { far, caught, pay } = e.leap, at = court.fetched(e.x, far, caught);
+        if (far > 3 && caught) stage.kick(0, -0.05 * far);
+        if (live) {
+          if (caught) audio.bark(far);
+          else audio.whimper();
+          if (this.owed) this.ui.score(round, this.owed, stage.toScreen(Math.max(far > 3 && caught ? 2.7 : 2.3, at.x), at.y + 1.75));
+          log('leap', { far, pay, caught });
+        }
+        this.owed = null;
+        buzz(!caught ? 22 : far > 3 ? [24, 30, 40, 30, 20 + far * 14] : 8 + far * 8);
+        if (caught && far > 1) this.finishHint('puppy');
+        break;
+      }
       case 'log': {
         const { long, full, breaks } = e.lay;
         court.layLog(e.x, e.lay);

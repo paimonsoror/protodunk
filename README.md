@@ -21,7 +21,7 @@ Vite prints a local address, and a network address for a phone on the same Wi-Fi
 | `npm run build` | Checks types and builds to `dist/` |
 | `npm run balance` | Compares all balls using simulated players |
 
-Add `?tune` to the address for feel settings, `?all` for all 84 balls, or `?webgl` for the older graphics path.
+Add `?tune` to the address for feel settings, `?all` for all 85 balls, or `?webgl` for the older graphics path.
 
 ## Documents
 

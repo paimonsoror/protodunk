@@ -21,11 +21,11 @@ export function sink(s: Body, ball: Ball, b: Board): boolean {
 }
 
 /** Follows a ball down to the river: the place in the row it lands in, counted from the left bank, and the steps it takes. */
-export function splash(from: Body, ball: Ball, b: Board): { place: number; steps: number } {
+export function splash(from: Body, ball: Ball, b: Board): { place: number; steps: number; x: number } {
   const s = { ...from };
   let steps = 1;
   while (!sink(s, ball, b) && steps < LONGEST) steps++;
-  return { place: Math.max(0, Math.min(RIVER.logs - 1, Math.floor(s.x))), steps };
+  return { place: Math.max(0, Math.min(RIVER.logs - 1, Math.floor(s.x))), steps, x: s.x };
 }
 
 /** A place in the river: 0 is water, 1 a log and 2 a log with a crack in it. */

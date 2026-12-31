@@ -10,6 +10,7 @@ import { findKnot, type Knot } from './knot.ts';
 import { bounceOffPanel } from './panel.ts';
 import { RUN_PAY } from './run-pay.ts';
 import { burst, peakOf, touching, type Shell } from './shells.ts';
+import { LAWN, leap, type Leap, type Pup } from './puppy.ts';
 import { RINGS } from './rings.ts';
 import { GALE, WIND_BONUS, WIND_PUSH, windAt } from './wind.ts';
 import { gapTo, makeField, type Rock, type Way } from './rocks.ts';
@@ -58,6 +59,7 @@ export type SimEvent =
   | { type: 'moon'; from: number; steps: number; covered: 0 | 1 | 2 }
   | { type: 'star'; x: number; y: number; size: number }
   | { type: 'lightning'; bolt: readonly number[]; burnt: readonly HarpString[] }
+  | { type: 'leap'; x: number; y: number; leap: Leap }
   | { type: 'log'; x: number; y: number; lay: Lay }
   | { type: 'skip'; x: number; y: number; id: number; note: number; count: number }
   | { type: 'knock'; roll: Roll; past: boolean }
@@ -98,6 +100,8 @@ export interface RoundStats {
   dam: number;
   /** The most fireworks one shot has set off. */
   bang: number;
+  /** The puppy's longest leap that ended in a catch. */
+  farthest: number;
   shattered: number;
   /** Rings knocked down the black hole. */
   potted: number;
@@ -195,7 +199,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, shattered: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shattered: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -280,6 +284,9 @@ export class Round {
   /** What lies in each place in the river, from the left bank. And after a make, the log on its way down and the steps until it lands. */
   logs: readonly Spot[] = [];
   falling: { lay: Lay; steps: number; before: readonly Spot[] } | null = null;
+  /** The puppy, and after a make the ball on its way down to it. */
+  pup: Pup | null = null;
+  leaping: { leap: Leap; steps: number; x: number } | null = null;
   private sunk = 0;
   /** The cloud and the mast that strings can link. */
   storm: Storm | null = null;
@@ -309,6 +316,7 @@ export class Round {
     if (ball.knocks) this.newRing();
     if (ball.current) this.storm = makeStorm(seed, 0, []);
     if (ball.logs) this.logs = Array.from({ length: RIVER.logs }, () => 0);
+    if (ball.leaps) this.pup = { at: LAWN.start, keen: 1 };
     if (ball.eclipse) this.moon = newMoon(seed, 0);
     this.body = { x: 0, y: 0, vx: 0, vy: 0 };
     this.place();
@@ -576,6 +584,10 @@ export class Round {
     }
     return passPay(ball.flyby!, near);
   }
+  /** How far down to the puppy the ball is, from 0 to 1. */
+  get fallen(): number {
+    return this.leaping ? this.sunk / this.leaping.steps : 0;
+  }
   /** The ball is under water, and a log now. */
   get sunken(): boolean {
     return !!this.falling && this.sunk >= this.falling.steps;
@@ -585,7 +597,12 @@ export class Round {
     const { vx, vy } = this.leaving(x, y);
     return this.ball.logs ? lay(this.logs, this.drop(vx, vy), this.older(10)) : null;
   }
-  /** The place in the river a ball thrown at this speed falls into if nothing but a panel touches it. */
+  /** What the puppy would do about a clean shot from this pull. It is worked out for any arc, and says nothing about whether the shot goes in. */
+  fetch(x: number, y: number): Leap | null {
+    const { vx, vy } = this.leaving(x, y);
+    return this.pup && leap(this.pup, this.drop(vx, vy), this.ball.leaps!);
+  }
+  /** The place in the river, or on the grass, a ball thrown at this speed falls into if nothing but a panel touches it. */
   private drop(vx: number, vy: number): number {
     const { board: b, ball } = this, s = { x: b.ox, y: b.oy, vx, vy };
     // The ring stays out of it, but a panel in the way turns the ball
@@ -692,11 +709,12 @@ export class Round {
         Object.assign(f.prev, { x: f.body.x, y: f.body.y });
         fly(f.body, f.ball, this.board, STEP);
       }
-      else if (this.falling) {
-        // It drops into the river and is a log from then on
-        if (this.sunk < this.falling.steps) {
+      else if (this.falling || this.leaping) {
+        // It drops into the river and is a log from then on, or down to the puppy
+        const { falling, leaping } = this, { steps } = (falling ?? leaping)!;
+        if (this.sunk < steps) {
           sink(this.body, this.ball, this.board);
-          if (++this.sunk === this.falling.steps) this.events.push({ type: 'log', x: this.body.x, y: this.body.y, lay: this.falling.lay });
+          if (++this.sunk === steps) this.events.push(falling ? { type: 'log', x: this.body.x, y: this.body.y, lay: falling.lay } : { type: 'leap', x: this.body.x, y: this.body.y, leap: leaping!.leap });
         }
       } else for (let i = 0; i < (this.ball.rush ?? 1); i++) fly(this.body, this.ball, this.board, STEP);
       // A ball in a hurry does not wait around for long either
@@ -712,7 +730,8 @@ export class Round {
       // Whatever is loaded when the time runs out goes off by itself
       if (this.phase === 'aim' && this.volley.length) this.release();
       if (this.phase === 'fly') this.buzzer = true;
-      else if (this.phase === 'aim' || this.wait <= AFTER_SCORE / 2) {
+      // A log or a ball for the puppy still gets all the way down
+      else if (this.phase === 'aim' || this.wait <= (this.falling || this.leaping ? SETTLES : AFTER_SCORE) / 2) {
         this.phase = 'over';
         this.events.push({ type: 'over' });
       }
@@ -730,7 +749,7 @@ export class Round {
     this.prev = { x: this.body.x, y: this.body.y };
     this.phase = 'aim';
     this.crossedNow = [];
-    this.falling = null;
+    this.falling = this.leaping = null;
     this.threaded = this.gone = this.poured = false;
     this.held = this.drops = 0;
     this.swapped = false;
@@ -1089,14 +1108,22 @@ export class Round {
       this.stats.bang = Math.max(this.stats.bang, gone.length);
       if (gone.length) this.events.push({ type: 'burst', waves, count: gone.length });
     }
-    if (ball.logs) {
-      // A graze too light to see still counts as clean, so it must not push the log out of the place the guide showed
+    if (ball.logs || this.pup) {
+      // A graze too light to see still counts as clean, so it must not push the ball out of the place the guide showed
       const { body: s, board: b, sent } = this, kept = clean && sent ? this.drop(sent.vx, sent.vy) : -1;
       if (sent && kept >= 0 && !this.banked) Object.assign(s, { vx: sent.vx, vy: -Math.sqrt(Math.max(0, sent.vy * sent.vy - 2 * GRAVITY * ball.gravity * (s.y - b.oy))) });
       const fall = splash(s, ball, b), { steps } = fall, place = kept < 0 ? fall.place : kept;
-      this.falling = { lay: lay(this.logs, place, this.older(10)), steps, before: this.logs };
-      this.trick = ball.logs[this.falling.lay.long]!;
-      this.logs = this.falling.lay.logs;
+      if (ball.logs) {
+        this.falling = { lay: lay(this.logs, place, this.older(10)), steps, before: this.logs };
+        this.trick = ball.logs[this.falling.lay.long]!;
+        this.logs = this.falling.lay.logs;
+      } else if (this.pup) {
+        const jump = leap(this.pup, place, ball.leaps!);
+        this.leaping = { leap: jump, steps, x: fall.x };
+        this.trick = jump.pay;
+        this.pup = jump.pup;
+        if (jump.caught) this.stats.farthest = Math.max(this.stats.farthest, jump.far);
+      }
       this.sunk = 0;
     }
     const trick = ball.puffs && !clean ? 1 : this.trick;
@@ -1160,7 +1187,8 @@ export class Round {
       this.storm = makeStorm(this.seed, st.strikes, this.strings);
     }
     this.phase = 'after';
-    this.wait = Math.max(AFTER_SCORE, this.falling ? this.falling.steps * STEP + SETTLES : 0);
+    const down = this.falling ?? this.leaping;
+    this.wait = Math.max(AFTER_SCORE, down ? down.steps * STEP + SETTLES : 0);
   }
   /** The strings lightning would run through if this path hung in the sky as well, or null. */
   private conducts(path: readonly number[]): readonly HarpString[] | null {

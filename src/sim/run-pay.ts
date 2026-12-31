@@ -80,6 +80,7 @@ export const RUN_PAY: Readonly<Record<string, number>> = {
   'snowglass': 2.20,
   'sparkler': 2.30,
   'sputnik': 2.35,
+  'puppy': 2.30,
   'piggy': 4.21,
   'twin': 2.19,
   'reaper': 1.97,

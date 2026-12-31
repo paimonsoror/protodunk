@@ -13,6 +13,7 @@ import type { HarpString } from '../sim/strings.ts';
 import type { Star } from '../sim/stars.ts';
 import { TOUCH, type Storm } from '../sim/storm.ts';
 import { HOLE_REACH, type Hole, type Roll } from '../sim/table.ts';
+import { Meadow, type Play } from './meadow.ts';
 import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize, type Rgb } from './shade.ts';
 import { THEMES, type Theme, type Tint } from './themes.ts';
 import { tsl } from './tsl.ts';
@@ -24,7 +25,7 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw'];
 /** What a planet can look like: two colours of cloud. Which one is up to where it hangs. */
 const WORLDS = [[[0.95, 0.5, 0.22], [1, 0.84, 0.6]], [[0.16, 0.5, 0.62], [0.72, 0.95, 0.88]], [[0.44, 0.26, 0.72], [1, 0.62, 0.72]], [[0.2, 0.34, 0.85], [0.82, 0.88, 1]]] as const;
 /** The three rings around it, nearest first. */
@@ -148,6 +149,8 @@ export class Court {
   private nextBoom = 0;
   /** How many have gone off in this chain. Each bursts wider than the last. */
   private bangs = 0;
+  /** The grass and the puppy on it, built the first time they are needed. */
+  private meadow: Meadow | null = null;
   /** The river under the rings and the logs in it, built the first time it is needed. */
   private river: ReturnType<Court['pourRiver']> | null = null;
   /** The planet and the rings around it, built the first time they are needed. */
@@ -299,7 +302,9 @@ export class Court {
           const turn = atan(P.x, P.y).div(0.5236), n = floor(turn.add(0.5)), a = turn.sub(n).mul(0.5236), l = length(P.xy), F = vec2(sin(a).mul(l), cos(a).mul(l));
           const far = mix(float(0.7), float(0.46), abs(fract(n.mul(0.5))).mul(2));
           return max(smoothstep(0.05, 0.022, max(abs(F.x), max(F.y.sub(far), float(0.16).sub(F.y)))), smoothstep(0.075, 0.045, length(F.sub(vec2(0, far)))));
-        })().mul(step(0, P.z)).mul(is(21)));
+        })().mul(step(0, P.z)).mul(is(21)))
+        // A paw print: one big pad and four toes
+        .add(smoothstep(0.03, -0.03, min(min(length(P.xy.add(vec2(0, 0.2)).mul(vec2(1, 1.25))).sub(0.27), length(vec2(abs(P.x).sub(0.15), P.y.sub(0.37)).mul(vec2(1.25, 0.9))).sub(0.125)), length(vec2(abs(P.x).sub(0.4), P.y.sub(0.13)).mul(vec2(1.25, 0.9))).sub(0.115))).mul(step(0, P.z)).mul(is(22)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -517,7 +522,7 @@ export class Court {
     this.ballSize = this.sizeTo = b.radius;
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
     this.flat = b.look.pattern === 'stone';
-    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow' || b.look.pattern === 'sparkler';
+    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow' || b.look.pattern === 'sparkler' || b.look.pattern === 'paw';
     if (b.stars && !this.lights.length) this.lights = Array.from({ length: 3 }, () => this.light());
     for (const l of this.lights) [l.mesh.visible, l.star, l.show.value.w] = [false, null, 0];
     if (b.shells && !this.show) this.show = this.rig();
@@ -527,6 +532,8 @@ export class Court {
     if (this.heavens) this.clearSky();
     if (b.flyby && !this.world) this.world = this.spinPlanet(b.flyby);
     if (this.world) this.world.all.visible = false;
+    if (b.leaps && !this.meadow) this.meadow = new Meadow(this.scene, this.tints);
+    this.meadow?.hide();
     if (b.logs && !this.river) this.river = this.pourRiver();
     if (this.river) this.river.sheet.visible = false;
     if (b.current && !this.storm) this.storm = this.brew();
@@ -1036,6 +1043,17 @@ export class Court {
     all.visible = false;
     this.scene.add(all);
     return { all, dusk, moon, plan, hue };
+  }
+  drawMeadow(play: Play | null, calm: boolean, dt: number): void {
+    this.meadow?.draw(play, (x, y, size, alpha, kind) => this.sprite(x, y, size, alpha, kind), calm, dt);
+  }
+  /** The puppy has the ball, or snapped at air. Returns where its nose is. */
+  fetched(x: number, far: number, caught: boolean): { x: number; y: number } {
+    const at = this.meadow?.nose ?? { x, y: RIVER.level + 0.4 };
+    if (!caught) this.burst(x, RIVER.level + 0.15, 7, 1.4, 1);
+    else this.burst(at.x, at.y, 8 + far * 9, 1.6 + far * 0.75, far > 2 ? 4 : 3);
+    if (far > 3) for (let i = -2; i < 3; i++) this.burst(at.x + i * 0.7, RIVER.level + 0.2, 7, 2.6, i % 2 ? 4 : 0);
+    return at;
   }
   /** A river between two banks at the lower left, and the logs that float in it. All on one sheet. */
   private pourRiver() {

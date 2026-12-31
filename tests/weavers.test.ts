@@ -9,6 +9,7 @@ import { marks } from '../src/sim/marks.ts';
 import { gapAt, makePlanet, passPay, PLANET_RADIUS, PULL_REACH } from '../src/sim/planet.ts';
 import { choose, options, throwPlan, type Plan } from '../src/sim/player.ts';
 import { decode, encode, toChallenge, verify } from '../src/sim/replay.ts';
+import { LAWN, leap, reach } from '../src/sim/puppy.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Round, type SimEvent } from '../src/sim/round.ts';
 import { burst, FUSE, HIGHEST, peakOf, SPARK } from '../src/sim/shells.ts';
@@ -595,6 +596,95 @@ describe('sparkler', () => {
       expect(a.shells).toEqual(b.shells);
     }
     expect(whole('reed', 'time', 43).shells).toEqual([]);
+  });
+});
+
+describe('puppy', () => {
+  const PAY = BALLS.find((b) => b.id === 'puppy')!.leaps!;
+  it('leaps as the guide showed on every clean shot, pays for the length, stays where it lands, and a miss changes nothing', () => {
+    const lengths = new Map<string, number>();
+    let rims = 0, missed = 0;
+    shots('puppy', 60, 14, (r, x, y) => {
+      const said = r.fetch(x, y)!, was = r.pup!;
+      return (seen) => {
+        const e = of(seen, 'score');
+        if (!e) {
+          missed++;
+          expect(of(seen, 'leap')).toBe(undefined);
+          return void expect(r.pup).toEqual(was);
+        }
+        const { leap: did, x: down } = of(seen, 'leap')!;
+        expect(e.trick).toBe(did.caught ? PAY[did.far] : 1);
+        expect(did).toEqual(leap(was, Math.max(0, Math.min(LAWN.spots - 1, Math.floor(e.grade === 'rim' ? down : did.to))), PAY));
+        expect(r.pup).toEqual(did.pup);
+        expect(r.pup!.at).toBe(did.to);
+        // It comes down on the grass that is drawn
+        expect(down).toBeGreaterThan(0);
+        expect(down).toBeLessThan(9.3);
+        if (e.grade === 'rim') return void rims++;
+        if (!r.board.spin) expect(did).toEqual(said);
+        const k = did.caught ? String(did.far) : 'out';
+        lengths.set(k, (lengths.get(k) ?? 0) + 1);
+      };
+    }, 0.25);
+    expect([...lengths.keys()].sort()).toEqual(['0', '1', '2', '3', '4', '5', 'out']);
+    expect(lengths.get('5')!).toBeGreaterThan(15);
+    expect(rims).toBeGreaterThan(20);
+    expect(missed).toBeGreaterThan(20);
+  });
+  it('leaps one spot further after every catch, up to the whole lawn, and is calm again after a ball it cannot reach', () => {
+    let pup = { at: 0, keen: 0 };
+    expect(reach(pup, PAY)).toBe(1);
+    expect(leap(pup, 2, PAY)).toEqual({ from: 0, to: 2, far: 2, caught: false, pay: 1, pup: { at: 2, keen: 0 } });
+    for (const [to, far] of [[1, 1], [3, 2], [0, 3], [4, 4], [0, 4], [5, 5], [5, 0], [0, 5]] as const) {
+      const l = leap(pup, to, PAY);
+      expect([l.far, l.caught, l.pay]).toEqual([far, true, PAY[far]]);
+      pup = l.pup;
+    }
+    expect(reach(pup, PAY)).toBe(LAWN.spots - 1);
+    expect(PAY).toHaveLength(LAWN.spots);
+    expect([...PAY].sort((a, b) => a - b)).toEqual(PAY);
+  });
+  it('gets every ball, also the last one of a round, and so does the river of Beaver', () => {
+    for (const [id, type] of [['puppy', 'leap'], ['beaver', 'log']] as const) {
+      let late = 0;
+      for (let seed = 1; seed <= 24; seed++) {
+        const r = new Round(seed * 17, id), p = new Rng(seed);
+        let made = 0, down = 0, last = 0;
+        while (r.phase !== 'over') {
+          if (r.phase === 'aim') {
+            // Easy arcs early on, then one that is still in the air when time runs out
+            const all = r.tick < 2500 || r.tick > 8880 ? options(r, 6) : [], o = all[Math.floor(p.next() * all.length)];
+            if (o) r.launch(...pull(o));
+          }
+          r.step();
+          for (const e of r.takeEvents()) if (e.type === 'score') [made, last] = [made + 1, r.tick];
+          else if (e.type === type) down++;
+        }
+        expect(down).toBe(made);
+        if (last > 8900) late++;
+      }
+      expect(late).toBeGreaterThan(3);
+    }
+  });
+  it('changes nothing by looking ahead, replays from a link in both modes, and no other ball has a puppy', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('puppy', mode, 43);
+      expect(w.stats.farthest).toBeGreaterThan(2);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    const a = new Round(9, 'puppy', { endless: true }), b = new Round(9, 'puppy', { endless: true });
+    for (let i = 0; i < 8; i++) {
+      for (const r of [a, b]) while (r.phase !== 'aim') r.step();
+      const p = options(a, 9)[0];
+      if (!p) break;
+      for (let k = 0; k < 5; k++) a.fetch(...pull({ ...p, vx: p.vx + k * 0.3 }));
+      for (const r of [a, b]) r.launch(...pull(p));
+      for (const r of [a, b]) while (r.phase === 'fly') r.step();
+      expect(a.score).toBe(b.score);
+      expect(a.pup).toEqual(b.pup);
+    }
+    expect(whole('reed', 'time', 43).pup).toBe(null);
   });
 });
 
