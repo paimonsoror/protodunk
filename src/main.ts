@@ -66,7 +66,13 @@ async function start(): Promise<void> {
   const audio = new Audio();
   audio.on = saved.sound;
   audio.prepare();
+  // New graphics that never answer would leave the page loading for ever. Then it starts again, once, with the older kind
+  const hung = flags.has('webgl') ? undefined : setTimeout(() => {
+    flags.set('webgl', '');
+    location.search = flags.toString();
+  }, 8000);
   const stage = await Stage.create(canvas, flags.has('webgl'));
+  clearTimeout(hung);
   stage.onQuality = (c) => log('quality', { ...c });
   let game: Game;
   const ui = new Ui({
