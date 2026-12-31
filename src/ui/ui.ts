@@ -280,7 +280,7 @@ export class Ui {
     }));
   }
   /** What each place in the sky or on the grass pays, for the player to see before aiming. The biggest are gold and the one being aimed at grows. Nothing stands where there is nothing to win. */
-  signs(pays: readonly number[] | null, aimed = -1, big = 0, at: (place: number) => { x: number; y: number } = () => ({ x: 0, y: 0 })): void {
+  signs(pays: readonly number[] | null, aimed = -1, big = 0, at: (place: number) => { x: number; y: number } = () => ({ x: 0, y: 0 }), faint: readonly boolean[] = []): void {
     const box = $('signs'), first = at(0), key = pays ? `${pays.join()} ${view.width} ${view.height} ${Math.round(first.x)} ${Math.round(first.y)}` : '';
     if (box.dataset.key !== key) {
       box.dataset.key = key;
@@ -292,9 +292,10 @@ export class Ui {
         return e;
       }));
     }
-    if (!pays || box.dataset.aimed === String(aimed)) return;
-    box.dataset.aimed = String(aimed);
-    [...box.children].forEach((e, i) => (e.className = `${pays[i]! >= big ? 'big' : ''} ${i === aimed ? 'on' : ''}`));
+    const look = `${aimed} ${faint.map(Number).join('')}`;
+    if (!pays || box.dataset.aimed === look) return;
+    box.dataset.aimed = look;
+    [...box.children].forEach((e, i) => (e.className = `${pays[i]! >= big ? 'big' : ''} ${faint[i] ? 'faint' : ''} ${i === aimed ? 'on' : ''}`));
   }
   /** The pig broke. The score rolls up to what it paid. */
   smash(r: Round, e: Extract<SimEvent, { type: 'smash' }>, at: { x: number; y: number }): void {

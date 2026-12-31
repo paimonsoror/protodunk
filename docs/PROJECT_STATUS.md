@@ -64,7 +64,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 | Check | Result |
 | --- | --- |
-| 224 tests of the rules and the picture quality control | Pass |
+| 225 tests of the rules and the picture quality control | Pass |
 | Fishbowl's and Aurora's previews against what then happened, simulated | Right on all but 1 of 12,714 Fishbowl shots and all 1,106 Aurora shots. In the one miss the ball brushed a raised edge too softly to count as a rim hit, but enough to reach one more string |
 | Eight ball's roll and Pebble's skips against what the guide showed, simulated and by touch | Right on every clean shot: 4,664 rolls in simulation, and every roll and skip in a touch test |
 | Live wire's bolt against what the guide showed, simulated and by touch | Right on all 4,954 makes on still rings, rim shots included, and 274 of 275 on spinning ones. Right on every throw of a touch test |
@@ -72,6 +72,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 | Old challenge links, 13 tried | All keep their scores |
 | Puppy's leaps against what the guide showed, simulated and by touch | The playtester agent's 1,235 clean shots all came down where shown. So did every clean shot of a touch test at two screen sizes. A shot off the rim can come down anywhere |
 | Shark's bites against what the guide showed, simulated and by touch | Right on all 1,588 clean baskets of the playtester agent, and on every clean shot of a touch test at two screen sizes. Off the rim 372 of 373 |
+| Lion's low fires against the real odds of each hoop, simulated | On 900 skies the picture was right for all but 39 of 2,700 hoops. By touch, on two screen sizes, fires and numbers followed the rules on every board |
 | Lion's hoops against what the guide showed, simulated and by touch | The playtester agent found no wrong promise in 5,521 throws, and a touch test at two screen sizes found none |
 | Balls already live, new rules against the live ones | 2,197 rounds and 103,543 throws came out identical. All 1,231 links made with the live rules check out |
 | Probe's rock fields | One clean gap in every sky tried. All 1,662 secret arcs thrown at still rings went in. A second route is very rare, and only by clipping the rim |
@@ -80,8 +81,8 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 | Touch, pause, results, saving and challenge links in Chrome with emulated touch | Pass |
 | Frame rate on a laptop | About 55 fps in headless Chrome, on WebGPU and WebGL 2 |
 | Next ball ready after a miss | About 120 ms, target 250 ms |
-| Ball balance in 5 balls, simulated | Every ball averages 0.83 to 1.12 times Reed, but for Shark (0.66) and Lion (0.46), which this simulated player cannot play well. Careful players get about 1.01 and 1.00 with the owner's hand. It was 0.47 to 2.07 before 5 balls had its own pay |
-| Ball balance in 75 seconds, simulated | Averages 0.87 to 1.14 times Reed for most balls. Triple shot reaches 1.23 since its 500 extra, though real rounds with it score far below Reed. The simulated player undersells Starfish, Eclipse, Snowglass and Beaver, and knows only roughly how to build a group with Sparkler. It gets 0.81 with Puppy, because it hardly plans where to leave it. A careful player gets 0.97. With Shark it gets 0.49 to 0.62 and with Lion 0.57 to 0.71, because it neither herds fish well nor aims at a hoop. The playtester agents' careful players get 0.97 and 1.01 with the owner's hand |
+| Ball balance in 5 balls, simulated | Every ball averages 0.83 to 1.12 times Reed, but for Shark (0.66) and Lion (0.46), which this simulated player cannot play well. Careful players get about 1.01 and 1.13 with the owner's hand. It was 0.47 to 2.07 before 5 balls had its own pay |
+| Ball balance in 75 seconds, simulated | Averages 0.87 to 1.14 times Reed for most balls. Triple shot reaches 1.23 since its 500 extra, though real rounds with it score far below Reed. The simulated player undersells Starfish, Eclipse, Snowglass and Beaver, and knows only roughly how to build a group with Sparkler. It gets 0.81 with Puppy, because it hardly plans where to leave it. A careful player gets 0.97. With Shark it gets 0.49 to 0.62 and with Lion 0.57 to 0.71, because it neither herds fish well nor aims at a hoop. The playtester agents' careful players get 0.97 and 1.08 with the owner's hand |
 
 ## Not checked
 
@@ -92,8 +93,8 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Whether Magpie's ghost ring is clear on a small screen
 - Whether Laser's reflections can be judged by eye, and whether Comet is too quick to follow. Simulation can answer neither
 - Triple shot, Dandelion and Probe on a real phone. Real players may misread the wind by more than the 25% assumed, and may misjudge a gap in the rocks by more than the third of a ball assumed
-- Shark on a real phone: whether the fish can be told apart on a small screen, whether players see that a small shot can herd them, and whether a biggest bite that makes 36 to 45% of a round feels great or decides too much. Five fish in the lowest place with no arc to them was the dullest moment for the playtester agent
-- Lion on a real phone: whether hitting a hoop feels like the player's own slip, since about half to two thirds of its misses do, whether anyone takes ×4, and whether the roar is too much after the tenth time
+- Shark on a real phone: played once, 8,565 points in 5 balls. Groups of three or more fish brought in 90% of the points, and one throw 48%. Open: whether the fish can be told apart on a small screen, whether players see that a small shot can herd them, and whether a biggest bite that makes 36 to 45% of a round feels great or decides too much. Five fish in the lowest place with no arc to them was the dullest moment for the playtester agent
+- Lion on a real phone: played once, 4,038 points in 5 balls. All 12 throws cleared a hoop, 4 of them the small one, and all 5 misses came at the ring. Open: whether low fires are seen in time, whether those on a turning ring distract, whether the roar is too much after the tenth time, and why at least 1 frame in 20 took twice as long as with Shark (112 frames a second on average)
 - Puppy on a real phone. The first 5 balls round on the Pixel made 7,239 points with 22 of 27 in, at 114 frames a second and full quality. Leaps of four and five spots brought two thirds of it, the biggest 19%. The puppy reached the whole lawn after three baskets and no ball ever came down out of reach, so the weakness was over early. Only 6 of 27 throws aimed for the longest leap that was on, which is why the payouts now stand under the grass. Still open: whether people leave the puppy at one end on purpose now that they can see the numbers, whether it stays fun once it reaches the whole lawn, whether slow motion is too much after the tenth time, and whether the barks and whimpers sound right. Nobody has heard them on a phone speaker yet
 - Sparkler on a real phone. The first 5 balls round on the Pixel made 5,615 points with 19 of 24 in, at 118 frames a second and full quality. The owner builds groups: they left a single firework alone on 7 of 9 throws where another shot was as possible, and aimed for a group on 7 of 10 throws where one could go. Fireworks brought 82% of the score, the biggest shot 21%. Still open: whether the cords can be seen among the strings, and whether one shot decides too much of a round. The playtester agent's biggest throw made 44% of the score in 75 seconds and 52% in 5 balls
 - Sputnik with more players. The owner calls it fun. Two 5 balls rounds on the Pixel made 237 and 41,406 points. ×8 was tried 19 times and scored 13 times. A score like that is not special to Sputnik: with a hand that steady, simulated Reed averages about 65,000
@@ -116,6 +117,6 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 1. Play Live wire again and see whether "Bolt in reach" helps, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
 2. Decide whether the spinning ring needs a timing cue.
-3. Play Shark and Lion, then Puppy with its payouts showing, and Beaver again with logs that survive the first hit. Then the next balls. Hoot, an owl ball, has passed its inventor's test. Mouse, which eats through cheese, narrowly failed and needs new pay. Four more are designed and waiting: Gilder, Halt, Gannet and the bomb. Halt and Gannet need real tap timing first, which Slam's log will show.
+3. Play Lion again with its low fires, then Puppy with its payouts showing, and Beaver again with logs that survive the first hit. Then the next balls. Two inventor agents are at work. Hoot, an owl ball, waits for perches around the ring (decision 97). Mouse, which eats through cheese, narrowly failed and is close to Puffer and Piggy. Four more are designed and waiting: Gilder, Halt, Gannet and the bomb. Halt and Gannet need real tap timing first, which Slam's log will show.
 4. Agree the unlock ladder in the design document, then build it.
 5. Give it to 5 to 10 people and watch whether they press Again.

@@ -37,8 +37,8 @@ export class Circus {
     this.how = how;
     const { heat, mark } = this, n = how.sizes.length, pick = (which: any, values: readonly any[]) => values.reduce((sum, v, i) => sum.add(v.mul(step(abs(which.sub(i)), 0.5))), vec3(0));
     const hearts = FIRES.map(([h]) => vec3(...h)), tips = FIRES.map(([, t]) => vec3(...t)), heats = [vec3(heat.x), vec3(heat.y), vec3(heat.z)];
-    // The hoops themselves are iron, glowing from the fire on them
-    const which = attribute('which', 'float'), iron = solid(lit(vec3(0.2, 0.17, 0.16), vec3(0.035, 0.025, 0.025), pick(which, hearts).mul(0.5), tints.light, 0.7, 30).add(mix(pick(which, tips), pick(which, hearts), 0.4).mul(pick(which, heats)).mul(0.42)));
+    // The hoops themselves are iron, glowing from the fire on them, and dark where it burns low
+    const which = attribute('which', 'float'), iron = solid(lit(vec3(0.2, 0.17, 0.16), vec3(0.035, 0.025, 0.025), pick(which, hearts).mul(0.5), tints.light, 0.7, 30).mul(clamp(pick(which, heats).mul(0.95).add(0.12), 0, 1)).add(mix(pick(which, tips), pick(which, hearts), 0.4).mul(pick(which, heats)).mul(0.42)));
     this.rings = how.sizes.map((size, i) => {
       const g = new THREE.TorusGeometry(size, HOOP_EDGE * 0.9, 10, 56), m = new THREE.Mesh(g, iron);
       g.setAttribute('which', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(i), 1));
@@ -84,7 +84,8 @@ export class Circus {
     Object.assign(this.jolt, { x: vx, y: vy });
     this.flash.fill(0.6);
   }
-  draw(column: Column | null, aimed: Aimed | null, still: boolean, dt: number): void {
+  /** open says how freely each hoop leads on to the ring, from 0 to 1. One that leads nowhere burns low. */
+  draw(column: Column | null, aimed: Aimed | null, open: readonly number[], still: boolean, dt: number): void {
     if (column && column !== this.column) {
       this.age = 0;
       this.flash.fill(0);
@@ -103,8 +104,8 @@ export class Circus {
       const pop = Math.min(1, Math.max(0, (this.age - i * 0.07) / 0.2)), size = this.how.sizes[which]!, y = (c.edges[i]! + c.edges[i + 1]!) / 2, key = (['x', 'y', 'z'] as const)[which]!;
       const shake = still ? 0 : Math.sin(this.age * 38 + i) * 0.5 + 0.5, x = c.x + this.jolt.x * shake, up = y + this.jolt.y * shake;
       this.flash[which]! *= Math.exp(-dt * 2.6);
-      const want = (aimed ? (aimed.which === which ? 1.5 : 0.62) : 0.95) * pop + this.flash[which]!;
-      H[key] += (want - H[key]) * Math.min(1, dt * 14);
+      const free = open[i] ?? 1, want = (aimed ? (aimed.which === which ? 1.5 * (0.35 + 0.65 * free) : 0.62 * (0.2 + 0.8 * free)) : 0.95 * (0.14 + 0.86 * free)) * pop + this.flash[which]!;
+      H[key] += (want - H[key]) * Math.min(1, dt * (this.age < 0.6 || aimed ? 14 : 7));
       this.rings[which]!.position.set(x, up, 0);
       this.rings[which]!.scale.setScalar(Math.max(0.001, pop * (1 + 0.12 * Math.sin(pop * Math.PI)) * this.fade));
       this.at.setXYZW(which, x, up, size, which);

@@ -9,7 +9,7 @@ import { marks } from '../src/sim/marks.ts';
 import { gapAt, makePlanet, passPay, PLANET_RADIUS, PULL_REACH } from '../src/sim/planet.ts';
 import { choose, options, throwPlan, type Plan } from '../src/sim/player.ts';
 import { decode, encode, toChallenge, verify } from '../src/sim/replay.ts';
-import { hoopAt } from '../src/sim/hoops.ts';
+import { FEW_WAYS, hoopAt, waysOn } from '../src/sim/hoops.ts';
 import { AIR, heightOf, laneAt } from '../src/sim/midair.ts';
 import { LAWN, leap, reach } from '../src/sim/puppy.ts';
 import { Rng } from '../src/sim/rng.ts';
@@ -829,6 +829,31 @@ describe('lion', () => {
     // The smaller, the more it pays, and even the smallest lets the ball through
     for (let i = 1; i < sizes.length; i++) expect([sizes[i]! < sizes[i - 1]!, pay[i]! > pay[i - 1]!]).toEqual([true, true]);
     expect(Math.min(...sizes)).toBeGreaterThan(BALLS.find((b) => b.id === 'lion')!.radius * 1.5);
+  });
+  it('burns low only where hardly any throw leads on into the ring', () => {
+    const low: number[] = [], high: number[] = [];
+    for (let seed = 1; seed <= 36; seed++) {
+      const first = new Round(seed * 97, 'lion', { endless: true }), c = first.column!;
+      if (first.board.spin) continue;
+      const before = JSON.stringify([first.board, c]), ways = waysOn(first.board, c, first.ball.radius), made = c.which.map(() => 0);
+      expect(JSON.stringify([first.board, c])).toBe(before);
+      // Every pull half a unit apart, flown for real. Half as close as waysOn looks, so a quarter as many
+      for (let vx = -15; vx <= -2; vx += 0.5)
+        for (let vy = 0; vy <= 11; vy += 0.5) {
+          const r = new Round(seed * 97, 'lion', { endless: true });
+          const { which } = r.leapThrough(vx * AIM_SCALE, vy * AIM_SCALE);
+          if (which < 0 || !r.launch(vx * AIM_SCALE, vy * AIM_SCALE)) continue;
+          while (r.phase === 'fly') r.step();
+          if (r.stats.makes && r.jumped >= 0) made[c.which.indexOf(which)]!++;
+        }
+      ways.forEach((n, i) => (n < FEW_WAYS ? low : high).push(made[i]!));
+    }
+    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    expect([low.length > 8, high.length > 40]).toEqual([true, true]);
+    // Some go in off the rim, which waysOn does not count
+    expect(mean(low)).toBeLessThan(mean(high) / 5);
+    // It never calls a hoop free that nobody gets through
+    expect(high.filter((n) => n < 1).length).toBeLessThan(high.length * 0.03);
   });
   it('changes nothing by looking ahead, replays from a link in both modes, and no other ball has hoops', () => {
     for (const mode of ['time', 'balls'] as const) {

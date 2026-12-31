@@ -8,6 +8,7 @@ import { BRAVE_BONUS, AIM_SCALE, EDGES, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, ST
 import { marks, type Mark } from '../sim/marks.ts';
 import { cover } from '../sim/eclipse.ts';
 import type { Lay } from '../sim/dam.ts';
+import { FEW_WAYS, leaps, waysOn, type Column, type Leap as Jump } from '../sim/hoops.ts';
 import { AIR, heightOf } from '../sim/midair.ts';
 import { dash, type Dash } from '../sim/shoal.ts';
 import { LAWN, leap, type Leap, type Pup } from '../sim/puppy.ts';
@@ -64,6 +65,7 @@ const HINTS = {
   puppy: 'A longer leap pays more, but stay within its reach',
   shoal: 'Fish flee up and down. Herd them together, then charge',
   hoops: 'Leap through a burning hoop. The smallest pays most',
+  embers: 'A hoop that burns low leads past the ring',
   planet: 'Skim past the planet. Closer pays more, but do not hit it',
   higher: 'The cloud needs a string too. Throw higher',
   lower: 'The mast needs a string too. Throw lower',
@@ -73,7 +75,7 @@ const HINTS = {
 /** A bolt only counts as within reach if the arc for it has at least this much room in the ring. */
 const EASY_ROOM = 0.2;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -126,6 +128,8 @@ export class Game {
   /** What the fish would do about the aimed shot, and which burning hoop it leads through. */
   private dive: Dash | null = null;
   private jump: ReturnType<Round['leapThrough']> | null = null;
+  /** How many ways lead through each burning hoop into the ring, lowest hoop first, and what that was worked out for. */
+  private ways: { on: readonly number[]; column: Column | null; tick: number; all: readonly Jump[] } = { on: [], column: null, tick: 0, all: [] };
   /** The puppy as the player last saw it sit. While a ball falls the grass still shows what it paid before. */
   private sits: Pup | null = null;
   private owed: Extract<SimEvent, { type: 'score' }> | null = null;
@@ -399,7 +403,7 @@ export class Game {
     this.dive = pull && r.phase === 'aim' ? r.dashAt(pull.x, pull.y) : null;
     court.drawShoal(over || !r.fish.length ? null : r.fish, this.dive, this.stage.calm, still);
     this.jump = pull && r.phase === 'aim' && r.column ? r.leapThrough(pull.x, pull.y) : null;
-    court.drawHoops(over ? null : r.column, this.jump, this.stage.calm, still);
+    court.drawHoops(over ? null : r.column, this.jump, this.waysOn().map((n) => Math.max(0, Math.min(1, (n - 1) / 6))), this.stage.calm, still);
     court.drawPlanet(over ? null : (r.board.planet ?? null), this.dare, still);
     const band = r.ball.bands && ahead ? r.band(ahead.top) : -1;
     court.drawBands(r.ball.bands && !over ? r.glow : null, r.bandEdges, BRIGHTEST, band, still);
@@ -427,6 +431,17 @@ export class Game {
     this.stage.render(now, still, ms, this.mode === 'title');
   }
 
+  /** The ways through the burning hoops and on into the ring, for a throw let go now. A turning ring changes them all the time. */
+  private waysOn(): readonly number[] {
+    const { round: r, ways } = this, c = r.column;
+    if (!c) return [];
+    if (ways.column === c && (!r.board.spin || r.phase !== 'aim' || Math.abs(r.tick - ways.tick) < HZ / 15)) return ways.on;
+    // Which throws clear the hoops stays the same while the ring turns
+    const all = ways.column === c ? ways.all : leaps(r.board, c, r.ball.radius);
+    this.ways = { on: waysOn(r.board, c, r.ball.radius, all), column: c, tick: r.tick, all };
+    return this.ways.on;
+  }
+
   /** What some balls need the player to see: the floor, a height to beat, or a shot clock. */
   /** Is the bowl so full that no way into the ring would fit? */
   private everyArcSpills(): boolean {
@@ -445,7 +460,7 @@ export class Game {
     else if (r.fish.length && live) this.ui.signs(r.fish.map((n) => (n ? r.ball.shoal![n]! : 0)), this.dive?.lane, 16, (i) => this.stage.toScreen(AIR.x + 1.95, heightOf(i)));
     else if (r.column && live) {
       const { x, edges, which } = r.column, { sizes, pay } = r.ball.hoops!;
-      this.ui.signs(which.map((w) => pay[w]!), this.jump ? which.indexOf(this.jump.which) : -1, 8, (i) => this.stage.toScreen(x - sizes[which[i]!]! * 0.36 - 0.5, (edges[i]! + edges[i + 1]!) / 2));
+      this.ui.signs(which.map((w) => pay[w]!), this.jump ? which.indexOf(this.jump.which) : -1, 8, (i) => this.stage.toScreen(x - sizes[which[i]!]! * 0.36 - 0.5, (edges[i]! + edges[i + 1]!) / 2), this.waysOn().map((n) => n < FEW_WAYS));
     } else this.ui.signs(null);
     if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
     if (r.ball.straight) court.drawEdges(EDGES, 0.5);
@@ -700,7 +715,7 @@ export class Game {
         else if (round.ball.logs) this.hint('dam');
         else if (round.pup) this.hint('puppy');
         else if (round.fish.length) this.hint('shoal');
-        else if (round.column) this.hint('hoops');
+        else if (round.column) this.hint(this.saved.hints.includes('hoops') && !round.board.spin && this.waysOn().some((n) => n < FEW_WAYS) ? 'embers' : 'hoops');
         else if (round.board.planet) this.hint('planet');
         else if (round.moon && round.strings.length) this.hint('moon');
         else if (round.ball.frosts && round.strings.length) this.hint('ice');

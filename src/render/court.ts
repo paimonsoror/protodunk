@@ -1132,8 +1132,8 @@ export class Court {
     if (dash) this.shoal?.settle(dash, back);
     else this.shoal?.calm();
   }
-  drawHoops(column: Column | null, aimed: Aimed | null, calm: boolean, dt: number): void {
-    this.circus?.draw(column, aimed, calm, dt);
+  drawHoops(column: Column | null, aimed: Aimed | null, open: readonly number[], calm: boolean, dt: number): void {
+    this.circus?.draw(column, aimed, open, calm, dt);
   }
   /** Through a burning hoop: 0 is the widest. */
   leapt(which: number, x: number, y: number): void {

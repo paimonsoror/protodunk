@@ -1,7 +1,8 @@
 import type { Board } from './board.ts';
-import { isFair } from './board.ts';
-import { GRAVITY } from './constants.ts';
+import { isFair, turn } from './board.ts';
+import { GRAVITY, HZ, MAX_SPEED, RIM_THICKNESS, RING_RADIUS } from './constants.ts';
 import type { Body } from './flight.ts';
+import { RINGS } from './rings.ts';
 import { Rng, mixSeed } from './rng.ts';
 
 /** Burning hoops, one above the other, half way to the ring. The smaller the hoop a ball flies through, the more the shot pays. */
@@ -106,4 +107,65 @@ export function clank(s: Body, radius: number, c: Column): number {
 export function hoopAt(c: Column, y: number): number {
   for (let i = 0; i < c.which.length; i++) if (y > c.edges[i]! && y < c.edges[i + 1]!) return c.which[i]!;
   return -1;
+}
+
+/** Pulls this far apart are tried, up to arcs that peak here and pulls a little past full speed. */
+const PULL_STEP = 0.25, HIGHEST_ARC = 7.7, LONGEST_PULL = 18;
+/** Fewer ways than this, and a throw through the hoop hardly ever goes in. In 900 skies the odds were 0 to 0.3 for a hand that is steady on two throws of three. */
+export const FEW_WAYS = 3;
+/** A throw that flies cleanly through a hoop, and which one that is, counted from the lowest. */
+export interface Leap { readonly vx: number; readonly vy: number; readonly place: number }
+/** Every pull that leads cleanly through a hoop, wherever it goes after that. */
+export function leaps(b: Board, c: Column, radius: number): Leap[] {
+  const room = radius + HOOP_EDGE, found: Leap[] = [];
+  const rows = Math.sqrt(2 * GRAVITY * (HIGHEST_ARC - b.oy)) / PULL_STEP, lowest = c.edges[0]!, highest = c.edges[c.edges.length - 1]!;
+  for (let j = 0; j <= rows; j++)
+    for (let i = 8; i <= LONGEST_PULL / PULL_STEP; i++) {
+      let vx = -i * PULL_STEP, vy = j * PULL_STEP;
+      const speed = Math.sqrt(vx * vx + vy * vy);
+      if (speed > LONGEST_PULL) break;
+      if (speed > MAX_SPEED) [vx, vy] = [(vx * MAX_SPEED) / speed, (vy * MAX_SPEED) / speed];
+      // Past the hoops first, because most pulls miss them or touch an edge
+      const t = (c.x - b.ox) / vx, y = b.oy + vy * t - (GRAVITY * t * t) / 2, slope = (vy - GRAVITY * t) / vx;
+      if (y < lowest || y > highest || c.edges.some((e) => (y - e) * (y - e) < room * room * (1 + slope * slope))) continue;
+      found.push({ vx, vy, place: c.edges.findIndex((e) => e > y) - 1 });
+    }
+  return found;
+}
+/**
+ * For each hoop, lowest first, how many of these throws go on into the ring without touching it, if the player let go now.
+ * Only for show: the hoops burn as high as this is large. It leaves the round alone.
+ */
+export function waysOn(b: Board, c: Column, radius: number, all: readonly Leap[] = leaps(b, c, radius)): number[] {
+  const ring = RINGS[b.ring], wide = RING_RADIUS * ring.size, wall = ring.wall ?? 0, ways = c.which.map(() => 0);
+  // A turning ring is met the way it will face when the ball gets there
+  const faces: Board[] = [b];
+  for (let i = 0; b.spin && i < 30; i++) faces.push({ ...b, ...turn(faces[i]!, HZ / 15) });
+  for (const { vx, vy, place } of all) {
+    const into = meets(b, faces, vx, vy);
+    if (!into) continue;
+    const { off, steep } = into, gap = (wide + 0.07 - off) * steep - (wall / 2) * Math.sqrt(Math.max(0, 1 - steep * steep));
+    if (gap >= radius + RIM_THICKNESS) ways[place]!++;
+  }
+  return ways;
+}
+/** Where a throw meets the line through the ring: how far from the middle, and how squarely it goes in. Null if it comes from behind. */
+function meets(b: Board, faces: readonly Board[], vx: number, vy: number): { off: number; steep: number } | null {
+  const dx = b.ox - b.tx, dy = b.oy - b.ty;
+  let time = -dx / vx, { nx, ny } = b;
+  for (let n = 0; n < (b.spin ? 4 : 1); n++) {
+    if (b.spin) ({ nx, ny } = faces[Math.min(faces.length - 1, Math.round(time * 15))]!);
+    const p = (-GRAVITY / 2) * ny, q = vx * nx + vy * ny, r = dx * nx + dy * ny, root = q * q - 4 * p * r;
+    if (root < 0) return null;
+    const both = Math.abs(p) < 1e-6 ? [-r / q] : [(-q - Math.sqrt(root)) / (2 * p), (-q + Math.sqrt(root)) / (2 * p)];
+    let best = Infinity;
+    for (const t of both) {
+      const x = dx + vx * t, y = dy + vy * t - (GRAVITY * t * t) / 2, d = x * x + y * y;
+      if (t > 0 && d < best) [best, time] = [d, t];
+    }
+    if (best === Infinity) return null;
+  }
+  const fall = vy - GRAVITY * time, x = dx + vx * time, y = dy + vy * time - (GRAVITY * time * time) / 2, steep = -(vx * nx + fall * ny) / Math.sqrt(vx * vx + fall * fall);
+  // A turning ring counts from both sides
+  return steep > 0 || b.spin ? { off: Math.abs(x * ny - y * nx), steep: Math.abs(steep) } : null;
 }
