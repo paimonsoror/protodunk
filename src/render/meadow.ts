@@ -212,10 +212,10 @@ export class Meadow {
       this.joy = Math.max(0, this.joy - dt);
       this.sad = Math.max(0, this.sad - dt);
       // Out of reach it trots over to where the ball came down. After a catch it takes its place in the middle of the spot
-      const rest = this.sad > 1.35 || (fall && this.joy) ? 0 : home - this.x;
+      const rest = this.sad > 1.5 || (fall && this.joy) ? 0 : home - this.x;
       run = Math.abs(rest) > 0.03 ? 1 : 0;
       if (run) {
-        this.x += Math.sign(rest) * Math.min(Math.abs(rest), dt * (Math.abs(rest) > 0.8 ? 4.2 : 1.6));
+        this.x += Math.sign(rest) * Math.min(Math.abs(rest), dt * (Math.abs(rest) > 0.6 ? 4.6 : 2.6));
         this.side = this.spin || Math.abs(rest) < 0.6 ? this.side : Math.sign(rest);
       } else if (!this.joy) this.side = 1;
       this.spin = Math.max(0, this.spin - dt * 1.7);
