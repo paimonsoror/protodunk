@@ -10,6 +10,9 @@ import { findKnot, type Knot } from './knot.ts';
 import { bounceOffPanel } from './panel.ts';
 import { RUN_PAY } from './run-pay.ts';
 import { burst, peakOf, touching, type Shell } from './shells.ts';
+import { AIR, laneAt } from './midair.ts';
+import { dash, scatter, SHOAL_START, type Dash } from './shoal.ts';
+import { Rng, mixSeed } from './rng.ts';
 import { LAWN, leap, type Leap, type Pup } from './puppy.ts';
 import { RINGS } from './rings.ts';
 import { GALE, WIND_BONUS, WIND_PUSH, windAt } from './wind.ts';
@@ -17,6 +20,7 @@ import { gapTo, makeField, type Rock, type Way } from './rocks.ts';
 import { crosses, isNear, meets, resample, skim, type HarpString, type Skims } from './strings.ts';
 import { lay, RIVER, sink, splash, type Lay, type Spot } from './dam.ts';
 import { cover, newMoon, type Moon } from './eclipse.ts';
+import { clank, hoopAt, makeColumn, roomy, type Column } from './hoops.ts';
 import { findStars, type Star } from './stars.ts';
 import { conduct, makeStorm, sides, strikePay, wire, type Charge, type Storm } from './storm.ts';
 import { isPast, makeHole, makeTable, roll, settle, type Hole, type Roll } from './table.ts';
@@ -34,6 +38,8 @@ export type SimEvent =
   | { type: 'rim'; x: number; y: number; speed: number }
   | { type: 'pass'; x: number; y: number; times: number }
   | { type: 'crash'; x: number; y: number; speed: number }
+  | { type: 'hoop'; x: number; y: number; which: number; times: number }
+  | { type: 'singe'; x: number; y: number; speed: number }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'tap'; x: number; y: number }
   | { type: 'pop'; x: number; y: number }
@@ -61,6 +67,8 @@ export type SimEvent =
   | { type: 'lightning'; bolt: readonly number[]; burnt: readonly HarpString[] }
   | { type: 'leap'; x: number; y: number; leap: Leap }
   | { type: 'log'; x: number; y: number; lay: Lay }
+  | { type: 'pass by'; x: number; y: number; lane: number }
+  | { type: 'shoal'; y: number; dash: Dash; back: readonly number[] }
   | { type: 'skip'; x: number; y: number; id: number; note: number; count: number }
   | { type: 'knock'; roll: Roll; past: boolean }
   | { type: 'smash'; x: number; y: number; how: Smash; points: number; saved: number }
@@ -96,12 +104,17 @@ export interface RoundStats {
   eclipses: number;
   /** Baskets that came close enough to the planet to pay more. */
   passes: number;
+  /** Baskets through a burning hoop, and through the smallest one. */
+  hoops: number;
+  smallest: number;
   /** The most logs joined up by one shot. */
   dam: number;
   /** The most fireworks one shot has set off. */
   bang: number;
   /** The puppy's longest leap that ended in a catch. */
   farthest: number;
+  /** The most fish one shot flew through. */
+  shoal: number;
   shattered: number;
   /** Rings knocked down the black hole. */
   potted: number;
@@ -199,7 +212,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shattered: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shoal: 0, hoops: 0, smallest: 0, shattered: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -288,6 +301,10 @@ export class Round {
   pup: Pup | null = null;
   leaping: { leap: Leap; steps: number; x: number } | null = null;
   private sunk = 0;
+  /** The fish in each place half way to the ring, lowest first. */
+  fish: readonly number[] = [];
+  /** How high this throw flew past the half way line, once it has. */
+  passed: number | null = null;
   /** The cloud and the mast that strings can link. */
   storm: Storm | null = null;
   /** The strings this throw has skipped off. */
@@ -298,6 +315,11 @@ export class Round {
   private rings = 0;
   /** The smallest gap to the planet on this throw, before it touched anything. */
   closest = 99;
+  /** The burning hoops in this sky, and the one this throw flew through: -1 for none. */
+  column: Column | null = null;
+  jumped = -1;
+  /** Knocked aside by a burning hoop, but not by the ring yet. Its string shows the whole way. */
+  private singed = false;
   /** How the ball in the air was thrown. */
   sent: { vx: number; vy: number } | null = null;
 
@@ -317,6 +339,7 @@ export class Round {
     if (ball.current) this.storm = makeStorm(seed, 0, []);
     if (ball.logs) this.logs = Array.from({ length: RIVER.logs }, () => 0);
     if (ball.leaps) this.pup = { at: LAWN.start, keen: 1 };
+    if (ball.shoal) this.fish = SHOAL_START;
     if (ball.eclipse) this.moon = newMoon(seed, 0);
     this.body = { x: 0, y: 0, vx: 0, vy: 0 };
     this.place();
@@ -394,10 +417,13 @@ export class Round {
     this.lastY = this.body.y;
     this.struck = 0;
     this.closest = 99;
+    this.jumped = -1;
+    this.singed = false;
     this.sent = { vx: this.body.vx, vy: this.body.vy };
     this.crossedNow = [];
     this.skips = [];
     this.taken = this.leapt = null;
+    this.passed = null;
     this.lit = [];
     this.cold = [];
     this.smashed = 0;
@@ -602,6 +628,21 @@ export class Round {
     const { vx, vy } = this.leaving(x, y);
     return this.pup && leap(this.pup, this.drop(vx, vy), this.ball.leaps!);
   }
+  /** The height a pull would fly past the half way line at. It says nothing about whether the shot goes in. */
+  private passing8(x: number, y: number): number {
+    const { ball, board: b } = this, s = { x: b.ox, y: b.oy, ...this.leaving(x, y) };
+    for (let i = 0; i < 5 * HZ; i++) {
+      const px = s.x, py = s.y;
+      fly(s, ball, b, STEP);
+      if (b.panel) bounceOffPanel(s, ball.radius, b.panel);
+      if (px > AIR.x && s.x <= AIR.x) return py + ((s.y - py) * (px - AIR.x)) / (px - s.x);
+    }
+    return -9;
+  }
+  /** What the fish would do about this pull, for the aiming guide. */
+  dashAt(x: number, y: number): Dash | null {
+    return this.ball.shoal ? dash(this.fish, laneAt(this.passing8(x, y)), this.ball.shoal) : null;
+  }
   /** The place in the river, or on the grass, a ball thrown at this speed falls into if nothing but a panel touches it. */
   private drop(vx: number, vy: number): number {
     const { board: b, ball } = this, s = { x: b.ox, y: b.oy, vx, vy };
@@ -768,6 +809,11 @@ export class Round {
     }
     // A bank has no room for a planet as well
     if (this.thin.flyby) this.board = { ...this.board, panel: null, planet: makePlanet(this.board, this.seed, this.boardIndex) };
+    if (this.thin.hoops) {
+      this.board = roomy(this.board);
+      this.body.x = this.prev.x = this.board.ox;
+      this.column = makeColumn(this.board, this.thin.hoops, this.seed, this.boardIndex);
+    }
     if (this.thin.windy) {
       // A ball blown sideways cannot get over a raised edge, so no gales there
       const most = RINGS[this.board.ring].wall ? GALE - 1 : GALE;
@@ -816,9 +862,14 @@ export class Round {
     }
     if (this.rocks.length) this.hitRocks();
     if (b.planet) this.passPlanet();
+    if (this.ball.shoal && this.passed === null && px > AIR.x && s.x <= AIR.x) {
+      this.passed = py + ((s.y - py) * (px - AIR.x)) / (px - s.x);
+      this.events.push({ type: 'pass by', x: AIR.x, y: this.passed, lane: laneAt(this.passed) });
+    }
+    if (this.column) this.passHoops(px);
     if (!this.hitRim()) return;
+    if (!this.touched || this.singed) this.path.push(s.x, s.y);
     if (!this.touched) {
-      this.path.push(s.x, s.y);
       this.top = Math.max(this.top, Math.min(COURT_H, s.y));
       if (!this.high && !this.ball.straight && s.y >= HIGH_ARC) {
         this.high = true;
@@ -915,7 +966,7 @@ export class Round {
       const swing = (b.spin * 2 * HZ * reach) / (ball.rush ?? 1);
       const v = (s.vx + swing * ey) * dx + (s.vy - swing * ex) * dy;
       // Only a touch the player can see and hear counts against a swish
-      if (v < SOFTEST || this.older(5)) this.touched = true;
+      if (v < SOFTEST || this.older(5)) [this.touched, this.singed] = [true, false];
       if (v < 0) {
         const bounce = ring.kicks ? 0.92 : ring.flare ? 0.2 : ball.bounce;
         s.vx -= (1 + bounce) * v * dx;
@@ -974,6 +1025,42 @@ export class Round {
     if (first || v < SOFTEST) this.events.push({ type: 'crash', x: s.x, y: s.y, speed: -v });
   }
 
+  /** Through a hoop it catches fire. The edge of one is like a knock on the rim. */
+  private passHoops(px: number): void {
+    const s = this.body, c = this.column!, how = this.ball.hoops!, hard = clank(s, this.ball.radius, c);
+    // As on the ring, a touch too soft to see or hear does not count
+    if (hard > -SOFTEST) {
+      this.events.push({ type: 'singe', x: s.x, y: s.y, speed: hard });
+      this.singed ||= !this.touched;
+      this.touched = true;
+      this.trick = 1;
+      this.jumped = -1;
+      return;
+    }
+    if (this.touched || this.jumped >= 0 || px <= c.x || s.x > c.x) return;
+    this.jumped = hoopAt(c, s.y);
+    if (this.jumped < 0) return;
+    this.trick = how.pay[this.jumped]!;
+    this.events.push({ type: 'hoop', x: s.x, y: s.y, which: this.jumped, times: this.trick });
+  }
+  /** Which hoop this pull would fly through and what that pays, or how high it would hit the edge of one. It says nothing about whether the shot goes in. */
+  leapThrough(x: number, y: number): { which: number; times: number; hit: { x: number; y: number } | null } {
+    const { ball, board: b, column: c } = this, s: Body = { x: b.ox, y: b.oy, ...this.leaving(x, y) }, none = { which: -1, times: 1, hit: null };
+    for (let i = 0; c && i < 3 * HZ && s.y > -1; i++) {
+      const px = s.x;
+      fly(s, ball, b, STEP);
+      if (clank(s, ball.radius, c) > -SOFTEST) return { ...none, hit: { x: s.x, y: s.y } };
+      if (px <= c.x || s.x > c.x) continue;
+      const which = hoopAt(c, s.y);
+      // It can still brush the edge on its way out
+      for (let j = 0; j < 40 && s.x > c.x - 1; j++) {
+        fly(s, ball, b, STEP);
+        if (clank(s, ball.radius, c) > -SOFTEST) return { ...none, hit: { x: s.x, y: s.y } };
+      }
+      return { which, times: which < 0 ? 1 : ball.hoops!.pay[which]!, hit: null };
+    }
+    return none;
+  }
   private touchStrings(): void {
     const s = this.body;
     if (this.ball.skims && !this.touched) this.skipOff(this.ball.skims);
@@ -1108,6 +1195,15 @@ export class Round {
       this.stats.bang = Math.max(this.stats.bang, gone.length);
       if (gone.length) this.events.push({ type: 'burst', waves, count: gone.length });
     }
+    if (ball.shoal) {
+      // Right at the edge of the widest rings a ball can drop in just before the line
+      const height = this.passed ?? y, lane = laneAt(height);
+      const bite = dash(this.fish, lane, ball.shoal), back = scatter(bite.hit, lane, new Rng(mixSeed(this.seed ^ 0x5a1c, this.stats.makes)));
+      this.trick = bite.pay;
+      this.fish = bite.fish.map((n, i) => n + back.filter((b) => b === i).length);
+      this.stats.shoal = Math.max(this.stats.shoal, bite.hit);
+      this.events.push({ type: 'shoal', y: height, dash: bite, back });
+    }
     if (ball.logs || this.pup) {
       // A graze too light to see still counts as clean, so it must not push the ball out of the place the guide showed
       const { body: s, board: b, sent } = this, kept = clean && sent ? this.drop(sent.vx, sent.vy) : -1;
@@ -1176,6 +1272,8 @@ export class Round {
     if (this.taken) st.starred++;
     if (this.leapt?.covered === 2) st.eclipses++;
     if (ball.flyby && trick > 1) st.passes++;
+    if (this.jumped >= 0) st.hoops++;
+    if (ball.hoops && this.jumped === ball.hoops.sizes.length - 1) st.smallest++;
     if (this.falling) st.dam = Math.max(st.dam, this.falling.lay.long);
     this.events.push({ type: 'score', x, y, grade, points, crossed, streak: this.streak, threaded: this.threaded, high: this.high, fast: this.fast, banked: this.banked, trick, prize, buzzer: this.buzzer, saved, note });
     if (this.roll) this.events.push({ type: 'knock', roll: this.roll, past: !this.roll.potted && isPast(this.roll, this.hole!) });

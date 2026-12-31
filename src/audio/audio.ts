@@ -215,8 +215,8 @@ export class Audio {
     (covered > 1 ? [65, 98, 131, 196] : [131, 196]).forEach((f, i) => this.ring(f, 1 + steps * 0.22, 0.24 - i * 0.04, [[1, 1], [2.003, 0.5], [3.01, 0.2]], at + i * 0.05));
     if (covered > 1) [784, 988, 1175, 1568, 1976].slice(0, steps).forEach((f, i) => this.ring(f, 1.5, 0.05, [[1, 1], [2.005, 0.3]], at + 0.22 + i * 0.08));
   }
-  /** A small dog's voice: a buzz through two hollows, sliding from one pitch to the next. */
-  private voice(from: number, top: number, to: number, seconds: number, volume: number, delay = 0): void {
+  /** An animal's voice: a buzz through two hollows, sliding from one pitch to the next. The hollows of a small dog are high. */
+  private voice(from: number, top: number, to: number, seconds: number, volume: number, delay = 0, hollows: readonly [number, number] = [950, 2500]): void {
     if (!this.ready) return;
     const ctx = this.ctx!, t = ctx.currentTime + delay, wave = ctx.createOscillator(), level = ctx.createGain();
     wave.type = 'sawtooth';
@@ -227,7 +227,7 @@ export class Audio {
     level.gain.linearRampToValueAtTime(volume, t + seconds * 0.12);
     level.gain.linearRampToValueAtTime(volume * 0.7, t + seconds * 0.5);
     level.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-    for (const [at, share] of [[950, 1], [2500, 0.55]] as const) {
+    for (const [at, share] of [[hollows[0], 1], [hollows[1], 0.55]] as const) {
       const hollow = ctx.createBiquadFilter(), part = ctx.createGain();
       hollow.type = 'bandpass';
       hollow.frequency.value = at;
@@ -253,6 +253,31 @@ export class Audio {
   whimper(): void {
     this.voice(760, 900, 560, 0.3, 0.13);
     this.voice(700, 780, 430, 0.42, 0.11, 0.3);
+  }
+  /** The shark charges through the fish: a rush of water, and a bubble for each one, every one higher than the last. */
+  bite(fish: number): void {
+    this.air(420 + fish * 60, 2100 + fish * 500, 0.24 + fish * 0.05, 0.14 + fish * 0.035);
+    for (let i = 0; i < fish; i++) {
+      this.ring(392 * 1.189 ** (i * 1.5), 0.16, 0.13, [[1, 1], [1.5, 0.35], [2.01, 0.3]], 0.03 + i * 0.075);
+      this.air(1500 + i * 420, 2900 + i * 500, 0.06, 0.05, 0.03 + i * 0.075);
+    }
+    if (fish > 3) this.ring(65, 0.9, 0.3, [[1, 1], [1.5, 0.45], [2.02, 0.3]], 0.05);
+  }
+  /** Through a burning hoop: the smaller it is, the more the flames roar. */
+  blaze(which: number): void {
+    this.air(320 + which * 160, 1700 + which * 900, 0.34 + which * 0.1, 0.2 + which * 0.06);
+    this.air(5200, 1400, 0.22, 0.06 + which * 0.02, 0.05);
+    [392, 523, 784].slice(0, which + 1).forEach((f, i) => this.ring(f, 0.55 + which * 0.2, 0.09, [[1, 1], [2.005, 0.35], [3.01, 0.12]], 0.05 + i * 0.07));
+  }
+  /** Fur on a hot hoop. */
+  sizzle(): void {
+    this.air(7200, 3600, 0.32, 0.07, 0.04);
+  }
+  /** A lion roars: a deep, rough voice that swells and sinks. */
+  roar(): void {
+    this.voice(105, 168, 74, 0.85, 0.42, 0, [320, 880]);
+    this.voice(79, 126, 55, 0.95, 0.34, 0.03, [260, 720]);
+    this.air(420, 170, 0.8, 0.2, 0.04);
   }
   /** A log joins the row: a splash, then a wooden knock for every log in it, each higher than the last. */
   log(long: number): void {

@@ -9,10 +9,13 @@ import { marks } from '../src/sim/marks.ts';
 import { gapAt, makePlanet, passPay, PLANET_RADIUS, PULL_REACH } from '../src/sim/planet.ts';
 import { choose, options, throwPlan, type Plan } from '../src/sim/player.ts';
 import { decode, encode, toChallenge, verify } from '../src/sim/replay.ts';
+import { hoopAt } from '../src/sim/hoops.ts';
+import { AIR, heightOf, laneAt } from '../src/sim/midair.ts';
 import { LAWN, leap, reach } from '../src/sim/puppy.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Round, type SimEvent } from '../src/sim/round.ts';
 import { burst, FUSE, HIGHEST, peakOf, SPARK } from '../src/sim/shells.ts';
+import { dash, scatter, SHOAL_START } from '../src/sim/shoal.ts';
 import { conduct, makeStorm, sides, strikePay, touches, wire } from '../src/sim/storm.ts';
 import { HOLE_EDGE, TABLE } from '../src/sim/table.ts';
 
@@ -685,6 +688,167 @@ describe('puppy', () => {
       expect(a.pup).toEqual(b.pup);
     }
     expect(whole('reed', 'time', 43).pup).toBe(null);
+  });
+});
+
+describe('shark', () => {
+  const PAY = BALLS.find((b) => b.id === 'shark')!.shoal!, sum = (n: readonly number[]) => n.reduce((a, b) => a + b, 0);
+  it('flies through the fish the guide showed on every clean shot, pays for how many, and a miss leaves them alone', () => {
+    const bites = [0, 0, 0, 0, 0, 0];
+    let missed = 0, rims = 0;
+    shots('shark', 60, 14, (r, x, y) => {
+      const said = r.dashAt(x, y)!, was = [...r.fish];
+      return (seen) => {
+        const e = of(seen, 'score'), by = of(seen, 'pass by');
+        if (!e) {
+          missed++;
+          expect(of(seen, 'shoal')).toBe(undefined);
+          return void expect(r.fish).toEqual(was);
+        }
+        const { dash: did, back } = of(seen, 'shoal')!;
+        expect(did).toEqual(dash(was, by!.lane, PAY));
+        // It is seen to fly through them too
+        expect(by!.lane).toBe(laneAt(by!.y));
+        expect(e.trick).toBe(PAY[did.hit]);
+        expect(back).toHaveLength(did.hit);
+        for (const to of back) expect(Math.abs(to - did.lane)).toBeGreaterThan(1);
+        expect(sum(r.fish)).toBe(sum(SHOAL_START));
+        if (e.grade === 'rim') return void rims++;
+        expect(did).toEqual(said);
+        bites[did.hit]!++;
+      };
+    }, 0.25);
+    expect(sum(bites)).toBeGreaterThan(200);
+    for (const n of bites.slice(0, 4)) expect(n).toBeGreaterThan(10);
+    expect(rims).toBeGreaterThan(20);
+    expect(missed).toBeGreaterThan(20);
+  });
+  it('makes the fish beside it flee up and down, past it when cornered, and scatters those it hit', () => {
+    expect(dash([1, 1, 1, 1, 1], 2, PAY)).toMatchObject({ hit: 1, pay: 2, fish: [2, 0, 0, 0, 2] });
+    expect(dash([2, 0, 0, 0, 3], 4, PAY)).toMatchObject({ hit: 3, pay: 8, fish: [2, 0, 0, 0, 0] });
+    // Cornered at the bottom, the fish there slips past to the other side
+    expect(dash([1, 0, 4, 0, 0], 1, PAY)).toMatchObject({ hit: 0, pay: 1, fish: [0, 0, 1, 4, 0] });
+    expect(dash([0, 0, 0, 0, 5], 3, PAY)).toMatchObject({ hit: 0, fish: [0, 0, 5, 0, 0] });
+    // Below and above them all it hits none
+    expect(dash([5, 0, 0, 0, 0], -1, PAY)).toMatchObject({ hit: 0, pay: 1, fish: [0, 5, 0, 0, 0] });
+    expect(PAY).toHaveLength(sum(SHOAL_START) + 1);
+    for (let n = 1; n < PAY.length; n++) expect(PAY[n]!).toBe(PAY[n - 1]! * 2);
+    for (let lane = 0; lane < AIR.lanes; lane++) {
+      expect(laneAt(heightOf(lane))).toBe(lane);
+      expect(new Set(scatter(60, lane, new Rng(lane + 1)))).toEqual(new Set([0, 1, 2, 3, 4].filter((i) => Math.abs(i - lane) > 1)));
+    }
+  });
+  it('changes nothing by looking ahead, replays from a link in both modes, and no other ball has fish', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('shark', mode, 43);
+      expect(w.stats.shoal).toBeGreaterThan(1);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    const a = new Round(9, 'shark', { endless: true }), b = new Round(9, 'shark', { endless: true });
+    for (let i = 0; i < 8; i++) {
+      for (const r of [a, b]) while (r.phase !== 'aim') r.step();
+      const p = options(a, 9)[0];
+      if (!p) break;
+      for (let k = 0; k < 5; k++) a.dashAt(...pull({ ...p, vx: p.vx + k * 0.3 }));
+      for (const r of [a, b]) r.launch(...pull(p));
+      for (const r of [a, b]) while (r.phase === 'fly') r.step();
+      expect(a.score).toBe(b.score);
+      expect(a.fish).toEqual(b.fish);
+    }
+    expect(BALLS.filter((b) => b.shoal).map((b) => b.id)).toEqual(['shark']);
+    expect(whole('reed', 'time', 43).fish).toEqual([]);
+  });
+});
+
+describe('lion', () => {
+  const { sizes, pay } = BALLS.find((b) => b.id === 'lion')!.hoops!;
+  it('leaps through the hoop the guide showed on every clean shot, and a hoop it hits pays nothing extra', () => {
+    const leapt = [0, 0, 0], met = { past: 0, singed: 0, saved: 0 };
+    shots('lion', 60, 12, (r, x, y) => {
+      const said = r.leapThrough(x, y), c = r.column!, { tx, ty } = r.board;
+      return (seen) => {
+        const e = of(seen, 'score'), hoop = of(seen, 'hoop'), singe = of(seen, 'singe');
+        // Whatever the ring does afterwards, the hoops come first and the guide shows them
+        const first = seen.find((s) => s.type === 'hoop' || s.type === 'singe');
+        if (said.hit) {
+          expect(first?.type).toBe('singe');
+          expect([singe!.x, singe!.y]).toEqual([said.hit.x, said.hit.y]);
+        } else if (said.which >= 0) {
+          expect(first).toMatchObject({ type: 'hoop', which: said.which, times: pay[said.which] });
+          expect(hoopAt(c, hoop!.y)).toBe(said.which);
+        }
+        if (singe) {
+          met.singed++;
+          // A graze too soft to hear is no hit
+          expect(singe.speed).toBeGreaterThan(0.8);
+          if (e) {
+            met.saved++;
+            // The string follows it all the way, not only to the hoop
+            const p = r.drawing.at(-1)!.points;
+            if (!hoop) expect(Math.hypot(p.at(-2)! - tx, p.at(-1)! - ty)).toBeLessThan(1.35);
+            expect([e.trick, e.grade]).toEqual([1, 'rim']);
+          }
+          return;
+        }
+        if (!e) return;
+        expect(e.trick).toBe(hoop ? pay[hoop.which] : 1);
+        if (hoop) leapt[hoop.which]!++;
+        else met.past++;
+      };
+    }, 0.25);
+    for (const n of leapt) expect(n).toBeGreaterThan(10);
+    expect(met.singed).toBeGreaterThan(40);
+    expect(met.saved).toBeGreaterThan(5);
+    expect(met.past).toBeGreaterThan(5);
+  });
+  it('hangs the same three hoops for everybody, in any order, on the screen, clear of the hand and the ring', () => {
+    const orders = new Set<string>();
+    for (let seed = 1; seed <= 25; seed++) {
+      const a = new Round(seed, 'lion', { endless: true }), b = new Round(seed, 'lion', { endless: true });
+      for (let i = 0; i < 6; i++) {
+        for (const r of [a, b]) while (r.phase !== 'aim') r.step();
+        const { x, edges, which } = a.column!;
+        expect(a.column).toEqual(b.column);
+        expect([...which].sort()).toEqual([0, 1, 2]);
+        which.forEach((w, k) => expect(edges[k + 1]! - edges[k]!).toBeCloseTo(2 * sizes[w]!, 6));
+        expect(edges[0]!).toBeGreaterThan(0.3);
+        expect(edges[3]!).toBeLessThan(7.9);
+        expect(x - a.board.tx).toBeGreaterThan(1.6);
+        expect(a.board.ox - x).toBeGreaterThan(1.5);
+        expect(a.board.panel).toBe(null);
+        expect(isFair(a.board)).toBe(true);
+        orders.add(which.join());
+        for (const r of [a, b]) {
+          const o = options(r, 7)[0];
+          r.launch(...pull(o ?? ({ vx: -6, vy: 9 } as Plan)));
+          while (r.phase === 'fly') r.step();
+        }
+      }
+    }
+    expect(orders.size).toBe(6);
+    // The smaller, the more it pays, and even the smallest lets the ball through
+    for (let i = 1; i < sizes.length; i++) expect([sizes[i]! < sizes[i - 1]!, pay[i]! > pay[i - 1]!]).toEqual([true, true]);
+    expect(Math.min(...sizes)).toBeGreaterThan(BALLS.find((b) => b.id === 'lion')!.radius * 1.5);
+  });
+  it('changes nothing by looking ahead, replays from a link in both modes, and no other ball has hoops', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('lion', mode, 43);
+      expect(w.stats.hoops).toBeGreaterThan(1);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    const a = new Round(9, 'lion', { endless: true }), b = new Round(9, 'lion', { endless: true });
+    for (let i = 0; i < 8; i++) {
+      for (const r of [a, b]) while (r.phase !== 'aim') r.step();
+      const p = options(a, 9)[0];
+      if (!p) break;
+      for (let k = 0; k < 5; k++) a.leapThrough(...pull({ ...p, vx: p.vx + k * 0.3 }));
+      for (const r of [a, b]) r.launch(...pull(p));
+      for (const r of [a, b]) while (r.phase === 'fly') r.step();
+      expect(a.score).toBe(b.score);
+      expect(a.column).toEqual(b.column);
+    }
+    expect(BALLS.filter((b) => b.hoops).map((b) => b.id)).toEqual(['lion']);
+    expect(whole('reed', 'time', 43).column).toBe(null);
   });
 });
 

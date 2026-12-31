@@ -323,6 +323,10 @@ const A_LOG = 0.4, A_CRACK = 0.15;
 const A_ROCKET = 1.5;
 /** What a keener puppy is worth to later throws, in plain shots, and one that sits a spot nearer an end of the lawn. Guesses about people. */
 const A_STEP = 2, AT_AN_END = 1;
+/** What the biggest shoal left in the sky is worth to later throws, as a share of what it would pay. */
+const A_SHOAL = 0.2;
+/** How often a throw aimed at each burning hoop gets through, widest first, and how often one aimed at an edge still goes in. Guesses about people. */
+const THREADS = [0.95, 0.8, 0.65], SINGED = 0.15;
 /** How much a better sky for the next bolt is worth next to points now. */
 const WAITS = 1.4;
 const skipPay = (ball: Ball, p: Plan): number => (ball.skims ? ball.skims.pay[Math.min(p.skips ?? 0, ball.skims.pay.length - 1)]! : 1);
@@ -333,7 +337,7 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p) * bangPay(p) * leapPay(p);
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p) * bangPay(p) * leapPay(p) * shoalPay(p) * hoopPay(p);
   // The guide shows which fireworks each arc would set off
   const bangPay = (p: Plan) => {
     if (!r.shells.length) return 1;
@@ -355,6 +359,17 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const leapPay = (p: Plan) => {
     const l = leaps.get(p);
     return l ? l.pay + A_STEP * (l.pup.keen - r.pup!.keen) + AT_AN_END * Math.abs(l.pup.at - (LAWN.spots - 1) / 2) : 1;
+  };
+  // The guide shows how many fish each arc flies through, and where the others would flee to
+  const shoalPay = (p: Plan) => {
+    const bite = r.dashAt(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE));
+    return bite ? bite.pay + A_SHOAL * r.ball.shoal![Math.max(...bite.fish)]! : 1;
+  };
+  // And which hoop it leads through
+  const hoopPay = (p: Plan) => {
+    if (!r.column) return 1;
+    const { which, times, hit } = r.leapThrough(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE));
+    return hit ? SINGED : which < 0 ? 1 : times * THREADS[which]!;
   };
   const moonPay = (p: Plan) => {
     const covered = r.moon ? cover(r.moon, p.crossed) : 0;

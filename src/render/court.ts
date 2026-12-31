@@ -13,7 +13,11 @@ import type { HarpString } from '../sim/strings.ts';
 import type { Star } from '../sim/stars.ts';
 import { TOUCH, type Storm } from '../sim/storm.ts';
 import { HOLE_REACH, type Hole, type Roll } from '../sim/table.ts';
+import type { Column } from '../sim/hoops.ts';
+import type { Dash } from '../sim/shoal.ts';
+import { Circus, type Aimed } from './circus.ts';
 import { Meadow, type Play } from './meadow.ts';
+import { Shoal } from './shoal.ts';
 import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize, type Rgb } from './shade.ts';
 import { THEMES, type Theme, type Tint } from './themes.ts';
 import { tsl } from './tsl.ts';
@@ -25,7 +29,7 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw', 'shark', 'lion'];
 /** What a planet can look like: two colours of cloud. Which one is up to where it hangs. */
 const WORLDS = [[[0.95, 0.5, 0.22], [1, 0.84, 0.6]], [[0.16, 0.5, 0.62], [0.72, 0.95, 0.88]], [[0.44, 0.26, 0.72], [1, 0.62, 0.72]], [[0.2, 0.34, 0.85], [0.82, 0.88, 1]]] as const;
 /** The three rings around it, nearest first. */
@@ -96,7 +100,11 @@ export class Court {
   /** The size to grow to, and how much of a wobble the last swish left in a pig. */
   private sizeTo = 1;
   private gulp = 0;
-  private readonly faces = { pig: new THREE.Group(), puffer: new THREE.Group(), puff: new THREE.Group(), satellite: new THREE.Group(), beaver: new THREE.Group() };
+  private readonly faces = { pig: new THREE.Group(), puffer: new THREE.Group(), puff: new THREE.Group(), satellite: new THREE.Group(), beaver: new THREE.Group(), shark: new THREE.Group(), lion: new THREE.Group() };
+  /** The shark's lower jaw and tail fin, and how far its mouth is open. */
+  private readonly jaw = new THREE.Group();
+  private readonly rudder = new THREE.Group();
+  private gape = 0;
   /** The way a satellite is heading. Its aerials trail behind. */
   private heading = 2.5;
   private gust = 0;
@@ -151,6 +159,9 @@ export class Court {
   private bangs = 0;
   /** The grass and the puppy on it, built the first time they are needed. */
   private meadow: Meadow | null = null;
+  /** The fish, and the burning hoops, built the first time they are needed. */
+  private shoal: Shoal | null = null;
+  private circus: Circus | null = null;
   /** The river under the rings and the logs in it, built the first time it is needed. */
   private river: ReturnType<Court['pourRiver']> | null = null;
   /** The planet and the rings around it, built the first time they are needed. */
@@ -304,7 +315,9 @@ export class Court {
           return max(smoothstep(0.05, 0.022, max(abs(F.x), max(F.y.sub(far), float(0.16).sub(F.y)))), smoothstep(0.075, 0.045, length(F.sub(vec2(0, far)))));
         })().mul(step(0, P.z)).mul(is(21)))
         // A paw print: one big pad and four toes
-        .add(smoothstep(0.03, -0.03, min(min(length(P.xy.add(vec2(0, 0.2)).mul(vec2(1, 1.25))).sub(0.27), length(vec2(abs(P.x).sub(0.15), P.y.sub(0.37)).mul(vec2(1.25, 0.9))).sub(0.125)), length(vec2(abs(P.x).sub(0.4), P.y.sub(0.13)).mul(vec2(1.25, 0.9))).sub(0.115))).mul(step(0, P.z)).mul(is(22)));
+        .add(smoothstep(0.03, -0.03, min(min(length(P.xy.add(vec2(0, 0.2)).mul(vec2(1, 1.25))).sub(0.27), length(vec2(abs(P.x).sub(0.15), P.y.sub(0.37)).mul(vec2(1.25, 0.9))).sub(0.125)), length(vec2(abs(P.x).sub(0.4), P.y.sub(0.13)).mul(vec2(1.25, 0.9))).sub(0.115))).mul(step(0, P.z)).mul(is(22)))
+        // A pale belly
+        .add(smoothstep(0.02, -0.16, P.y.add(P.x.mul(0.1))).mul(is(23)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -328,7 +341,7 @@ export class Court {
         return p;
       };
       const bead = new THREE.SphereGeometry(1, 16, 12), ear = new THREE.ConeGeometry(0.27, 0.5, 4), leg = new THREE.CylinderGeometry(0.17, 0.14, 0.36, 12);
-      const { pig, puffer, puff, satellite, beaver } = this.faces;
+      const { pig, puffer, puff, satellite, beaver, shark, lion } = this.faces;
       add(pig, new THREE.CylinderGeometry(0.34, 0.38, 0.34, 24), second, [0, -0.08, 1.02], [Math.PI / 2, 0, 0]);
       add(pig, new THREE.BoxGeometry(0.12, 0.05, 0.5), dark, [0, 0.99, 0]);
       add(puffer, new THREE.TorusGeometry(0.13, 0.055, 10, 24), main, [0, -0.1, 1.02]);
@@ -391,7 +404,54 @@ export class Court {
         add(beaver, bead, dark, [side * 0.4, 0.38, 0.84], [0, 0, 0], [0.1, 0.13, 0.08]);
         add(beaver, bead, fur, [side * 0.68, 0.74, 0.12], [0, 0, 0], [0.23, 0.23, 0.12]);
       }
-      for (const g of [pig, puffer, puff, satellite, beaver]) {
+      // A shark swims towards -x: a blunt nose, a row of teeth, and fins
+      const tooth = new THREE.ConeGeometry(0.075, 0.2, 4), blade = new THREE.ConeGeometry(0.42, 0.95, 16);
+      add(shark, bead, main, [-0.62, 0.12, 0], [0, 0, 0.1], [0.82, 0.62, 0.72]);
+      add(shark, bead, second, [-0.5, -0.14, 0], [0, 0, 0.05], [0.72, 0.5, 0.7]);
+      add(shark, bead, dark, [-0.82, -0.2, 0], [0, 0, 0.12], [0.5, 0.2, 0.6]);
+      add(shark, bead, main, [0.95, 0.04, 0], [0, 0, -0.06], [0.8, 0.42, 0.36]);
+      add(shark, blade, main, [0.12, 1.2, 0], [0, 0, -0.5], [1, 1, 0.22]);
+      add(this.rudder, blade, main, [0.36, 0.46, 0], [0, 0, -0.72], [0.62, 1.05, 0.2]);
+      add(this.rudder, blade, main, [0.24, -0.34, 0], [0, 0, Math.PI + 0.8], [0.56, 0.75, 0.2]);
+      this.rudder.position.set(1.62, 0.06, 0);
+      add(this.jaw, bead, second, [-0.36, -0.1, 0], [0, 0, 0], [0.52, 0.15, 0.52]);
+      this.jaw.position.set(-0.36, -0.3, 0);
+      shark.add(this.rudder, this.jaw);
+      for (const side of [-1, 1]) {
+        add(shark, blade, main, [0.05, -0.55, side * 0.95], [side * 1.05, 0, -0.55], [0.7, 0.85, 0.2]);
+        add(shark, bead, dark, [-0.74, 0.27, side * 0.6], [0, 0, 0], [0.12, 0.13, 0.08]);
+        add(shark, bead, white, [-0.78, 0.32, side * 0.665], [0, 0, 0], [0.035, 0.04, 0.02]);
+        for (let i = 0; i < 4; i++) {
+          const a = 0.35 + i * 0.36, x = -Math.cos(a) * 0.5, z = side * Math.sin(a) * 0.56;
+          add(shark, tooth, white, [-0.8 + x * 0.9, -0.16, z], [Math.PI, 0, 0]);
+          add(this.jaw, tooth, white, [-0.4 + x * 0.86, 0.05, z * 0.86]);
+        }
+      }
+      // A lion: a mane of thick locks, a broad muzzle, round ears and a tail with a tuft
+      {
+        const mane = new THREE.SphereGeometry(1, 130, 22).rotateX(Math.PI / 2), at = mane.getAttribute('position');
+        for (let i = 0; i < at.count; i++) {
+          // Locks that curl a little, longer below the chin
+          const x = at.getX(i), y = at.getY(i), r = Math.hypot(x, y), a = Math.atan2(y, x) + r * 0.35, long = 1 + r * r * (0.2 * Math.abs(Math.sin(a * 6.5)) - 0.05 * Math.sin(a * 3) - 0.1 * Math.min(0, y));
+          at.setXYZ(i, x * long, y * long, at.getZ(i));
+        }
+        mane.computeVertexNormals();
+        add(lion, mane, second, [0, -0.02, -0.3], [0, 0, 0], [1.42, 1.42, 0.78]);
+        const cream = shaded(vec3(0.95, 0.74, 0.45));
+        add(lion, bead, main, [0, 0.14, 0.86], [0, 0, 0], [0.2, 0.36, 0.24]);
+        add(lion, bead, dark, [0, -0.04, 1.15], [0, 0, 0], [0.19, 0.12, 0.09]);
+        add(lion, bead, cream, [0, -0.52, 0.82], [0, 0, 0], [0.2, 0.17, 0.2]);
+        add(lion, new THREE.CylinderGeometry(0.07, 0.07, 1.3, 8), main, [1.2, -0.62, -0.9], [0, 0, -1.15]);
+        add(lion, bead, second, [1.86, -0.3, -0.9], [0, 0, -0.7], [0.2, 0.32, 0.2]);
+        for (const side of [-1, 1]) {
+          add(lion, bead, cream, [side * 0.2, -0.24, 0.96], [0, 0, 0], [0.27, 0.22, 0.2]);
+          add(lion, bead, dark, [side * 0.4, 0.27, 0.87], [0, 0, 0], [0.13, 0.18, 0.09]);
+          add(lion, bead, white, [side * 0.4 - 0.04, 0.35, 0.95], [0, 0, 0], [0.042, 0.048, 0.02]);
+          add(lion, bead, main, [side * 0.76, 0.88, 0.36], [0, 0, 0], [0.33, 0.33, 0.16]);
+          add(lion, bead, cream, [side * 0.75, 0.85, 0.48], [0, 0, 0], [0.19, 0.19, 0.08]);
+        }
+      }
+      for (const g of [pig, puffer, puff, satellite, beaver, shark, lion]) {
         g.visible = false;
         this.orb.add(g);
       }
@@ -534,6 +594,10 @@ export class Court {
     if (this.world) this.world.all.visible = false;
     if (b.leaps && !this.meadow) this.meadow = new Meadow(this.scene, this.tints);
     this.meadow?.hide();
+    if (b.shoal && !this.shoal) this.shoal = new Shoal(this.scene, b.shoal.length - 1);
+    this.shoal?.hide();
+    if (b.hoops && !this.circus) this.circus = new Circus(this.scene, this.tints, b.hoops);
+    this.circus?.hide();
     if (b.logs && !this.river) this.river = this.pourRiver();
     if (this.river) this.river.sheet.visible = false;
     if (b.current && !this.storm) this.storm = this.brew();
@@ -1055,6 +1119,33 @@ export class Court {
     if (far > 3) for (let i = -2; i < 3; i++) this.burst(at.x + i * 0.7, RIVER.level + 0.2, 7, 2.6, i % 2 ? 4 : 0);
     return at;
   }
+  drawShoal(fish: readonly number[] | null, aimed: Dash | null, calm: boolean, dt: number): void {
+    this.shoal?.draw(fish, aimed, (x, y, size, alpha, kind) => this.sprite(x, y, size, alpha, kind), calm, dt);
+  }
+  /** The shark flies past. Every fish it hits leaves a splash of light. */
+  scare(dash: Dash, x: number, y: number): void {
+    this.shoal?.pass(dash, y);
+    if (dash.hit) this.burst(x, y, 8 + dash.hit * 12, 1.8 + dash.hit * 0.6, dash.hit > 2 ? 4 : 0);
+  }
+  /** Where the fish go once the shot is over. back is null after a miss: then they return. */
+  settle(dash: Dash | null, back: readonly number[]): void {
+    if (dash) this.shoal?.settle(dash, back);
+    else this.shoal?.calm();
+  }
+  drawHoops(column: Column | null, aimed: Aimed | null, calm: boolean, dt: number): void {
+    this.circus?.draw(column, aimed, calm, dt);
+  }
+  /** Through a burning hoop: 0 is the widest. */
+  leapt(which: number, x: number, y: number): void {
+    this.circus?.through(which);
+    this.burst(x, y, 16 + which * 16, 2.2 + which * 0.9, which === 1 ? 4 : 0);
+    this.setHot(true);
+  }
+  /** It hit the edge of one. */
+  singe(x: number, y: number, vx: number, vy: number, speed: number): void {
+    this.circus?.hit(-vx * 0.012, -vy * 0.012);
+    this.burst(x, y, 16 + Math.round(speed * 2), 1.5 + speed * 0.2);
+  }
   /** A river between two banks at the lower left, and the logs that float in it. All on one sheet. */
   private pourRiver() {
     const W = 10.4, H = 2.9, X = -2.4, Y = -0.85, { logs, level } = RIVER, R = 0.17;
@@ -1482,7 +1573,7 @@ export class Court {
     this.ballSize = this.exact || this.ballSize > this.sizeTo ? this.sizeTo : this.ballSize + (this.sizeTo - this.ballSize) * Math.min(1, dt * 9);
     this.gulp *= Math.exp(-dt * 6);
     if (flying) {
-      this.spin += vx * dt * 0.9;
+      if (!this.faces.shark.visible && !this.faces.lion.visible) this.spin += vx * dt * 0.9;
       // Fill the gaps when the ball covers a lot of ground between two frames
       const last = this.trail[this.trail.length - 1], gaps = last ? Math.min(4, Math.floor(Math.hypot(x - last.x, y - last.y) / 0.3)) : 0;
       for (let i = 1; last && i <= gaps; i++) this.trail.push({ x: last.x + ((x - last.x) * i) / (gaps + 1), y: last.y + ((y - last.y) * i) / (gaps + 1) });
@@ -1506,6 +1597,16 @@ export class Court {
       if (!flying) this.heading += (2.5 - this.heading) * Math.min(1, dt * 10);
       else if (a && c && a.x !== c.x) this.heading = Math.atan2(c.y - a.y, c.x - a.x);
       this.orb.rotation.set(this.spin * 0.7, 0, this.heading, 'ZYX');
+    } else if (this.faces.shark.visible || this.faces.lion.visible) {
+      // Both look where they are going. The shark opens its mouth for the fish
+      const [a, c] = this.trail.slice(-2), shark = this.faces.shark.visible, t = time.value, to = flying && a && c && a.x > c.x ? Math.atan2(a.y - c.y, a.x - c.x) : flying ? this.spin : 0;
+      this.spin += (to - this.spin) * Math.min(1, dt * (flying ? 16 : 10));
+      const near = shark && flying && x < 10.6 && x > 7.8 ? 1 : 0;
+      this.gape += (near - this.gape) * Math.min(1, dt * (near ? 9 : 24));
+      this.jaw.rotation.z = 0.06 + this.gape * 0.62;
+      this.rudder.rotation.y = Math.sin(t * (flying ? 26 : 5)) * (flying ? 0.5 : 0.32);
+      if (shark) this.orb.rotation.set(Math.sin(t * 2.1) * 0.05, 0.42 + Math.sin(t * (flying ? 26 : 5) + 1.4) * 0.06, this.spin + (flying ? 0 : Math.sin(t * 1.6) * 0.05), 'ZYX');
+      else this.orb.rotation.set(0.08, flying ? -0.62 : -0.42 + Math.sin(t * 0.9) * 0.1, flying ? this.spin * 0.8 : Math.sin(t * 1.3) * 0.05, 'ZXY');
     } else if (this.upright) this.orb.rotation.set(0.12, -0.5, this.spin, 'ZXY');
     else this.orb.rotation.set(0.45, 0.5, this.spin, 'ZXY');
     const heat = 1 + Math.min(streak, 6) * 0.35, wide = this.ballSize / 0.3;

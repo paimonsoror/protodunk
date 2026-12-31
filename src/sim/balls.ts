@@ -1,8 +1,9 @@
 import { MAX_STRINGS } from './constants.ts';
+import type { Hoops } from './hoops.ts';
 import type { Flyby } from './planet.ts';
 import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw' | 'shark' | 'lion';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -71,6 +72,10 @@ export interface BallTraits {
   readonly shells?: readonly number[];
   /** A puppy leaps for every ball that goes in. What a leap pays, by how many spots it is long. */
   readonly leaps?: readonly number[];
+  /** Fish swim half way to the ring and flee from the ball. What a shot is multiplied by when it flies through none, one, two and so on. */
+  readonly shoal?: readonly number[];
+  /** Burning hoops hang on the way. The smaller the one it flies through, the more the shot pays. */
+  readonly hoops?: Hoops;
   /** Freezes every string it crosses. A frozen one is smashed instead, is gone, and multiplies the shot by this. */
   readonly frosts?: number;
   /** Every string crossed moves the moon a step towards the sun. What covering its edge pays, and all of it after a leap of no steps, one, two and so on. */
@@ -304,6 +309,10 @@ export const BALLS: readonly Ball[] = [
     "Drops logs below the ring. Joined logs pay up to ×18", "Hit a log and it cracks. Hit it again and it breaks", { noString: true, logs: [1, 1, 3, 5, 8, 12, 18] }),
   ball("Puppy", "Weavers", "prototype", [4, 0], ["#d63a2a", "#fff0d6", "paw", 0.12],
     "A puppy leaps for the ball. The longer the leap, the more", "Drop it out of reach and the puppy calms down again", { noString: true, leaps: [1, 2, 4, 10, 20, 50] }),
+  ball("Shark", "Weavers", "prototype", [6, 0], ["#7d8fa3", "#eef4f8", "shark", 0.12],
+    "Fish flee from it. Each one it hits doubles the shot", "A big bite scatters the shoal, so herd it again", { noString: true, shoal: [1, 2, 4, 8, 16, 32] }),
+  ball("Lion", "Weavers", "prototype", [4, 3], ["#d98a2c", "#74290d", "lion", 0.05],
+    "Leaps through burning hoops. The smallest pays ×8", "Clip a hoop and it knocks you off your line", { radius: 0.2, hoops: { sizes: [0.7, 0.53, 0.44], pay: [2, 4, 8] } }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],
