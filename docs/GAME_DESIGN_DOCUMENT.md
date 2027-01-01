@@ -165,6 +165,8 @@ There are 90 balls so far. The goal was about 60 unlockable balls, each with its
 
 ## Unlock ladder (proposed, not built)
 
+On hold: every ball stays open while new ones are still being added (decision 108).
+
 Every ball but Reed starts locked. A score in 75 seconds with one ball unlocks the next. The order runs from balls you can throw at once to balls that need a plan.
 
 | | Ball | Unlocks at |
