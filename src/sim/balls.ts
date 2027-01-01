@@ -3,7 +3,7 @@ import type { Hoops } from './hoops.ts';
 import type { Flyby } from './planet.ts';
 import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw' | 'shark' | 'lion' | 'hand';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw' | 'shark' | 'lion' | 'hand' | 'racer';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -82,6 +82,8 @@ export interface BallTraits {
   readonly claps?: readonly number[];
   /** How many of those balls, oldest first, a miss sends home. */
   readonly sulk?: number;
+  /** Five racers leave the hand with it and fly to the same ring. What a shot is multiplied by when it gets there before none of them, one, two and so on. */
+  readonly races?: readonly number[];
   /** Freezes every string it crosses. A frozen one is smashed instead, is gone, and multiplies the shot by this. */
   readonly frosts?: number;
   /** Every string crossed moves the moon a step towards the sun. What covering its edge pays, and all of it after a leap of no steps, one, two and so on. */
@@ -319,6 +321,8 @@ export const BALLS: readonly Ball[] = [
     "Fish flee from it. Each one it hits doubles the shot", "A big bite scatters the shoal, so herd it again", { noString: true, shoal: [1, 2, 4, 8, 16, 32] }),
   ball("Lion", "Weavers", "prototype", [4, 3], ["#d98a2c", "#74290d", "lion", 0.05],
     "Leaps through burning hoops. The smallest pays ×8", "Clip a hoop and it knocks you off your line", { radius: 0.2, hoops: { sizes: [0.7, 0.53, 0.44], pay: [2, 4, 8] } }),
+  ball("Racer", "Weavers", "prototype", [4, 0], ["#d8121e", "#f4f5f8", "racer", 0.06],
+    "Five rivals race you to the ring. Beat them all for ×15", "To win you must fly flat, and the ring looks narrow then", { radius: 0.18, noString: true, streakStep: 2, races: [2, 3, 4, 6, 9, 15] }),
   ball("Seesaw", "Weavers", "prototype", [7, 0], ["#ff6b5a", "#fff0d6", "halves", 0.12],
     "Slam one end. Each ball that flies off doubles the shot", "Land near the middle and only the light ones fly", { noString: true, launches: [1, 2, 4, 8, 16, 32] }),
   ball("High five", "Weavers", "prototype", [20, 0], ["#ffcf3f", "#3b2a86", "hand", 0.25],

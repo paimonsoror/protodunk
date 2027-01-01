@@ -339,7 +339,7 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p) * bangPay(p) * leapPay(p) * shoalPay(p) * hoopPay(p) * clapPay(p) * seesawPay(p);
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p) * bangPay(p) * leapPay(p) * shoalPay(p) * hoopPay(p) * clapPay(p) * seesawPay(p) * racePay(p);
   // The guide shows which fireworks each arc would set off
   const bangPay = (p: Plan) => {
     if (!r.shells.length) return 1;
@@ -380,6 +380,8 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
     const s = r.tips(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE)), heavy = (balls: readonly number[]) => Math.max(balls[0]! + balls[1]! + balls[2]!, balls[3]! + balls[4]! + balls[5]!);
     return s ? s.pay + A_LOAD * (heavy(s.balls) - heavy(r.piles)) : 1;
   };
+  // The guide shows the place each arc would take in the race
+  const racePay = (p: Plan) => r.racing(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE))?.times ?? 1;
   const moonPay = (p: Plan) => {
     const covered = r.moon ? cover(r.moon, p.crossed) : 0;
     return covered === 2 ? r.ball.eclipse!.leap[p.crossed]! : covered ? r.ball.eclipse!.edge : 1;

@@ -4,7 +4,7 @@ import type { Stage } from '../render/stage.ts';
 import { THEMES } from '../render/themes.ts';
 import { BALLS } from '../sim/balls.ts';
 import { bounceOffPanel } from '../sim/panel.ts';
-import { BRAVE_BONUS, AIM_SCALE, EDGES, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
+import { BRAVE_BONUS, AIM_SCALE, EDGES, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
 import { marks, type Mark } from '../sim/marks.ts';
 import { cover } from '../sim/eclipse.ts';
 import type { Lay } from '../sim/dam.ts';
@@ -22,6 +22,7 @@ import { canShare, encode, Replay, toChallenge, type Challenge } from '../sim/re
 import { Rng } from '../sim/rng.ts';
 import { ALL_IN, BRIGHTEST, RIPPLE, Round, type Meeting, type Mode, type SimEvent } from '../sim/round.ts';
 import { leanOf, SEESAW, slam, type Slam } from '../sim/seesaw.ts';
+import { photo, PLACES, RACERS } from '../sim/race.ts';
 import { isPast, type Roll } from '../sim/table.ts';
 import type { Ui } from '../ui/ui.ts';
 import { log } from './log.ts';
@@ -69,6 +70,7 @@ const HINTS = {
   embers: 'A hoop that burns low leads past the ring',
   claps: 'Your old shots fly again. Meet their hands in the air',
   seesaw: 'Slam one end to launch the other',
+  race: 'Fly under a rival to beat it to the ring',
   planet: 'Skim past the planet. Closer pays more, but do not hit it',
   higher: 'The cloud needs a string too. Throw higher',
   lower: 'The mast needs a string too. Throw lower',
@@ -78,7 +80,7 @@ const HINTS = {
 /** A bolt only counts as within reach if the arc for it has at least this much room in the ring. */
 const EASY_ROOM = 0.2;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers', 'claps', 'seesaw'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers', 'claps', 'seesaw', 'race'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -137,6 +139,9 @@ export class Game {
   private spots: { board: number; strings: readonly unknown[]; at: readonly Meeting[] } = { board: -1, strings: [], at: [] };
   private met: readonly Meeting[] | null = null;
   private flown = -1;
+  /** Racer: how the aimed or flying shot would do, and whether time has slowed down for it. */
+  private lane: ReturnType<Round['racing']> = null;
+  private photographed = false;
   /** The puppy as the player last saw it sit. While a ball falls the grass still shows what it paid before. */
   private sits: Pup | null = null;
   /** What the aimed shot would do on the seesaw. */
@@ -419,6 +424,7 @@ export class Game {
     this.jump = pull && r.phase === 'aim' && r.column ? r.leapThrough(pull.x, pull.y) : null;
     court.drawHoops(over ? null : r.column, this.jump, this.waysOn().map((n) => Math.max(0, Math.min(1, (n - 1) / 6))), this.stage.calm, still);
     if (r.ball.claps) this.meetAgain(pull, over, still);
+    if (r.ball.races) this.drawRace(pull, over, still);
     court.drawPlanet(over ? null : (r.board.planet ?? null), this.dare, still);
     const band = r.ball.bands && ahead ? r.band(ahead.top) : -1;
     court.drawBands(r.ball.bands && !over ? r.glow : null, r.bandEdges, BRIGHTEST, band, still);
@@ -458,8 +464,37 @@ export class Game {
       this.flown = -1;
       this.met = pull ? r.meets(pull.x, pull.y) : null;
       if (spots.board !== r.boardIndex || spots.strings !== r.strings) this.spots = { board: r.boardIndex, strings: r.strings, at: r.meetingSpots() };
-    } else this.flown = r.phase === 'fly' ? r.flightTicks + this.behind / STEP : this.flown + still * HZ * (this.slowFor > 0 ? 0.3 : 1);
+    } else this.flyOn(still);
     this.stage.court.drawHands(over ? null : { strings: r.strings, echoes: r.echoes, spots: this.spots.at, met: this.met, step: this.flown }, this.stage.calm, still);
+  }
+
+  /** Whatever left the hand with the ball flies on when the ball has landed. */
+  private flyOn(still: number): void {
+    const { round: r } = this;
+    this.flown = r.phase === 'fly' ? r.flightTicks + this.behind / STEP : this.flown + still * HZ * (this.slowFor > 0 ? 0.3 : 1);
+  }
+  /** The racers, and the place the shot would take. How the one in the air will do was known when it left. */
+  private drawRace(pull: Pull | null, over: boolean, still: number): void {
+    const { round: r, flown: was, lane } = this, { court, calm } = this.stage;
+    if (r.phase === 'aim') {
+      this.flown = -1;
+      this.lane = pull ? r.racing(pull.x, pull.y) : null;
+    } else {
+      this.flyOn(still);
+      r.racers.forEach((q, i) => {
+        if (was >= q.steps || this.flown < q.steps) return;
+        // The player's own ball may have been here before it
+        const place = i + 1 + (r.finish && r.finish.place <= i + 1 ? 1 : 0);
+        court.cross(r.board.tx, r.board.ty, place, false, false, calm);
+        if (this.mode === 'play') this.audio.passes(i);
+      });
+      // Neck and neck for the win: time slows down just before the line, whether it goes in or not
+      if (lane && photo(lane) && lane.near && !calm && !this.photographed && r.phase === 'fly' && !r.rattled && this.flown > lane.steps - 15) {
+        this.photographed = true;
+        this.slowFor = 0.5;
+      }
+    }
+    court.drawRace(over ? null : { board: r.board, racers: r.racers, place: this.lane?.place ?? 0, step: this.flown, size: r.ball.radius }, calm, still);
   }
 
   /** The ways through the burning hoops and on into the ring, for a throw let go now. A turning ring changes them all the time. */
@@ -495,6 +530,10 @@ export class Game {
     } else if (r.ball.launches && live) {
       const balls = this.lying, lean = leanOf(balls);
       this.ui.signs(balls.map((_, i) => slam(balls, i, r.ball.launches!).pay), this.blow?.place, 16, (i) => this.stage.toScreen(i + 0.5 + (i === 2 ? -0.1 : i === 3 ? 0.1 : 0), SEESAW.level + lean * (i + 0.5 - SEESAW.x) - 0.52));
+    } else if (r.racers.length && live && r.phase === 'aim') {
+      // Under the top of the fastest lane, because the way to win leads below it
+      const q = r.racers[0]!, top = q.vy / GRAVITY;
+      this.ui.signs([r.ball.races![RACERS]!], this.lane?.place === 1 ? 0 : -1, 15, () => this.stage.toScreen(r.board.ox + q.vx * top, q.top - 0.42));
     } else this.ui.signs(null);
     if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
     if (r.ball.straight) court.drawEdges(EDGES, 0.5);
@@ -554,6 +593,9 @@ export class Game {
       // Below the ball, and below any ball of an earlier shot that waits there
       const under = r.phase === 'aim' ? r.strings.filter((h) => Math.abs(h.points[0]! - x) < 1.5 && h.points[1]! < y && h.points[1]! > y - 1.4).map((h) => h.points[1]!) : [];
       this.ui.tag(n ? `${n} ${n === 1 ? 'clap' : 'claps'} ×${r.ball.claps[n]}` : 'Meets nobody', this.stage.toScreen(x, Math.max(0.35, Math.min(y, ...under) - r.ball.radius - 0.55)), n ? 0.9 + n * 0.09 : 0.85, n ? '' : 'warn');
+    } else if (r.racers.length && live && r.phase === 'aim' && this.lane) {
+      const { place, times } = this.lane;
+      this.ui.tag(`${PLACES[place - 1]} ×${times}`, this.stage.toScreen(x, y - 1.2), 1.3 - place * 0.08);
     } else if (this.jump?.hit && live) {
       this.ui.tag('Hits the hoop', this.stage.toScreen(this.jump.hit.x + 1.35, this.jump.hit.y), 0.85, 'warn');
     } else if (this.hop && live) {
@@ -757,6 +799,7 @@ export class Game {
         else if (round.fish.length) this.hint('shoal');
         else if (round.echoes.length) this.hint('claps');
         else if (round.ball.launches) this.hint('seesaw');
+        else if (round.racers.length) this.hint('race');
         else if (round.column) this.hint(this.saved.hints.includes('hoops') && !round.board.spin && this.waysOn().some((n) => n < FEW_WAYS) ? 'embers' : 'hoops');
         else if (round.board.planet) this.hint('planet');
         else if (round.moon && round.strings.length) this.hint('moon');
@@ -779,6 +822,12 @@ export class Game {
         if (this.saved.hints.includes('cross')) this.hint('arc');
         break;
       case 'launch':
+        if (round.ball.races) {
+          const { x, y } = round.throws[round.throws.length - 1]!;
+          this.lane = round.racing(x, y);
+          this.photographed = false;
+          if (live) audio.away();
+        }
         this.slamAt = round.ball.tap === 'slam' ? (slamMoment(round)?.at ?? null) : null;
         court.burst(round.body.x, round.body.y, e.fast ? 26 : 6, e.fast ? 3.6 : 1.4);
         court.setHot(e.fast || !!round.ball.rush);
@@ -999,9 +1048,11 @@ export class Game {
           if (e.saved && e.points) audio.coin(Math.min(1, (round.ball.radius - 0.26) * 3));
           // Below the ring while more of a volley is on its way or fireworks go off, so the words never cover them
           const low = (round.volley.some((v) => v.state === 'fly') || (!!round.ball.shells && e.trick > round.ball.shells[2]!)) && e.y > 3;
+          // The rivals come in from above and fall on to the left, so after a race the words stand below on the right
+          const raced = round.finish && e.y > 2.6 ? 2.7 : 0;
           // The puppy still has to catch it
           if (round.leaping || round.dropping) this.owed = e;
-          else this.ui.score(round, e, e.points || e.saved || round.ball.brim || round.ball.bands ? stage.toScreen(e.x, low ? e.y - 1.3 : e.y + 1.3) : null);
+          else this.ui.score(round, e, e.points || e.saved || round.ball.brim || round.ball.bands ? stage.toScreen(e.x + raced, low || raced ? e.y - 1.3 : e.y + 1.3) : null);
           if (e.threaded) this.finishHint('knot');
           if (round.clapped.length > 1) this.finishHint('claps');
           if (e.high || e.fast) this.finishHint('arc');
@@ -1087,6 +1138,19 @@ export class Game {
         this.owed = null;
         buzz(n > 3 ? [40, 30, 24, 24, 24, 24, 60] : 16 + n * 10);
         if (n > 2) this.finishHint('seesaw');
+        break;
+      }
+      case 'finish': {
+        const { place, ahead, behind } = e.finish, close = photo(e.finish);
+        court.cross(e.x, e.y, place, true, close, stage.calm);
+        if (place === 1) stage.kick(-0.05, -0.16);
+        if (live) {
+          if (close) audio.shutter();
+          if (place < 3) audio.podium(place);
+          log('finish', { place, ...(ahead && { ahead: Math.round((ahead / HZ) * 1000) }), ...(behind && { behind: Math.round((behind / HZ) * 1000) }) });
+        }
+        buzz(place === 1 ? [20, 30, 30, 30, 90] : 26 - place * 3);
+        if (place < 3) this.finishHint('race');
         break;
       }
       case 'log': {

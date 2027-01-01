@@ -18,6 +18,7 @@ import type { Column } from '../sim/hoops.ts';
 import type { Dash } from '../sim/shoal.ts';
 import { Circus, type Aimed } from './circus.ts';
 import { Hands, type Company } from './hands.ts';
+import { Racetrack, type Race } from './racetrack.ts';
 import { Meadow, type Play } from './meadow.ts';
 import { Playground, type Load } from './playground.ts';
 import { Shoal } from './shoal.ts';
@@ -32,7 +33,7 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw', 'shark', 'lion', 'hand'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw', 'shark', 'lion', 'hand', 'racer'];
 /** What a planet can look like: two colours of cloud. Which one is up to where it hangs. */
 const WORLDS = [[[0.95, 0.5, 0.22], [1, 0.84, 0.6]], [[0.16, 0.5, 0.62], [0.72, 0.95, 0.88]], [[0.44, 0.26, 0.72], [1, 0.62, 0.72]], [[0.2, 0.34, 0.85], [0.82, 0.88, 1]]] as const;
 /** The three rings around it, nearest first. */
@@ -170,6 +171,8 @@ export class Court {
   private circus: Circus | null = null;
   /** The balls of earlier shots, built the first time they are needed. */
   private hands: Hands | null = null;
+  /** The lanes, the racers and the tape, built the first time they are needed. */
+  private track: Racetrack | null = null;
   /** The river under the rings and the logs in it, built the first time it is needed. */
   private river: ReturnType<Court['pourRiver']> | null = null;
   /** The planet and the rings around it, built the first time they are needed. */
@@ -327,7 +330,9 @@ export class Court {
         // A pale belly
         .add(smoothstep(0.02, -0.16, P.y.add(P.x.mul(0.1))).mul(is(23)))
         // An open hand
-        .add(smoothstep(0.04, -0.03, handShape(P.xy.mul(1.12))).mul(step(0, P.z)).mul(is(25)));
+        .add(smoothstep(0.04, -0.03, handShape(P.xy.mul(1.12))).mul(step(0, P.z)).mul(is(25)))
+        // The number one
+        .add(smoothstep(0.15, 0.1, min(stroke(P, 0.06, 0.46, 0.06, -0.46), stroke(P, 0.06, 0.46, -0.24, 0.2))).mul(step(0, P.z)).mul(is(26)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -592,7 +597,7 @@ export class Court {
     this.ballSize = this.sizeTo = b.radius;
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
     this.flat = b.look.pattern === 'stone';
-    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow' || b.look.pattern === 'sparkler' || b.look.pattern === 'paw' || b.look.pattern === 'hand';
+    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow' || b.look.pattern === 'sparkler' || b.look.pattern === 'paw' || b.look.pattern === 'hand' || b.look.pattern === 'racer';
     if (b.stars && !this.lights.length) this.lights = Array.from({ length: 3 }, () => this.light());
     for (const l of this.lights) [l.mesh.visible, l.star, l.show.value.w] = [false, null, 0];
     if (b.shells && !this.show) this.show = this.rig();
@@ -612,6 +617,8 @@ export class Court {
     this.circus?.hide();
     if (b.claps && !this.hands) this.hands = new Hands(this.scene, b.maxStrings, b.radius);
     this.hands?.hide();
+    if (b.races && !this.track) this.track = new Racetrack(this.scene);
+    this.track?.hide();
     if (b.logs && !this.river) this.river = this.pourRiver();
     if (this.river) this.river.sheet.visible = false;
     if (b.current && !this.storm) this.storm = this.brew();
@@ -1178,6 +1185,20 @@ export class Court {
     this.hands?.clap(id, x, y);
     this.burst(x, y, 8 + count * 3, 2.2 + count * 0.5);
     if (all && !calm) Object.assign(this.flash, { x, y, age: 0 });
+  }
+  drawRace(race: Race | null, calm: boolean, dt: number): void {
+    this.track?.draw(race, calm, dt);
+  }
+  /** Somebody flies through the ring. The first one tears the tape. */
+  cross(x: number, y: number, place: number, player: boolean, photo: boolean, calm: boolean): void {
+    if (place === 1) this.track?.tear(player);
+    if (photo && !calm) Object.assign(this.flash, { x, y, age: 0 });
+    if (!player) this.burst(x, y, place === 1 ? 12 : 5, 1.8, 1);
+    else if (place === 1) {
+      this.ringOut(1.9);
+      this.burst(x, y, 60, 6, 4);
+      this.burst(x, y, 30, 3.2);
+    } else if (place === 2) this.burst(x, y, 20, 3.4, 4);
   }
   /** The oldest echo goes home: its string comes apart softly. */
   hush(strings: readonly HarpString[]): void {

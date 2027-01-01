@@ -294,6 +294,27 @@ export class Audio {
     for (let i = 0; i < 26; i++) this.air(1100 + Math.random() * 1100, 900 + Math.random() * 500, 0.05, 0.16 * (1 - i / 34), wait + 0.14 + i * 0.045 + Math.random() * 0.05);
     [523, 659, 784, 1047, 1319].forEach((f, i) => this.ring(f, 1.6, 0.08, [[1, 1], [2.005, 0.35]], wait + 0.12 + i * 0.06));
   }
+  /** Six balls leave at once: a rush of air for each, one on top of the other. */
+  away(): void {
+    for (let i = 0; i < 6; i++) this.air(420 + i * 150, 1500 + i * 330, 0.22, 0.075, i * 0.018);
+    this.ring(880, 0.16, 0.08, [[1, 1], [2, 0.3]]);
+  }
+  /** A racer flies through the ring: a zip, lower for each one that comes later. */
+  passes(which: number): void {
+    this.air(3100 - which * 320, 900, 0.1, 0.07);
+    this.ring([784, 698, 587, 523, 440][which] ?? 440, 0.2, 0.07, [[1, 1], [2.01, 0.25]]);
+  }
+  /** The camera on the finish line. */
+  shutter(): void {
+    this.air(5600, 3400, 0.022, 0.3);
+    this.air(4200, 2300, 0.03, 0.26, 0.075);
+  }
+  /** First gets a fanfare and a cheer, second two bright notes. */
+  podium(place: number): void {
+    if (place > 1) return [587, 784].forEach((f, i) => this.ring(f, 0.9, 0.09, [[1, 1], [2.005, 0.35]], 0.04 + i * 0.1));
+    for (let i = 0; i < 24; i++) this.air(1100 + Math.random() * 1100, 900 + Math.random() * 500, 0.05, 0.13 * (1 - i / 32), 0.1 + i * 0.045 + Math.random() * 0.05);
+    [[523, 0], [523, 0.11], [523, 0.22], [784, 0.34], [1047, 0.5]].forEach(([f, at]) => this.ring(f!, f === 523 ? 0.35 : 1.5, 0.11, [[1, 1], [2.005, 0.5], [3.01, 0.3], [4.02, 0.12]], at));
+  }
   /** One of the earlier shots goes home. */
   hush(): void {
     this.ring(330, 0.5, 0.07, [[1, 1], [2.01, 0.25]], 0.1);

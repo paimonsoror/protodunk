@@ -23,6 +23,7 @@ import { cover, newMoon, type Moon } from './eclipse.ts';
 import { drift, fallTo } from './fall.ts';
 import { ENDS, leanOf, onBoard, seatAt, SEESAW_START, slam as slamOn, type Slam } from './seesaw.ts';
 import { echoAt, opening, SWING, type Echo } from './echo.ts';
+import { finish, makeRacers, track, type Finish, type Racer } from './race.ts';
 import { clank, hoopAt, makeColumn, roomy, type Column } from './hoops.ts';
 import { findStars, type Star } from './stars.ts';
 import { conduct, makeStorm, sides, strikePay, wire, type Charge, type Storm } from './storm.ts';
@@ -46,6 +47,7 @@ export type SimEvent =
   | { type: 'clap'; x: number; y: number; id: number; count: number; times: number }
   | { type: 'hush'; gone: readonly HarpString[] }
   | { type: 'seesaw'; x: number; y: number; slam: Slam; before: readonly number[] }
+  | { type: 'finish'; x: number; y: number; finish: Finish }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'tap'; x: number; y: number }
   | { type: 'pop'; x: number; y: number }
@@ -117,6 +119,8 @@ export interface RoundStats {
   claps: number;
   /** The most balls one shot threw off the seesaw. */
   launched: number;
+  /** Races won. */
+  wins: number;
   /** The most logs joined up by one shot. */
   dam: number;
   /** The most fireworks one shot has set off. */
@@ -228,7 +232,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shoal: 0, hoops: 0, smallest: 0, claps: 0, launched: 0, shattered: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shoal: 0, hoops: 0, smallest: 0, claps: 0, launched: 0, wins: 0, shattered: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -342,6 +346,9 @@ export class Round {
   /** The balls that made the strings in the sky, which fly again with every throw, and those this throw has met. */
   echoes: readonly Echo[] = [];
   clapped: number[] = [];
+  /** The balls that race this one to the ring, the fastest first, and how the last race ended. */
+  racers: readonly Racer[] = [];
+  finish: Finish | null = null;
   /** How the ball in the air was thrown. */
   sent: { vx: number; vy: number } | null = null;
 
@@ -448,6 +455,7 @@ export class Round {
     this.jumped = -1;
     this.singed = false;
     this.clapped = [];
+    this.finish = null;
     this.sent = { vx: this.body.vx, vy: this.body.vy };
     this.crossedNow = [];
     this.skips = [];
@@ -720,6 +728,18 @@ export class Round {
     // The arcs in the middle of those that meet it have the most room for a slip
     return [...spots.values()].map((all) => all[all.length >> 1]!);
   }
+  /** How this pull would do in the race, the steps it needs, and whether it gets there at all. Past the ring it is the moment it was level with it. It says nothing about the rim. */
+  racing(x: number, y: number): (Finish & { steps: number; near: boolean }) | null {
+    const { ball, board: b } = this, s: Body = { x: b.ox, y: b.oy, ...this.leaving(x, y) };
+    if (!ball.races) return null;
+    for (let i = 1; i < 5 * HZ; i++) {
+      const before = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+      fly(s, ball, b, STEP);
+      const near = before > 0 && (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny <= 0 && Math.abs((s.x - b.tx) * b.ny - (s.y - b.ty) * b.nx) < RING_RADIUS * RINGS[b.ring].size;
+      if (near || s.x < b.tx - 1 || (s.vy < 0 && s.y < b.ty - 1)) return { ...finish(this.racers, i, ball.races), steps: i, near };
+    }
+    return null;
+  }
   /** What the fish would do about this pull, for the aiming guide. */
   dashAt(x: number, y: number): Dash | null {
     return this.ball.shoal ? dash(this.fish, laneAt(this.passing8(x, y)), this.ball.shoal) : null;
@@ -899,6 +919,10 @@ export class Round {
       this.board = roomy(this.board);
       this.body.x = this.prev.x = this.board.ox;
       this.column = makeColumn(this.board, this.thin.hoops, this.seed, this.boardIndex);
+    }
+    if (this.thin.races) {
+      this.board = track(this.board);
+      this.racers = makeRacers(this.board, this.seed, this.boardIndex, this.thin.radius);
     }
     if (this.thin.windy) {
       // A ball blown sideways cannot get over a raised edge, so no gales there
@@ -1300,6 +1324,14 @@ export class Round {
       this.fish = bite.fish.map((n, i) => n + back.filter((b) => b === i).length);
       this.stats.shoal = Math.max(this.stats.shoal, bite.hit);
       this.events.push({ type: 'shoal', y: height, dash: bite, back });
+    }
+    if (ball.races) {
+      // A graze too light to count as a touch can hold the ball up for a moment. The guide keeps its word
+      const { x: px, y: py } = this.throws[this.throws.length - 1]!, told = clean ? this.racing(px, py) : null;
+      this.finish = finish(this.racers, told?.near ? told.steps : this.flightTicks, ball.races);
+      this.trick = this.finish.times;
+      if (this.finish.place === 1) this.stats.wins++;
+      this.events.push({ type: 'finish', x, y, finish: this.finish });
     }
     if (ball.launches) {
       // Every basket comes down where the pull pointed, also one that rattled in off the rim. The guide keeps its word

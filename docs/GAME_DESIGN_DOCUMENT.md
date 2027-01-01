@@ -88,7 +88,7 @@ The aiming error is invented. This compares rings with each other and does not p
 
 ## Balls
 
-There are 89 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
+There are 90 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
 
 **Rules**
 
@@ -128,6 +128,7 @@ There are 89 balls so far. The goal was about 60 unlockable balls, each with its
 | Lion | Three burning hoops hang half way, in any order. A leap through the wide one pays ×2, the middle one ×4 and the small one ×8. An edge knocks the ball off its line and pays nothing extra. The guide leads up to the hoops and no further. A hoop with hardly a way on into the ring burns low | Which hoop do I dare from here? |
 | High five | The last five shots that went in fly again with every throw, each along its own string. Meet one in the air and the two slap hands. One clap pays ×2, five pay ×6. A miss sends the oldest one home. Two are already flying at the start. Hands in the sky show where each can be met, and turn gold when the aim meets them | Which of my old shots can this arc meet, and where should it fly itself next time? |
 | Seesaw | Every basket comes down on a giant seesaw and throws balls off its other side, the nearest first. Each one doubles the shot, up to ×32. A hit further out throws more. Half of them fall back, and the ball stays where it landed. A miss changes nothing. Every place shows what it pays before you aim, and the balls that would fly glow | Slam now, or load one side for a bigger slam? |
+| Racer | Five rivals leave the hand with the ball and fly their own arcs into the same ring. Lower is faster. Beat all five for ×15, fewer for less, down to ×2 for the last place. Their lines light up when the aim beats them, and the guide names the place | Fly low and win, or play safe for a place? |
 | Sparkler | Every basket hangs a firework at the top of its arc. Fly through one and score, and all those near it go off too, for ×2 up to ×32. A miss sets nothing off. The guide shows which ones the shot would set off, and where its own would hang | Light the group now, or hang one more beside it first |
 | Sputnik | A small planet hangs between the hand and the ring and pulls the ball. Three rings around it show how close a pass counts, and the closest pays the most. Hit the planet and the bonus is gone | How close to dare, on every throw |
 | Beaver | Every basket falls into a river below and becomes a log. A log that joins others pays for the whole row, and a row from bank to bank bursts and clears the river. Hit a log and it cracks, hit it again and it breaks, and neither basket gets a row bonus. A cracked log still counts in its row. While aiming, an outline shows where the log would lie, orange over one it would crack and red over one it would break | Score the easy way, or choose the arc that drops the log where the row needs it |

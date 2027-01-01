@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALLS } from '../src/sim/balls.ts';
 import { isFair, makeBoard } from '../src/sim/board.ts';
-import { AIM_SCALE, STEP } from '../src/sim/constants.ts';
+import { AIM_SCALE, HZ, RING_RADIUS, RIM_THICKNESS, STEP } from '../src/sim/constants.ts';
 import { lay, RIVER, type Spot } from '../src/sim/dam.ts';
 import { SWING } from '../src/sim/echo.ts';
 import { newMoon } from '../src/sim/eclipse.ts';
@@ -13,6 +13,8 @@ import { decode, encode, toChallenge, verify } from '../src/sim/replay.ts';
 import { FEW_WAYS, hoopAt, waysOn } from '../src/sim/hoops.ts';
 import { AIR, heightOf, laneAt } from '../src/sim/midair.ts';
 import { LAWN, leap, reach } from '../src/sim/puppy.ts';
+import { finish, photo, racerAt, RACERS } from '../src/sim/race.ts';
+import { RINGS } from '../src/sim/rings.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Round, type SimEvent } from '../src/sim/round.ts';
 import { burst, FUSE, HIGHEST, peakOf, SPARK } from '../src/sim/shells.ts';
@@ -1134,5 +1136,101 @@ describe('seesaw', () => {
     }
     expect(BALLS.filter((b) => b.launches).map((b) => b.id)).toEqual(['seesaw']);
     expect(whole('reed', 'time', 43).piles).toEqual([]);
+  });
+});
+
+describe('racer', () => {
+  const PAY = BALLS.find((b) => b.id === 'racer')!.races!;
+  it('comes in where the guide showed on every clean shot, pays for the place, and a miss takes no place', () => {
+    const places = [0, 0, 0, 0, 0, 0];
+    let missed = 0, rims = 0;
+    shots('racer', 90, 14, (r, x, y) => {
+      const said = r.racing(x, y)!, { racers } = r;
+      return (seen) => {
+        const e = of(seen, 'score'), end = of(seen, 'finish')?.finish;
+        if (!e) {
+          missed++;
+          expect(r.finish).toBe(null);
+          return void expect(end).toBe(undefined);
+        }
+        expect(r.finish).toEqual(end);
+        expect(e.trick).toBe(PAY[RACERS + 1 - end!.place]);
+        // Everybody it beat comes later, and everybody else was there before it
+        const steps = e.grade === 'rim' ? r.flightTicks : said.steps;
+        expect(racers.filter((q) => q.steps > steps)).toHaveLength(RACERS + 1 - end!.place);
+        if (e.grade === 'rim') return void rims++;
+        expect(said).toMatchObject({ ...end, near: true });
+        places[end!.place - 1]!++;
+      };
+    }, 0.25);
+    for (const n of places) expect(n).toBeGreaterThan(8);
+    expect(rims).toBeGreaterThan(10);
+    expect(missed).toBeGreaterThan(20);
+    for (let n = 1; n < PAY.length; n++) expect(PAY[n]!).toBeGreaterThan(PAY[n - 1]!);
+  });
+  it('sends every rival cleanly through the ring, in order, and always leaves a way to win', () => {
+    // The same sky as far into a round as this, for a throw that changes nothing else
+    const sky = (seed: number, mode: 'time' | 'balls', index: number): Round => {
+      const r = new Round(seed * 131, 'racer', { mode, endless: true });
+      for (let i = 0; i < index; i++) (r as unknown as { nextBoard(): void }).nextBoard();
+      r.phase = 'aim';
+      return r;
+    };
+    const rings = new Map<string, number>();
+    for (let seed = 1; seed <= 40; seed++) for (const mode of ['time', 'balls'] as const) for (const index of [0, 6, 13, 20]) {
+      const { board: b, racers } = sky(seed, mode, index), first = racers[0]!;
+      rings.set(b.ring, (rings.get(b.ring) ?? 0) + 1);
+      expect(racers).toHaveLength(RACERS);
+      expect(b.spin).toBe(0);
+      expect(b.panel).toBe(null);
+      racers.forEach((c, i) => {
+        if (i) expect(c.steps).toBeGreaterThan(racers[i - 1]!.steps);
+        if (i) expect(c.top).toBeGreaterThan(racers[i - 1]!.top + 0.149);
+        // Where it goes through, it is well inside the ring
+        const { x, y } = racerAt(b, c, c.steps), off = Math.abs((x - b.tx) * b.ny - (y - b.ty) * b.nx);
+        expect(off).toBeLessThan(RING_RADIUS * RINGS[b.ring].size - RIM_THICKNESS);
+      });
+      // Around the throw of the fastest there is one that gets there first
+      let won = false;
+      for (let i = -12; i <= 12 && !won; i++) for (let j = -12; j <= 4 && !won; j++) {
+        const x = Math.round((first.vx + i * 0.07) * AIM_SCALE), y = Math.round((first.vy + j * 0.07) * AIM_SCALE), r = sky(seed, mode, index), said = r.racing(x, y)!;
+        if (said.place > 1 || !said.near) continue;
+        r.launch(x, y);
+        while (r.phase === 'fly') r.step();
+        won = r.finish?.place === 1;
+      }
+      expect(won, `seed ${seed} ${mode} ${index} ${b.ring}`).toBe(true);
+    }
+    expect([...rings.keys()].sort()).toEqual(['hard', 'lip', 'normal', 'soft', 'tight', 'wide']);
+    expect(Math.min(...rings.values())).toBeGreaterThan(8);
+  });
+  it('counts who was there first, and knows a close finish', () => {
+    const field = [60, 64, 70, 80, 99].map((steps) => ({ vx: -8, vy: 9, steps, top: 5 }));
+    expect(finish(field, 58, PAY)).toEqual({ place: 1, times: 15, ahead: 2, behind: 0 });
+    expect(finish(field, 60, PAY)).toEqual({ place: 2, times: 9, ahead: 4, behind: 0 });
+    expect(finish(field, 75, PAY)).toEqual({ place: 4, times: 4, ahead: 5, behind: 5 });
+    expect(finish(field, 120, PAY)).toEqual({ place: 6, times: 2, ahead: 0, behind: 21 });
+    expect([56, 55, 61, 64, 66].map((n) => photo(finish(field, n, PAY)))).toEqual([true, false, true, false, false]);
+    expect(4 / HZ).toBeLessThan(0.034);
+  });
+  it('changes nothing by looking ahead, replays from a link in both modes, and no other ball has rivals', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('racer', mode, 43);
+      expect(w.stats.wins).toBeGreaterThan(0);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    const a = new Round(9, 'racer', { endless: true }), b = new Round(9, 'racer', { endless: true });
+    for (let i = 0; i < 8; i++) {
+      for (const r of [a, b]) while (r.phase !== 'aim') r.step();
+      const p = options(a, 9)[0];
+      if (!p) break;
+      for (let k = 0; k < 5; k++) a.racing(...pull({ ...p, vx: p.vx + k * 0.3 }));
+      for (const r of [a, b]) r.launch(...pull(p));
+      for (const r of [a, b]) while (r.phase === 'fly') r.step();
+      expect(a.score).toBe(b.score);
+      expect(a.finish).toEqual(b.finish);
+    }
+    expect(BALLS.filter((b) => b.races).map((b) => b.id)).toEqual(['racer']);
+    expect(whole('reed', 'time', 43).racers).toEqual([]);
   });
 });
