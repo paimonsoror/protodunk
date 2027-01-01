@@ -97,7 +97,7 @@ export class Shoal {
   calm(): void {
     for (const f of this.fish) f.to = f.lane;
   }
-  draw(counts: readonly number[] | null, aimed: Dash | null, dot: Dot, still: boolean, dt: number): void {
+  draw(counts: readonly number[] | null, aimed: Dash | null, dot: Dot, still: boolean, dt: number, faint: readonly boolean[] = []): void {
     this.show.value += ((counts ? 1 : 0) - this.show.value) * Math.min(1, dt * 9);
     this.all.visible = this.show.value > 0.02;
     if (!counts) return;
@@ -109,7 +109,7 @@ export class Shoal {
         for (let k = 0; k < n && i < this.fish.length; k++) Object.assign(this.fish[i++]!, { lane, to: lane, x: AIR.x + (k - (n - 1) / 2) * 0.5, y: heightOf(lane), vx: 0, vy: 0, scare: 0 });
       });
     }
-    const A = this.aim.value, inSky = aimed && aimed.lane >= 0 && aimed.lane < AIR.lanes, most = Math.max(...counts);
+    const A = this.aim.value, inSky = aimed && aimed.lane >= 0 && aimed.lane < AIR.lanes, most = Math.max(...counts.filter((_, i) => !faint[i]), 0);
     if (inSky && A.y < 0.2) A.x = heightOf(aimed.lane);
     if (inSky) A.x += (heightOf(aimed.lane) - A.x) * Math.min(1, dt * 26);
     A.y += ((inSky ? 1 : 0) - A.y) * Math.min(1, dt * 16);
@@ -134,7 +134,7 @@ export class Shoal {
       else if (fast < 0.35) f.face = 1;
       const want = slip ? -Math.sign(slip.to - f.lane) * 0.5 : fast > 0.4 ? -Math.atan2(f.vy, Math.abs(f.vx) + 0.7) * f.face : 0;
       f.tilt += (want - f.tilt) * Math.min(1, dt * 11);
-      const hit = inSky && f.to === aimed.lane, prize = !aimed && most > 2 && counts[f.lane] === most;
+      const hit = inSky && f.to === aimed.lane, prize = !aimed && most > 2 && counts[f.lane] === most && !faint[f.lane];
       f.glow += ((hit ? 1 : prize ? 0.42 + (still ? 0 : Math.sin(this.clock * 3.4) * 0.16) : 0) - f.glow) * Math.min(1, dt * 15);
       this.at.setXYZW(i, f.x, f.y, LONG * 1.25 * (1 + f.glow * 0.09), f.tilt);
       this.look.setXYZW(i, f.glow, f.beat + (f.scare > 0 ? 16 : 0), f.face, 1);

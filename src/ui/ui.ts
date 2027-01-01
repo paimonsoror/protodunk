@@ -284,7 +284,7 @@ export class Ui {
       return e;
     }));
   }
-  /** What each place in the sky or on the grass pays, for the player to see before aiming. The biggest are gold and the one being aimed at grows. Nothing stands where there is nothing to win. */
+  /** What each place in the sky or on the grass pays, for the player to see before aiming. The biggest are gold and the one being aimed at grows. Those this sky has next to no way to are faint. Nothing stands where there is nothing to win. */
   signs(pays: readonly number[] | null, aimed = -1, big = 0, at: (place: number) => { x: number; y: number } = () => ({ x: 0, y: 0 }), faint: readonly boolean[] = []): void {
     const box = $('signs'), first = at(0), key = pays ? `${pays.join()} ${view.width} ${view.height} ${Math.round(first.x)} ${Math.round(first.y)}` : '';
     if (box.dataset.key !== key) {
@@ -301,7 +301,7 @@ export class Ui {
     const look = `${aimed} ${faint.map(Number).join('')}`;
     if (!pays || box.dataset.aimed === look) return;
     box.dataset.aimed = look;
-    [...box.children].forEach((e, i) => (e.className = `${pays[i]! >= big ? 'big' : ''} ${faint[i] ? 'faint' : ''} ${i === aimed ? 'on' : ''}`));
+    [...box.children].forEach((e, i) => (e.className = `${faint[i] ? 'faint' : pays[i]! >= big ? 'big' : ''} ${i === aimed ? 'on' : ''}`));
   }
   /** The pig broke. The score rolls up to what it paid. */
   smash(r: Round, e: Extract<SimEvent, { type: 'smash' }>, at: { x: number; y: number }): void {
@@ -324,7 +324,9 @@ export class Ui {
   say(title: string, detail: string, at: { x: number; y: number }): void {
     const pop = $('pop');
     pop.innerHTML = `<b>${title}</b>${detail ? `<span>${detail}</span>` : ''}`;
-    pop.style.left = `${Math.max(130, Math.min(view.width - 130, at.x))}px`;
+    // Long lines stay on the screen, whole
+    const half = Math.max(130, pop.offsetWidth / 2 + 14);
+    pop.style.left = `${Math.max(half, Math.min(view.width - half, at.x))}px`;
     // Near the left edge, stay below the score and streak
     pop.style.top = `${Math.max(at.x < 330 ? 128 : 64, at.y)}px`;
     pop.classList.remove('on');

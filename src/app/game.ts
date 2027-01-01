@@ -23,6 +23,7 @@ import { Rng } from '../sim/rng.ts';
 import { ALL_IN, BRIGHTEST, RIPPLE, Round, type Meeting, type Mode, type SimEvent } from '../sim/round.ts';
 import { leanOf, SEESAW, slam, type Slam } from '../sim/seesaw.ts';
 import { photo, PLACES, RACERS } from '../sim/race.ts';
+import { NO_WAY, waysTo } from '../sim/reach.ts';
 import { isPast, type Roll } from '../sim/table.ts';
 import type { Ui } from '../ui/ui.ts';
 import { log } from './log.ts';
@@ -70,6 +71,7 @@ const HINTS = {
   embers: 'A hoop that burns low leads past the ring',
   claps: 'Your old shots fly again. Meet their hands in the air',
   seesaw: 'Slam one end to launch the other',
+  lob: 'Throw higher to land further right',
   race: 'Fly under a rival to beat it to the ring',
   planet: 'Skim past the planet. Closer pays more, but do not hit it',
   higher: 'The cloud needs a string too. Throw higher',
@@ -80,7 +82,7 @@ const HINTS = {
 /** A bolt only counts as within reach if the arc for it has at least this much room in the ring. */
 const EASY_ROOM = 0.2;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers', 'claps', 'seesaw', 'race'];
+const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers', 'claps', 'seesaw', 'lob', 'race'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -122,6 +124,9 @@ export class Game {
   private slamAt: number | null = null;
   /** Aurora: the bands some arc into this ring can peak in. */
   private inReach = new Set<number>();
+  /** Puppy, Shark and Seesaw: how many ways lead to each place that pays, in this sky. And the last place on the seesaw. */
+  private leads: readonly number[] = [];
+  private slammed: Slam | null = null;
   private readonly guide: number[] = [];
   /** The skips the aimed throw would make, and the pull they were worked out for. */
   private skipsAhead: Mark[] = [];
@@ -301,6 +306,7 @@ export class Game {
     this.stage.court.setBall(r.ball);
     this.snapRing = true;
     this.behind = this.demoWait = this.slowFor = 0;
+    this.slammed = null;
     this.hinting = this.landed = null;
     this.ui.hint(null);
   }
@@ -420,7 +426,7 @@ export class Game {
     const { leaping } = r;
     court.drawMeadow(over || !r.pup ? null : { pup: r.pup, pays: r.ball.leaps!, aimed: this.hop, fall: leaping && { leap: leaping.leap, x: leaping.x, done: Math.min(1, r.fallen + (r.fallen < 1 ? this.behind / STEP / leaping.steps : 0)) }, ball: { x, y }, flying: r.phase === 'fly' }, this.stage.calm, still);
     this.dive = pull && r.phase === 'aim' ? r.dashAt(pull.x, pull.y) : null;
-    court.drawShoal(over || !r.fish.length ? null : r.fish, this.dive, this.stage.calm, still);
+    court.drawShoal(over || !r.fish.length ? null : r.fish, this.dive, this.stage.calm, still, this.leads.map((n) => n < NO_WAY));
     this.jump = pull && r.phase === 'aim' && r.column ? r.leapThrough(pull.x, pull.y) : null;
     court.drawHoops(over ? null : r.column, this.jump, this.waysOn().map((n) => Math.max(0, Math.min(1, (n - 1) / 6))), this.stage.calm, still);
     if (r.ball.claps) this.meetAgain(pull, over, still);
@@ -497,6 +503,18 @@ export class Game {
     court.drawRace(over ? null : { board: r.board, racers: r.racers, place: this.lane?.place ?? 0, step: this.flown, size: r.ball.radius }, calm, still);
   }
 
+  /** Puppy's spots, Shark's currents or Seesaw's places: how many ways lead to each. */
+  private waysToPlaces(): readonly number[] {
+    const { round: r } = this;
+    if (r.ball.launches) return waysTo(r, r.piles.length, (x, y) => r.tips(x, y)?.place);
+    if (r.pup) return waysTo(r, LAWN.spots, (x, y) => r.fetch(x, y)?.to);
+    return r.fish.length ? waysTo(r, r.fish.length, (x, y) => r.dashAt(x, y)?.lane) : [];
+  }
+  /** Does a place further right than the last one pay far more, with a way to it? */
+  private worthHigher(): boolean {
+    const { piles, ball } = this.round, { slammed: last } = this;
+    return !!last && piles.some((_, i) => i > last.place && this.leads[i]! >= NO_WAY && slam(piles, i, ball.launches!).pay >= Math.max(8, last.pay * 4));
+  }
   /** The ways through the burning hoops and on into the ring, for a throw let go now. A turning ring changes them all the time. */
   private waysOn(): readonly number[] {
     const { round: r, ways } = this, c = r.column;
@@ -522,14 +540,14 @@ export class Game {
     if (!r.leaping || r.fallen >= 1) this.sits = r.pup;
     const { sits } = this;
     // A ball that comes down out of reach pays nothing extra, so nothing stands there
-    if (sits && live) this.ui.signs(Array.from({ length: LAWN.spots }, (_, to) => { const l = leap(sits, to, r.ball.leaps!); return l.caught ? l.pay : 0; }), this.hop?.to, 20, (i) => this.stage.toScreen(i + 0.5, 0.95));
-    else if (r.fish.length && live) this.ui.signs(r.fish.map((n) => (n ? r.ball.shoal![n]! : 0)), this.dive?.lane, 16, (i) => this.stage.toScreen(AIR.x + 1.95, heightOf(i)));
+    if (sits && live) this.ui.signs(Array.from({ length: LAWN.spots }, (_, to) => { const l = leap(sits, to, r.ball.leaps!); return l.caught ? l.pay : 0; }), this.hop?.to, 20, (i) => this.stage.toScreen(i + 0.5, 0.95), this.leads.map((n) => n < NO_WAY));
+    else if (r.fish.length && live) this.ui.signs(r.fish.map((n) => (n ? r.ball.shoal![n]! : 0)), this.dive?.lane, 16, (i) => this.stage.toScreen(AIR.x + 1.95, heightOf(i)), this.leads.map((n) => n < NO_WAY));
     else if (r.column && live) {
       const { x, edges, which } = r.column, { sizes, pay } = r.ball.hoops!;
       this.ui.signs(which.map((w) => pay[w]!), this.jump ? which.indexOf(this.jump.which) : -1, 8, (i) => this.stage.toScreen(x - sizes[which[i]!]! * 0.36 - 0.5, (edges[i]! + edges[i + 1]!) / 2), this.waysOn().map((n) => n < FEW_WAYS));
     } else if (r.ball.launches && live) {
       const balls = this.lying, lean = leanOf(balls);
-      this.ui.signs(balls.map((_, i) => slam(balls, i, r.ball.launches!).pay), this.blow?.place, 16, (i) => this.stage.toScreen(i + 0.5 + (i === 2 ? -0.1 : i === 3 ? 0.1 : 0), SEESAW.level + lean * (i + 0.5 - SEESAW.x) - 0.52));
+      this.ui.signs(balls.map((_, i) => slam(balls, i, r.ball.launches!).pay), this.blow?.place, 16, (i) => this.stage.toScreen(i + 0.5 + (i === 2 ? -0.1 : i === 3 ? 0.1 : 0), SEESAW.level + lean * (i + 0.5 - SEESAW.x) - 0.52), this.leads.map((n) => n < NO_WAY));
     } else if (r.racers.length && live && r.phase === 'aim') {
       // Under the top of the fastest lane, because the way to win leads below it
       const q = r.racers[0]!, top = q.vy / GRAVITY;
@@ -785,6 +803,7 @@ export class Game {
         // What a turning ring lets through changes all the time, so there the game promises nothing
         this.scout = live && !round.board.spin && (round.storm || round.stars.length || round.shells.length || round.ice.length) ? options(round, round.storm ? 14 : 24).filter((p) => p.room > EASY_ROOM) : [];
         if (round.ball.bands) this.inReach = new Set(options(round, 24).map((p) => round.band(p.top)));
+        this.leads = live ? this.waysToPlaces() : [];
         if (round.pot) this.hint(round.hammer ? 'rim' : 'hammer');
         else if (round.other) this.hint('pair');
         else if (rose) this.hint(round.need > 2 ? 'all' : 'two');
@@ -798,7 +817,7 @@ export class Game {
         else if (round.pup) this.hint('puppy');
         else if (round.fish.length) this.hint('shoal');
         else if (round.echoes.length) this.hint('claps');
-        else if (round.ball.launches) this.hint('seesaw');
+        else if (round.ball.launches) this.hint(this.saved.hints.includes('seesaw') && this.worthHigher() ? 'lob' : 'seesaw');
         else if (round.racers.length) this.hint('race');
         else if (round.column) this.hint(this.saved.hints.includes('hoops') && !round.board.spin && this.waysOn().some((n) => n < FEW_WAYS) ? 'embers' : 'hoops');
         else if (round.board.planet) this.hint('planet');
@@ -1128,6 +1147,9 @@ export class Game {
       }
       case 'seesaw': {
         const { flown, place, pay } = e.slam, n = flown.length;
+        // Landing further right than last time is what the hint asks for
+        if (live && this.slammed && place > this.slammed.place && pay >= 8) this.finishHint('lob');
+        if (live) this.slammed = e.slam;
         court.tip(e.x, e.y, e.slam, e.before, stage.calm);
         stage.kick(0, -0.07 - n * 0.045);
         if (live) {

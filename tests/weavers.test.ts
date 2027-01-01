@@ -14,6 +14,7 @@ import { FEW_WAYS, hoopAt, waysOn } from '../src/sim/hoops.ts';
 import { AIR, heightOf, laneAt } from '../src/sim/midair.ts';
 import { LAWN, leap, reach } from '../src/sim/puppy.ts';
 import { finish, photo, racerAt, RACERS } from '../src/sim/race.ts';
+import { NO_WAY, waysTo } from '../src/sim/reach.ts';
 import { RINGS } from '../src/sim/rings.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Round, type SimEvent } from '../src/sim/round.ts';
@@ -1232,5 +1233,48 @@ describe('racer', () => {
     }
     expect(BALLS.filter((b) => b.races).map((b) => b.id)).toEqual(['racer']);
     expect(whole('reed', 'time', 43).racers).toEqual([]);
+  });
+});
+
+describe('payouts within reach', () => {
+  const find = { seesaw: (r: Round) => (x: number, y: number) => r.tips(x, y)?.place, puppy: (r: Round) => (x: number, y: number) => r.fetch(x, y)?.to, shark: (r: Round) => (x: number, y: number) => r.dashAt(x, y)?.lane };
+  it.each(['seesaw', 'puppy', 'shark'] as const)('%s: a bright number can be hit, a faint one hardly ever, and looking changes nothing', (id) => {
+    let bright = 0, hit = 0, faint = 0, astray = 0;
+    for (let seed = 1; seed <= 60; seed++) for (const index of [0, 5, 11]) {
+      const sky = (): Round => {
+        const r = new Round(seed * 53, id, { endless: true });
+        for (let i = 0; i < index; i++) (r as unknown as { nextBoard(): void }).nextBoard();
+        r.phase = 'aim';
+        return r;
+      };
+      const r = sky(), before = JSON.stringify(r), ways = waysTo(r, id === 'shark' ? 5 : LAWN.spots, find[id](r));
+      expect(JSON.stringify(r)).toBe(before);
+      expect(ways.every((n) => n >= 0)).toBe(true);
+      expect(ways).toHaveLength(id === 'shark' ? 5 : LAWN.spots);
+      if (r.board.spin) continue;
+      // Arcs that leave room around them, thrown to see where they end
+      const went = new Set<number>();
+      for (const p of options(r, 30)) {
+        if (p.room < 0.15) continue;
+        const [x, y] = pull(p), place = find[id](r)(x, y), t = sky();
+        if (place === undefined || went.has(place)) continue;
+        t.launch(x, y);
+        while (t.phase === 'fly') t.step();
+        if (t.stats.makes) went.add(place);
+      }
+      ways.forEach((n, place) => {
+        if (n >= 6) {
+          bright++;
+          if (went.has(place)) hit++;
+        } else if (n < NO_WAY) {
+          faint++;
+          if (went.has(place)) astray++;
+        }
+      });
+    }
+    expect(bright).toBeGreaterThan(200);
+    expect(faint).toBeGreaterThan(80);
+    expect(hit / bright).toBeGreaterThan(0.9);
+    expect(astray / faint).toBeLessThan(0.12);
   });
 });

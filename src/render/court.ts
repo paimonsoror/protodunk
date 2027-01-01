@@ -1155,8 +1155,8 @@ export class Court {
     this.burst(x, y, 10 + s.flown.length * 7, 1.8 + s.flown.length * 0.6, s.flown.length > 3 ? 4 : 0);
     s.flown.forEach((place) => this.burst(place + 0.5, SEESAW.level + 0.4, 6, 3.2, s.flown.length > 3 ? 4 : 3));
   }
-  drawShoal(fish: readonly number[] | null, aimed: Dash | null, calm: boolean, dt: number): void {
-    this.shoal?.draw(fish, aimed, (x, y, size, alpha, kind) => this.sprite(x, y, size, alpha, kind), calm, dt);
+  drawShoal(fish: readonly number[] | null, aimed: Dash | null, calm: boolean, dt: number, faint: readonly boolean[] = []): void {
+    this.shoal?.draw(fish, aimed, (x, y, size, alpha, kind) => this.sprite(x, y, size, alpha, kind), calm, dt, faint);
   }
   /** The shark flies past. Every fish it hits leaves a splash of light. */
   scare(dash: Dash, x: number, y: number): void {
