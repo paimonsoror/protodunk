@@ -121,6 +121,6 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 1. Play Live wire again and see whether "Bolt in reach" helps, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
 2. Decide whether the spinning ring needs a timing cue.
-3. Play High five and Seesaw. Then Lion again with its low fires, Puppy with its payouts showing, and Beaver again with logs that survive the first hit. Then the next balls. Hoot, an owl ball, waits for perches around the ring (decision 97). Mouse, which eats through cheese, narrowly failed and is close to Puffer and Piggy. Four more are designed and waiting: Gilder, Halt, Gannet and the bomb. Halt and Gannet need real tap timing first, which Slam's log will show.
+3. Play High five and Seesaw. Then Lion again with its low fires, Puppy with its payouts showing, and Beaver again with logs that survive the first hit. Then the next balls. Hoot, an owl ball, waits for perches around the ring (decision 97). Magellan, which flies around the sky, waits for a version that is a real risk (decision 102). Two inventor agents are looking for new ideas. Mouse, which eats through cheese, narrowly failed and is close to Puffer and Piggy. Four more are designed and waiting: Gilder, Halt, Gannet and the bomb. Halt and Gannet need real tap timing first, which Slam's log will show.
 4. Agree the unlock ladder in the design document, then build it.
 5. Give it to 5 to 10 people and watch whether they press Again.
