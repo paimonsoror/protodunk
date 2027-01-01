@@ -6,7 +6,7 @@ A family is one idea you can feel. A ball is one trade-off within it.
 
 The last three columns compare average points with Reed, the starting ball, over 240 simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth and Slam are the exceptions, with a guess at how well people read a flight and time a tap. The players also choose one shot at a time, so they undersell balls that reward planning ahead, most of all Shark, Snowglass and Eclipse. They also seldom find the arcs through Lion's small hoops.
 
-Launch means the first 37, which include the 34 prototype balls. Add `?all` to the game address to try all 87.
+Launch means the first 39, which include the 36 prototype balls. Add `?all` to the game address to try all 89.
 
 ## Earthlings
 
@@ -173,6 +173,8 @@ Change the strings themselves.
 | Puppy | Prototype | A puppy leaps for the ball. The longer the leap, the more | Drop it out of reach and the puppy calms down again | 4 | 0 | 0.82 | 0.80 | 0.82 |
 | Shark | Prototype | Fish flee from it. Each one it hits doubles the shot | A big bite scatters the shoal, so herd it again | 6 | 0 | 0.49 | 0.57 | 0.62 |
 | Lion | Prototype | Leaps through burning hoops. The smallest pays ×8 | Clip a hoop and it knocks you off your line | 4 | 3 | 0.71 | 0.62 | 0.57 |
+| Seesaw | Prototype | Slam one end. Each ball that flies off doubles the shot | Land near the middle and only the light ones fly | 7 | 0 | 0.74 | 0.83 | 0.97 |
+| High five | Prototype | Your last shots fly again. Meet them in the air, up to ×6 | Meet nobody and it pays little. A miss sends one home | 20 | 0 | 0.91 | 1.01 | 0.87 |
 | Piggy | Prototype | Saves every swish. Smash it on the rim to get paid | Gets fatter. Break it by accident and most is gone | 30 | 30 | 1.04 | 0.98 | 0.84 |
 | Twin | Later | Leaves two strings per make | Old strings vanish twice as fast | 14 | 9 | 1.00 | 1.05 | 1.10 |
 | Reaper | Later | Strings pay a fortune | Cuts every string it crosses | 10 | 48 | 1.04 | 1.10 | 1.20 |

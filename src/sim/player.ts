@@ -325,6 +325,8 @@ const A_ROCKET = 1.5;
 const A_STEP = 2, AT_AN_END = 1;
 /** What the biggest shoal left in the sky is worth to later throws, as a share of what it would pay. */
 const A_SHOAL = 0.2;
+/** What one more ball on the fuller side of the seesaw is worth to later throws, in plain shots, and one fewer costs. A guess about people. */
+const A_LOAD = 1;
 /** How often a throw aimed at each burning hoop gets through, widest first, and how often one aimed at an edge still goes in. Guesses about people. */
 const THREADS = [0.95, 0.8, 0.65], SINGED = 0.15;
 /** How much a better sky for the next bolt is worth next to points now. */
@@ -337,7 +339,7 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   const all = options(r, tries);
   if (!all.length) return null;
   if (style === 'casual') return { plan: all[Math.floor(rng.next() * all.length)]!, worth: 0 };
-  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p) * bangPay(p) * leapPay(p) * shoalPay(p) * hoopPay(p);
+  const pays = (p: Plan) => (r.ball.makePoints + r.ball.stringPoints * p.crossed) * climb(r, p) * (p.threads ? KNOT_BONUS : 1) * p.bonus * (style === 'read' && r.ball.brim ? fill(r, drops.get(p)!, slips[drops.get(p)!]!) : 1) * (r.ball.bands ? r.glow[r.band(p.top)]! : 1) * (rolls.get(p)?.potted ? r.ball.potPay! : 1) * skipPay(r.ball, p) * (bolts?.get(p)!.times ?? 1) * (stars.get(p) ?? 1) * moonPay(p) * icePay(p) * logPay(p) * bangPay(p) * leapPay(p) * shoalPay(p) * hoopPay(p) * clapPay(p) * seesawPay(p);
   // The guide shows which fireworks each arc would set off
   const bangPay = (p: Plan) => {
     if (!r.shells.length) return 1;
@@ -370,6 +372,13 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
     if (!r.column) return 1;
     const { which, times, hit } = r.leapThrough(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE));
     return hit ? SINGED : which < 0 ? 1 : times * THREADS[which]!;
+  };
+  // The guide shows which of the earlier shots each arc would meet
+  const clapPay = (p: Plan) => (r.echoes.length ? r.ball.claps![r.meets(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE)).length]! : 1);
+  // The guide shows which balls each arc would throw off the seesaw. One more on a side is worth something to later throws
+  const seesawPay = (p: Plan) => {
+    const s = r.tips(Math.round(p.vx * AIM_SCALE), Math.round(p.vy * AIM_SCALE)), heavy = (balls: readonly number[]) => Math.max(balls[0]! + balls[1]! + balls[2]!, balls[3]! + balls[4]! + balls[5]!);
+    return s ? s.pay + A_LOAD * (heavy(s.balls) - heavy(r.piles)) : 1;
   };
   const moonPay = (p: Plan) => {
     const covered = r.moon ? cover(r.moon, p.crossed) : 0;

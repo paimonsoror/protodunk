@@ -88,7 +88,7 @@ The aiming error is invented. This compares rings with each other and does not p
 
 ## Balls
 
-There are 87 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
+There are 89 balls so far. The goal was about 60 unlockable balls, each with its own physics, a strength and a weakness. The full list is in [BALLS.md](BALLS.md).
 
 **Rules**
 
@@ -98,7 +98,7 @@ There are 87 balls so far. The goal was about 60 unlockable balls, each with its
 4. No ball is sold. Appearance can be.
 5. Any ball can be tried in practice before it is unlocked. (Proposed)
 
-**Balls with a trick.** The strongest ideas change a decision, not only a number. These twenty-seven are in the prototype. Comet has no trick: it is the usual arc at three times the speed, for quick play.
+**Balls with a trick.** The strongest ideas change a decision, not only a number. These twenty-nine are in the prototype. Comet has no trick: it is the usual arc at three times the speed, for quick play.
 
 | Ball | The rule | The decision |
 | --- | --- | --- |
@@ -126,6 +126,8 @@ There are 87 balls so far. The goal was about 60 unlockable balls, each with its
 | Puppy | A puppy on the grass leaps for every ball that goes in. A longer leap pays more, up to ×50 for the whole lawn. It reaches one spot further after every catch, stays where it lands, and is calm again after a ball it cannot reach. The guide shows the leap, and the stone below the grass what every spot pays | Take the long leap now, or leave the puppy at one end for a longer one next |
 | Shark | Five fish swim half way to the ring, in five places one above the other. Every fish the shark flies through doubles the shot, up to ×32 for all five. Fish right beside it flee one place up or down, so a small shot now can herd them together for a big one. Those it hits scatter. The guide shows which fish it hits and where the others flee, and each place shows what it pays before you aim | Fish now, or herd them for later? |
 | Lion | Three burning hoops hang half way, in any order. A leap through the wide one pays ×2, the middle one ×4 and the small one ×8. An edge knocks the ball off its line and pays nothing extra. The guide leads up to the hoops and no further. A hoop with hardly a way on into the ring burns low | Which hoop do I dare from here? |
+| High five | The last five shots that went in fly again with every throw, each along its own string. Meet one in the air and the two slap hands. One clap pays ×2, five pay ×6. A miss sends the oldest one home. Two are already flying at the start. Hands in the sky show where each can be met, and turn gold when the aim meets them | Which of my old shots can this arc meet, and where should it fly itself next time? |
+| Seesaw | Every basket comes down on a giant seesaw and throws balls off its other side, the nearest first. Each one doubles the shot, up to ×32. A hit further out throws more. Half of them fall back, and the ball stays where it landed. A miss changes nothing. Every place shows what it pays before you aim, and the balls that would fly glow | Slam now, or load one side for a bigger slam? |
 | Sparkler | Every basket hangs a firework at the top of its arc. Fly through one and score, and all those near it go off too, for ×2 up to ×32. A miss sets nothing off. The guide shows which ones the shot would set off, and where its own would hang | Light the group now, or hang one more beside it first |
 | Sputnik | A small planet hangs between the hand and the ring and pulls the ball. Three rings around it show how close a pass counts, and the closest pays the most. Hit the planet and the bonus is gone | How close to dare, on every throw |
 | Beaver | Every basket falls into a river below and becomes a log. A log that joins others pays for the whole row, and a row from bank to bank bursts and clears the river. Hit a log and it cracks, hit it again and it breaks, and neither basket gets a row bonus. A cracked log still counts in its row. While aiming, an outline shows where the log would lie, orange over one it would crack and red over one it would break | Score the easy way, or choose the arc that drops the log where the row needs it |

@@ -3,7 +3,7 @@ import type { Hoops } from './hoops.ts';
 import type { Flyby } from './planet.ts';
 import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw' | 'shark' | 'lion';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw' | 'shark' | 'lion' | 'hand';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -76,6 +76,12 @@ export interface BallTraits {
   readonly shoal?: readonly number[];
   /** Burning hoops hang on the way. The smaller the one it flies through, the more the shot pays. */
   readonly hoops?: Hoops;
+  /** Every ball that goes in comes down on a giant seesaw, stays there, and throws up those on the other side. What the shot is multiplied by when none, one, two and so on fly. */
+  readonly launches?: readonly number[];
+  /** Every string in the sky plays its shot again with each throw. What a shot is multiplied by when it meets none of those balls in the air, one, two and so on. */
+  readonly claps?: readonly number[];
+  /** How many of those balls, oldest first, a miss sends home. */
+  readonly sulk?: number;
   /** Freezes every string it crosses. A frozen one is smashed instead, is gone, and multiplies the shot by this. */
   readonly frosts?: number;
   /** Every string crossed moves the moon a step towards the sun. What covering its edge pays, and all of it after a leap of no steps, one, two and so on. */
@@ -313,6 +319,10 @@ export const BALLS: readonly Ball[] = [
     "Fish flee from it. Each one it hits doubles the shot", "A big bite scatters the shoal, so herd it again", { noString: true, shoal: [1, 2, 4, 8, 16, 32] }),
   ball("Lion", "Weavers", "prototype", [4, 3], ["#d98a2c", "#74290d", "lion", 0.05],
     "Leaps through burning hoops. The smallest pays ×8", "Clip a hoop and it knocks you off your line", { radius: 0.2, hoops: { sizes: [0.7, 0.53, 0.44], pay: [2, 4, 8] } }),
+  ball("Seesaw", "Weavers", "prototype", [7, 0], ["#ff6b5a", "#fff0d6", "halves", 0.12],
+    "Slam one end. Each ball that flies off doubles the shot", "Land near the middle and only the light ones fly", { noString: true, launches: [1, 2, 4, 8, 16, 32] }),
+  ball("High five", "Weavers", "prototype", [20, 0], ["#ffcf3f", "#3b2a86", "hand", 0.25],
+    "Your last shots fly again. Meet them in the air, up to ×6", "Meet nobody and it pays little. A miss sends one home", { radius: 0.3, claps: [1, 2, 3, 4, 5, 6], sulk: 1, streakStep: 0.25 }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],

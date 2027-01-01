@@ -7,6 +7,7 @@ import { RINGS } from '../sim/rings.ts';
 import { MOST_ROCKS, type Rock } from '../sim/rocks.ts';
 import type { Moon } from '../sim/eclipse.ts';
 import { RIVER, type Lay, type Spot } from '../sim/dam.ts';
+import { SEESAW, type Slam } from '../sim/seesaw.ts';
 import { PLANET_RADIUS, type Flyby, type Planet } from '../sim/planet.ts';
 import { FUSE, SPARK, type Shell } from '../sim/shells.ts';
 import type { HarpString } from '../sim/strings.ts';
@@ -16,9 +17,11 @@ import { HOLE_REACH, type Hole, type Roll } from '../sim/table.ts';
 import type { Column } from '../sim/hoops.ts';
 import type { Dash } from '../sim/shoal.ts';
 import { Circus, type Aimed } from './circus.ts';
+import { Hands, type Company } from './hands.ts';
 import { Meadow, type Play } from './meadow.ts';
+import { Playground, type Load } from './playground.ts';
 import { Shoal } from './shoal.ts';
-import { ADD, colour, lit, material, MIDDLE, noise, quads, solid, time, viewSize, type Rgb } from './shade.ts';
+import { ADD, colour, handShape, lit, material, MIDDLE, noise, quads, solid, time, viewSize, type Rgb } from './shade.ts';
 import { THEMES, type Theme, type Tint } from './themes.ts';
 import { tsl } from './tsl.ts';
 
@@ -29,7 +32,7 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw', 'shark', 'lion'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw', 'shark', 'lion', 'hand'];
 /** What a planet can look like: two colours of cloud. Which one is up to where it hangs. */
 const WORLDS = [[[0.95, 0.5, 0.22], [1, 0.84, 0.6]], [[0.16, 0.5, 0.62], [0.72, 0.95, 0.88]], [[0.44, 0.26, 0.72], [1, 0.62, 0.72]], [[0.2, 0.34, 0.85], [0.82, 0.88, 1]]] as const;
 /** The three rings around it, nearest first. */
@@ -159,9 +162,14 @@ export class Court {
   private bangs = 0;
   /** The grass and the puppy on it, built the first time they are needed. */
   private meadow: Meadow | null = null;
+  private playground: Playground | null = null;
+  /** How far behind everything else the ball flies. After a miss it passes behind the seesaw. */
+  private depth = 0;
   /** The fish, and the burning hoops, built the first time they are needed. */
   private shoal: Shoal | null = null;
   private circus: Circus | null = null;
+  /** The balls of earlier shots, built the first time they are needed. */
+  private hands: Hands | null = null;
   /** The river under the rings and the logs in it, built the first time it is needed. */
   private river: ReturnType<Court['pourRiver']> | null = null;
   /** The planet and the rings around it, built the first time they are needed. */
@@ -317,7 +325,9 @@ export class Court {
         // A paw print: one big pad and four toes
         .add(smoothstep(0.03, -0.03, min(min(length(P.xy.add(vec2(0, 0.2)).mul(vec2(1, 1.25))).sub(0.27), length(vec2(abs(P.x).sub(0.15), P.y.sub(0.37)).mul(vec2(1.25, 0.9))).sub(0.125)), length(vec2(abs(P.x).sub(0.4), P.y.sub(0.13)).mul(vec2(1.25, 0.9))).sub(0.115))).mul(step(0, P.z)).mul(is(22)))
         // A pale belly
-        .add(smoothstep(0.02, -0.16, P.y.add(P.x.mul(0.1))).mul(is(23)));
+        .add(smoothstep(0.02, -0.16, P.y.add(P.x.mul(0.1))).mul(is(23)))
+        // An open hand
+        .add(smoothstep(0.04, -0.03, handShape(P.xy.mul(1.12))).mul(step(0, P.z)).mul(is(25)));
       return mix(this.ballA, this.ballB, marks);
     });
     this.orb = mesh(new THREE.SphereGeometry(1, 40, 28), solid(Fn(() => {
@@ -582,7 +592,7 @@ export class Court {
     this.ballSize = this.sizeTo = b.radius;
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
     this.flat = b.look.pattern === 'stone';
-    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow' || b.look.pattern === 'sparkler' || b.look.pattern === 'paw';
+    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow' || b.look.pattern === 'sparkler' || b.look.pattern === 'paw' || b.look.pattern === 'hand';
     if (b.stars && !this.lights.length) this.lights = Array.from({ length: 3 }, () => this.light());
     for (const l of this.lights) [l.mesh.visible, l.star, l.show.value.w] = [false, null, 0];
     if (b.shells && !this.show) this.show = this.rig();
@@ -594,10 +604,14 @@ export class Court {
     if (this.world) this.world.all.visible = false;
     if (b.leaps && !this.meadow) this.meadow = new Meadow(this.scene, this.tints);
     this.meadow?.hide();
+    if (b.launches && !this.playground) this.playground = new Playground(this.scene, this.tints, b.look.a, b.look.b, b.look.glow, b.radius);
+    this.playground?.hide();
     if (b.shoal && !this.shoal) this.shoal = new Shoal(this.scene, b.shoal.length - 1);
     this.shoal?.hide();
     if (b.hoops && !this.circus) this.circus = new Circus(this.scene, this.tints, b.hoops);
     this.circus?.hide();
+    if (b.claps && !this.hands) this.hands = new Hands(this.scene, b.maxStrings, b.radius);
+    this.hands?.hide();
     if (b.logs && !this.river) this.river = this.pourRiver();
     if (this.river) this.river.sheet.visible = false;
     if (b.current && !this.storm) this.storm = this.brew();
@@ -1119,6 +1133,21 @@ export class Court {
     if (far > 3) for (let i = -2; i < 3; i++) this.burst(at.x + i * 0.7, RIVER.level + 0.2, 7, 2.6, i % 2 ? 4 : 0);
     return at;
   }
+  /** load: what lies on the seesaw and what the aimed shot would do. passing: how far a missed ball has come down behind it, from 0 to 1. */
+  drawSeesaw(load: Load | null, passing: number, calm: boolean, dt: number): void {
+    this.playground?.draw(load, (x, y, size, alpha, kind) => this.sprite(x, y, size, alpha, kind), calm, dt);
+    this.depth = load ? passing : 0;
+  }
+  /** How low a falling ball gets before it stands on what lies here. */
+  standsOn(place: number, balls: readonly number[]): number {
+    return this.playground?.standsOn(place, balls) ?? 0;
+  }
+  /** A ball slams down on the seesaw and throws up those on the other side. */
+  tip(x: number, y: number, s: Slam, before: readonly number[], calm: boolean): void {
+    this.playground?.slam(s, before, calm);
+    this.burst(x, y, 10 + s.flown.length * 7, 1.8 + s.flown.length * 0.6, s.flown.length > 3 ? 4 : 0);
+    s.flown.forEach((place) => this.burst(place + 0.5, SEESAW.level + 0.4, 6, 3.2, s.flown.length > 3 ? 4 : 3));
+  }
   drawShoal(fish: readonly number[] | null, aimed: Dash | null, calm: boolean, dt: number): void {
     this.shoal?.draw(fish, aimed, (x, y, size, alpha, kind) => this.sprite(x, y, size, alpha, kind), calm, dt);
   }
@@ -1140,6 +1169,19 @@ export class Court {
     this.circus?.through(which);
     this.burst(x, y, 16 + which * 16, 2.2 + which * 0.9, which === 1 ? 4 : 0);
     this.setHot(true);
+  }
+  drawHands(company: Company | null, calm: boolean, dt: number): void {
+    this.hands?.draw(company, (x, y, size, alpha, kind) => this.sprite(x, y, size, alpha, kind), calm, dt);
+  }
+  /** Two balls slap hands in the air. Each one in a row throws more light. */
+  clap(id: number, x: number, y: number, count: number, all: boolean, calm: boolean): void {
+    this.hands?.clap(id, x, y);
+    this.burst(x, y, 8 + count * 3, 2.2 + count * 0.5);
+    if (all && !calm) Object.assign(this.flash, { x, y, age: 0 });
+  }
+  /** The oldest echo goes home: its string comes apart softly. */
+  hush(strings: readonly HarpString[]): void {
+    for (const h of strings) for (let i = 0; i < h.points.length; i += 8) this.burst(h.points[i]!, h.points[i + 1]!, 1, 0.7, 1);
   }
   /** It hit the edge of one. */
   singe(x: number, y: number, vx: number, vy: number, speed: number): void {
@@ -1585,7 +1627,7 @@ export class Court {
       if (above > 0) this.sprite(x, edge - 0.28, 0.75 / (1 + above * 0.35), 1, 1);
     } else this.trail.shift();
     const pop = Math.min(1, this.born / 0.16), size = this.ballSize * (flying ? 1 : pop * (1 + 0.25 * Math.sin(pop * Math.PI)));
-    this.orb.position.set(x, y, 0);
+    this.orb.position.set(x, y, -this.depth);
     const squash = this.gulp * 0.22 * Math.sin(this.gulp * 14);
     this.orb.scale.set(Math.max(0.001, size * (1 + squash)), Math.max(0.001, size * (1 - squash)), Math.max(0.001, size));
     // A stone is flat, and spins about its own middle like one thrown over water

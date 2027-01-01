@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { COURT_H, COURT_W } from '../sim/constants.ts';
 import { tsl } from './tsl.ts';
 
-const { Fn, dot, exp, float, floor, fract, length, mix, normalize, normalView, positionLocal, pow, clamp, screenUV, sin, smoothstep, step, texture, uniform, vec2, vec3 } = tsl;
+const { Fn, abs, dot, exp, float, floor, fract, length, max, min, mix, normalize, normalView, positionLocal, pow, clamp, screenUV, sin, smoothstep, step, texture, uniform, vec2, vec3 } = tsl;
 
 export type Rgb = readonly [number, number, number];
 export const colour = (c: Rgb) => uniform(new THREE.Vector3(...c));
@@ -87,6 +87,16 @@ export const stars = Fn(([p, cut]: any) => {
   const twinkle = sin(time.mul(k.mul(3).add(0.4)).add(h.mul(40))).mul(0.3).add(0.75);
   return smoothstep(0, k.mul(k).mul(0.1).add(0.025), length(fract(g).sub(at))).oneMinus().mul(step(cut, h)).mul(twinkle);
 });
+
+/** An open hand, fingers up, about as tall as a circle of size 1 is wide. Below 0 is inside. */
+export const handShape = (p: any) => {
+  const finger = (ax: number, ay: number, bx: number, by: number, wide: number) => {
+    const d = vec2(bx - ax, by - ay), f = p.sub(vec2(ax, ay));
+    return length(f.sub(d.mul(clamp(dot(f, d).div(dot(d, d)), 0, 1)))).sub(wide);
+  };
+  const palm = length(max(abs(p.sub(vec2(-0.02, -0.34))).sub(vec2(0.15, 0.13)), 0)).sub(0.19);
+  return min(min(min(finger(0.21, -0.1, 0.29, 0.44, 0.095), finger(0.05, -0.1, 0.08, 0.63, 0.098)), min(finger(-0.12, -0.1, -0.14, 0.57, 0.095), finger(-0.27, -0.18, -0.36, 0.34, 0.085))), min(palm, finger(0.18, -0.42, 0.56, -0.03, 0.1)));
+};
 
 /** Soft light from one side, a bright edge and a highlight. */
 export function lit(base: any, dark: any, rim: any, from: any, shine: number, tightness: number): any {

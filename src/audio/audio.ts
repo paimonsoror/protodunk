@@ -269,6 +269,36 @@ export class Audio {
     this.air(5200, 1400, 0.22, 0.06 + which * 0.02, 0.05);
     [392, 523, 784].slice(0, which + 1).forEach((f, i) => this.ring(f, 0.55 + which * 0.2, 0.09, [[1, 1], [2.005, 0.35], [3.01, 0.12]], 0.05 + i * 0.07));
   }
+  /** A ball slams down on the seesaw: a thump of wood, and a spring for each ball that flies off, every one higher than the last. */
+  launch(flown: number): void {
+    this.air(1100, 140, 0.13, 0.34 + flown * 0.05);
+    this.ring(88, 0.36, 0.36, [[1, 1], [1.62, 0.5], [2.75, 0.3], [4.3, 0.15]]);
+    for (let i = 0; i < flown; i++) {
+      const at = 0.05 + i * 0.07, f = 247 * 1.189 ** (i * 1.5);
+      this.voice(f, f * 1.9, f * 1.5, 0.17, 0.07, at);
+      this.ring(f * 2, 0.34, 0.1, [[1, 1], [2.01, 0.4], [3.02, 0.15]], at + 0.02);
+    }
+    if (flown > 3) [523, 659, 784, 1047, 1319].slice(0, flown).forEach((f, i) => this.ring(f, 1.3, 0.08, [[1, 1], [2.005, 0.35]], 0.4 + i * 0.06));
+  }
+  /** When the last clap was heard. Claps that come too close together wait for each other, or five would sound like one. */
+  private clapped = 0;
+  /** Two hands slap: three quick cracks and the room behind them. Each clap in a row is brighter. All of them together start a cheer. */
+  clap(count: number, all: boolean): void {
+    if (!this.ready) return;
+    const now = this.ctx!.currentTime, wait = count < 2 ? 0 : Math.max(0, this.clapped + 0.095 - now), up = 1 + count * 0.09;
+    this.clapped = now + wait;
+    for (const [late, loud] of [[0, 0.3], [0.011, 0.34], [0.024, 0.5]] as const) this.air(1500 * up, 1150 * up, 0.035, loud, wait + late);
+    this.air(1250 * up, 800, 0.16, 0.2, wait + 0.03);
+    this.ring([392, 523, 659, 784, 1047][Math.min(4, count - 1)]!, 0.7, 0.1 + count * 0.012, [[1, 1], [2.004, 0.4], [3.01, 0.15]], wait + 0.02);
+    if (!all) return;
+    for (let i = 0; i < 26; i++) this.air(1100 + Math.random() * 1100, 900 + Math.random() * 500, 0.05, 0.16 * (1 - i / 34), wait + 0.14 + i * 0.045 + Math.random() * 0.05);
+    [523, 659, 784, 1047, 1319].forEach((f, i) => this.ring(f, 1.6, 0.08, [[1, 1], [2.005, 0.35]], wait + 0.12 + i * 0.06));
+  }
+  /** One of the earlier shots goes home. */
+  hush(): void {
+    this.ring(330, 0.5, 0.07, [[1, 1], [2.01, 0.25]], 0.1);
+    this.ring(262, 0.8, 0.07, [[1, 1], [2.01, 0.25]], 0.24);
+  }
   /** Fur on a hot hoop. */
   sizzle(): void {
     this.air(7200, 3600, 0.32, 0.07, 0.04);

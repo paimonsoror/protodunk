@@ -20,6 +20,9 @@ import { gapTo, makeField, type Rock, type Way } from './rocks.ts';
 import { crosses, isNear, meets, resample, skim, type HarpString, type Skims } from './strings.ts';
 import { lay, RIVER, sink, splash, type Lay, type Spot } from './dam.ts';
 import { cover, newMoon, type Moon } from './eclipse.ts';
+import { drift, fallTo } from './fall.ts';
+import { ENDS, leanOf, onBoard, seatAt, SEESAW_START, slam as slamOn, type Slam } from './seesaw.ts';
+import { echoAt, opening, SWING, type Echo } from './echo.ts';
 import { clank, hoopAt, makeColumn, roomy, type Column } from './hoops.ts';
 import { findStars, type Star } from './stars.ts';
 import { conduct, makeStorm, sides, strikePay, wire, type Charge, type Storm } from './storm.ts';
@@ -40,6 +43,9 @@ export type SimEvent =
   | { type: 'crash'; x: number; y: number; speed: number }
   | { type: 'hoop'; x: number; y: number; which: number; times: number }
   | { type: 'singe'; x: number; y: number; speed: number }
+  | { type: 'clap'; x: number; y: number; id: number; count: number; times: number }
+  | { type: 'hush'; gone: readonly HarpString[] }
+  | { type: 'seesaw'; x: number; y: number; slam: Slam; before: readonly number[] }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'tap'; x: number; y: number }
   | { type: 'pop'; x: number; y: number }
@@ -107,6 +113,10 @@ export interface RoundStats {
   /** Baskets through a burning hoop, and through the smallest one. */
   hoops: number;
   smallest: number;
+  /** The most echoes one basket met on its way. */
+  claps: number;
+  /** The most balls one shot threw off the seesaw. */
+  launched: number;
   /** The most logs joined up by one shot. */
   dam: number;
   /** The most fireworks one shot has set off. */
@@ -128,7 +138,7 @@ export const BRIGHTEST = 6;
 /** An arc that peaks this close to a line between bands counts for the brighter one. */
 const ON_THE_LINE = 0.15;
 
-export type OldRules = 3 | 4 | 5 | 6 | 7 | 8 | 9;
+export type OldRules = 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 export interface RoundOptions {
   mode?: Mode;
@@ -194,6 +204,12 @@ const SETTLES = 0.2;
 /** A rim touch slower than this makes no spark and no sound. */
 const SOFTEST = -0.8;
 
+/** Where a throw meets an echo, and how many steps after the hand lets go. */
+export interface Meeting { readonly id: number; readonly x: number; readonly y: number; readonly step: number }
+
+/** Longer throws make lower notes, like a real harp. A second string from the same throw is a little higher. */
+const noteFor = (dx: number, dy: number, lift = 0): number => Math.max(0, Math.min(9, Math.round((12.3 - Math.sqrt(dx * dx + dy * dy)) * 1.05) + (lift ? 2 : 0)));
+
 /** One round of Skyharp. No browser code, no clock of its own and no hidden randomness: same inputs, same result. */
 export class Round {
   /** Changes size during the round if it is a pig or a puffer. */
@@ -212,7 +228,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shoal: 0, hoops: 0, smallest: 0, shattered: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shoal: 0, hoops: 0, smallest: 0, claps: 0, launched: 0, shattered: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -320,6 +336,12 @@ export class Round {
   jumped = -1;
   /** Knocked aside by a burning hoop, but not by the ring yet. Its string shows the whole way. */
   private singed = false;
+  /** Balls on the six places of the seesaw. After a basket, the ball on its way down to it and what it will do there. */
+  piles: readonly number[] = [];
+  dropping: { event: Extract<SimEvent, { type: 'seesaw' }>; steps: number } | null = null;
+  /** The balls that made the strings in the sky, which fly again with every throw, and those this throw has met. */
+  echoes: readonly Echo[] = [];
+  clapped: number[] = [];
   /** How the ball in the air was thrown. */
   sent: { vx: number; vy: number } | null = null;
 
@@ -340,6 +362,12 @@ export class Round {
     if (ball.logs) this.logs = Array.from({ length: RIVER.logs }, () => 0);
     if (ball.leaps) this.pup = { at: LAWN.start, keen: 1 };
     if (ball.shoal) this.fish = SHOAL_START;
+    if (ball.launches) this.piles = SEESAW_START;
+    if (ball.claps) for (const path of opening(seed, ball.gravity)) {
+      const n = path.length;
+      this.strings.push({ id: this.nextId, points: resample(path, 0), note: noteFor(path[0]! - path[n - 2]!, path[1]! - path[n - 1]!) });
+      this.echoes = [...this.echoes, { id: this.nextId++, ticks: n / 2 - 1 }];
+    }
     if (ball.eclipse) this.moon = newMoon(seed, 0);
     this.body = { x: 0, y: 0, vx: 0, vy: 0 };
     this.place();
@@ -419,6 +447,7 @@ export class Round {
     this.closest = 99;
     this.jumped = -1;
     this.singed = false;
+    this.clapped = [];
     this.sent = { vx: this.body.vx, vy: this.body.vy };
     this.crossedNow = [];
     this.skips = [];
@@ -612,11 +641,13 @@ export class Round {
   }
   /** How far down to the puppy the ball is, from 0 to 1. */
   get fallen(): number {
-    return this.leaping ? this.sunk / this.leaping.steps : 0;
+    const down = this.leaping ?? this.dropping;
+    return down ? this.sunk / down.steps : 0;
   }
-  /** The ball is under water, and a log now. */
+  /** The ball is under water and a log now, or one of those on the seesaw. */
   get sunken(): boolean {
-    return !!this.falling && this.sunk >= this.falling.steps;
+    const down = this.falling ?? this.dropping;
+    return !!down && this.sunk >= down.steps;
   }
   /** What a clean shot from this pull would do in the river. It is worked out for any arc, and says nothing about whether the shot goes in. */
   splash(x: number, y: number): Lay | null {
@@ -638,6 +669,56 @@ export class Round {
       if (px > AIR.x && s.x <= AIR.x) return py + ((s.y - py) * (px - AIR.x)) / (px - s.x);
     }
     return -9;
+  }
+  /** Where on the seesaw a ball comes down that leaves the hand at this speed, if only a panel can turn it. */
+  private comesDown(vx: number, vy: number): number {
+    const { board: b, ball } = this, s = { x: b.ox, y: b.oy, vx, vy };
+    for (let i = 0; i < 5 * HZ && (s.vy > 0 || s.y > b.ty); i++) {
+      drift(s, ball, b);
+      if (b.panel) bounceOffPanel(s, ball.radius, b.panel);
+    }
+    return this.toSeesaw(s).x;
+  }
+  private toSeesaw(from: Body): { x: number; y: number; steps: number } {
+    const lean = leanOf(this.piles);
+    return fallTo(from, this.ball, this.board, (x, y) => onBoard(x, y, this.ball.radius, lean));
+  }
+  /** What a basket from this pull would do on the seesaw, for the aiming guide. It is worked out for any arc, and says nothing about whether the shot goes in. */
+  tips(x: number, y: number): Slam | null {
+    if (!this.ball.launches) return null;
+    const { vx, vy } = this.leaving(x, y);
+    return slamOn(this.piles, seatAt(this.comesDown(vx, vy)), this.ball.launches);
+  }
+  /** Which echoes this pull would meet, and where, in the order they clap. It says nothing about whether the shot goes in. */
+  meets(x: number, y: number): Meeting[] {
+    const { ball } = this, b = { ...this.board }, s: Body = { x: b.ox, y: b.oy, ...this.leaving(x, y) }, met: Meeting[] = [], reach = 2 * ball.radius;
+    const left = this.echoes.map(({ id, ticks }) => ({ id, ticks, h: this.strings.find((h) => h.id === id)! }));
+    for (let i = 1; left.length && i < 6 * HZ && s.y > -1; i++) {
+      const before = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+      if (b.spin) Object.assign(b, turn(b, 1));
+      fly(s, ball, b, STEP);
+      if (b.panel) bounceOffPanel(s, ball.radius, b.panel);
+      if (i >= SWING) for (let k = left.length; k--; ) {
+        const { id, ticks, h } = left[k]!, e = echoAt(h, ticks, i);
+        if (!e || (e.x - s.x) * (e.x - s.x) + (e.y - s.y) * (e.y - s.y) >= reach * reach) continue;
+        met.push({ id, x: e.x, y: e.y, step: i });
+        left.splice(k, 1);
+      }
+      const after = (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny;
+      if ((b.spin ? before * after <= 0 : before > 0 && after <= 0) && Math.abs((s.x - b.tx) * b.ny - (s.y - b.ty) * b.nx) < RING_RADIUS * RINGS[b.ring].size) break;
+    }
+    return met;
+  }
+  /** The places on the strings where a shot at the middle of the ring would meet their echoes, to light up before the player aims. */
+  meetingSpots(): Meeting[] {
+    const b = this.board, g = 2 * GRAVITY * this.ball.gravity, spots = new Map<number, Meeting[]>();
+    for (let top = Math.max(b.oy, b.ty) + 0.1; top < HIGH_ARC; top += 0.1) {
+      const up = Math.sqrt(g * (top - b.oy)), vx = ((b.tx - b.ox) * g) / 2 / (up + Math.sqrt(g * (top - b.ty)));
+      if (vx * vx + up * up > this.maxSpeed * this.maxSpeed) continue;
+      for (const m of this.meets(Math.round(vx * AIM_SCALE), Math.round(up * AIM_SCALE))) spots.set(m.id, [...(spots.get(m.id) ?? []), m]);
+    }
+    // The arcs in the middle of those that meet it have the most room for a slip
+    return [...spots.values()].map((all) => all[all.length >> 1]!);
   }
   /** What the fish would do about this pull, for the aiming guide. */
   dashAt(x: number, y: number): Dash | null {
@@ -757,6 +838,11 @@ export class Round {
           sink(this.body, this.ball, this.board);
           if (++this.sunk === steps) this.events.push(falling ? { type: 'log', x: this.body.x, y: this.body.y, lay: falling.lay } : { type: 'leap', x: this.body.x, y: this.body.y, leap: leaping!.leap });
         }
+      } else if (this.dropping) {
+        if (this.sunk < this.dropping.steps) {
+          drift(this.body, this.ball, this.board);
+          if (++this.sunk === this.dropping.steps) this.events.push(this.dropping.event);
+        }
       } else for (let i = 0; i < (this.ball.rush ?? 1); i++) fly(this.body, this.ball, this.board, STEP);
       // A ball in a hurry does not wait around for long either
       if ((this.wait -= this.ball.rush ? STEP * 2 : STEP) <= 0) {
@@ -771,8 +857,8 @@ export class Round {
       // Whatever is loaded when the time runs out goes off by itself
       if (this.phase === 'aim' && this.volley.length) this.release();
       if (this.phase === 'fly') this.buzzer = true;
-      // A log or a ball for the puppy still gets all the way down
-      else if (this.phase === 'aim' || this.wait <= (this.falling || this.leaping ? SETTLES : AFTER_SCORE) / 2) {
+      // A log or a ball for the puppy or the seesaw still gets all the way down
+      else if (this.phase === 'aim' || this.wait <= (this.falling || this.leaping || this.dropping ? SETTLES : AFTER_SCORE) / 2) {
         this.phase = 'over';
         this.events.push({ type: 'over' });
       }
@@ -790,7 +876,7 @@ export class Round {
     this.prev = { x: this.body.x, y: this.body.y };
     this.phase = 'aim';
     this.crossedNow = [];
-    this.falling = this.leaping = null;
+    this.falling = this.leaping = this.dropping = null;
     this.threaded = this.gone = this.poured = false;
     this.held = this.drops = 0;
     this.swapped = false;
@@ -878,6 +964,7 @@ export class Round {
     }
     this.touchKnot();
     if (this.stars.length && !this.touched) this.touchStar();
+    if (this.echoes.length && !this.touched && this.flightTicks >= SWING) this.meetEchoes();
     if (this.shells.length && !this.touched) for (const s of touching(this.shells, this.body.x, this.body.y)) if (!this.lit.includes(s)) {
       this.lit.push(s);
       this.events.push({ type: 'fuse', x: s.x, y: s.y });
@@ -1136,12 +1223,22 @@ export class Round {
     this.events.push({ type: 'star', x: star.x, y: star.y, size: star.strings.length });
   }
 
+  /** Two balls that touch in the air clap, and fly on. */
+  private meetEchoes(): void {
+    const s = this.body, reach = 2 * this.ball.radius, pay = this.ball.claps!;
+    for (const { id, ticks } of this.echoes) {
+      if (this.clapped.includes(id)) continue;
+      const e = echoAt(this.strings.find((h) => h.id === id)!, ticks, this.flightTicks);
+      if (!e || (e.x - s.x) * (e.x - s.x) + (e.y - s.y) * (e.y - s.y) >= reach * reach) continue;
+      this.clapped.push(id);
+      this.trick = pay[Math.min(this.clapped.length, pay.length - 1)]!;
+      this.events.push({ type: 'clap', x: (e.x + s.x) / 2, y: (e.y + s.y) / 2, id, count: this.clapped.length, times: this.trick });
+    }
+  }
+
   private addString(lift: number): number {
     const b = this.board;
-    const dx = b.ox - b.tx;
-    const dy = b.oy - b.ty;
-    // Longer throws make lower notes, like a real harp.
-    const note = Math.max(0, Math.min(9, Math.round((12.3 - Math.sqrt(dx * dx + dy * dy)) * 1.05) + (lift ? 2 : 0)));
+    const note = noteFor(b.ox - b.tx, b.oy - b.ty, lift);
     const h: HarpString = { id: this.nextId++, points: resample(this.path, lift), note };
     this.strings.push(h);
     this.drawing.push(h);
@@ -1204,10 +1301,22 @@ export class Round {
       this.stats.shoal = Math.max(this.stats.shoal, bite.hit);
       this.events.push({ type: 'shoal', y: height, dash: bite, back });
     }
+    if (ball.launches) {
+      // Every basket comes down where the pull pointed, also one that rattled in off the rim. The guide keeps its word
+      const { body: s, board: b, sent } = this, to = this.comesDown(sent!.vx, sent!.vy), lands = Math.max(ENDS[0], Math.min(ENDS[1], to));
+      if (clean && !this.banked) Object.assign(s, { vx: sent!.vx, vy: this.climbing(s) * Math.sqrt(Math.max(0, sent!.vy * sent!.vy - 2 * GRAVITY * ball.gravity * (s.y - b.oy))) });
+      const fall = this.toSeesaw(s), did = slamOn(this.piles, seatAt(to), ball.launches);
+      if (Math.abs(fall.x - lands) > 0.05) s.vx = (lands - s.x) / (fall.steps * STEP);
+      this.dropping = { event: { type: 'seesaw', x: lands, y: fall.y, slam: did, before: this.piles }, steps: fall.steps };
+      this.trick = did.pay;
+      this.piles = did.balls;
+      this.stats.launched = Math.max(this.stats.launched, did.flown.length);
+      this.sunk = 0;
+    }
     if (ball.logs || this.pup) {
       // A graze too light to see still counts as clean, so it must not push the ball out of the place the guide showed
       const { body: s, board: b, sent } = this, kept = clean && sent ? this.drop(sent.vx, sent.vy) : -1;
-      if (sent && kept >= 0 && !this.banked) Object.assign(s, { vx: sent.vx, vy: -Math.sqrt(Math.max(0, sent.vy * sent.vy - 2 * GRAVITY * ball.gravity * (s.y - b.oy))) });
+      if (sent && kept >= 0 && !this.banked) Object.assign(s, { vx: sent.vx, vy: this.climbing(s) * Math.sqrt(Math.max(0, sent.vy * sent.vy - 2 * GRAVITY * ball.gravity * (s.y - b.oy))) });
       const fall = splash(s, ball, b), { steps } = fall, place = kept < 0 ? fall.place : kept;
       if (ball.logs) {
         this.falling = { lay: lay(this.logs, place, this.older(10)), steps, before: this.logs };
@@ -1250,7 +1359,12 @@ export class Round {
       note = this.addString(0);
       if (ball.twin) this.addString(0.55);
     }
+    if (ball.claps) {
+      this.echoes = [...this.echoes, { id: this.nextId - 1, ticks: this.path.length / 2 - 1 }];
+      this.stats.claps = Math.max(this.stats.claps, this.clapped.length);
+    }
     while (this.strings.length > ball.maxStrings) this.strings.shift();
+    if (ball.claps) this.echoes = this.echoes.filter((e) => this.strings.some((h) => h.id === e.id));
     if (ball.shells) this.shells = [...this.shells, { ...peakOf(this.path), id: this.nextId - 1 }].filter((s) => this.strings.some((h) => h.id === s.id));
     // Ice goes with the string it was on
     if (this.ice.length) this.ice = this.ice.filter((id) => this.strings.some((h) => h.id === id));
@@ -1285,8 +1399,12 @@ export class Round {
       this.storm = makeStorm(this.seed, st.strikes, this.strings);
     }
     this.phase = 'after';
-    const down = this.falling ?? this.leaping;
+    const down = this.falling ?? this.leaping ?? this.dropping;
     this.wait = Math.max(AFTER_SCORE, down ? down.steps * STEP + SETTLES : 0);
+  }
+  /** Some balls still climb when a turning ring catches them. For a while they were all drawn falling from there. */
+  private climbing(s: Body): 1 | -1 {
+    return s.vy > 0 && !this.older(11) ? 1 : -1;
   }
   /** The strings lightning would run through if this path hung in the sky as well, or null. */
   private conducts(path: readonly number[]): readonly HarpString[] | null {
@@ -1369,5 +1487,11 @@ export class Round {
     this.wait = blast ? AFTER_SCORE : AFTER_MISS;
     if (blast) this.blowUp(blast);
     this.events.push({ type: 'miss', lost });
+    if (!this.ball.sulk || !this.echoes.length) return;
+    // The oldest echoes go home, and their strings go with them
+    const gone = this.strings.slice(0, this.ball.sulk);
+    this.strings = this.strings.slice(this.ball.sulk);
+    this.echoes = this.echoes.filter((e) => this.strings.some((h) => h.id === e.id));
+    this.events.push({ type: 'hush', gone });
   }
 }

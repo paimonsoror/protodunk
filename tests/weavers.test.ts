@@ -3,6 +3,7 @@ import { BALLS } from '../src/sim/balls.ts';
 import { isFair, makeBoard } from '../src/sim/board.ts';
 import { AIM_SCALE, STEP } from '../src/sim/constants.ts';
 import { lay, RIVER, type Spot } from '../src/sim/dam.ts';
+import { SWING } from '../src/sim/echo.ts';
 import { newMoon } from '../src/sim/eclipse.ts';
 import { fly } from '../src/sim/flight.ts';
 import { marks } from '../src/sim/marks.ts';
@@ -15,6 +16,7 @@ import { LAWN, leap, reach } from '../src/sim/puppy.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Round, type SimEvent } from '../src/sim/round.ts';
 import { burst, FUSE, HIGHEST, peakOf, SPARK } from '../src/sim/shells.ts';
+import { ENDS, leanOf, SEESAW, SEESAW_START, slam } from '../src/sim/seesaw.ts';
 import { dash, scatter, SHOAL_START } from '../src/sim/shoal.ts';
 import { conduct, makeStorm, sides, strikePay, touches, wire } from '../src/sim/storm.ts';
 import { HOLE_EDGE, TABLE } from '../src/sim/table.ts';
@@ -648,8 +650,8 @@ describe('puppy', () => {
     expect(PAY).toHaveLength(LAWN.spots);
     expect([...PAY].sort((a, b) => a - b)).toEqual(PAY);
   });
-  it('gets every ball, also the last one of a round, and so does the river of Beaver', () => {
-    for (const [id, type] of [['puppy', 'leap'], ['beaver', 'log']] as const) {
+  it('gets every ball, also the last one of a round, and so do the river of Beaver and the seesaw', () => {
+    for (const [id, type] of [['puppy', 'leap'], ['beaver', 'log'], ['seesaw', 'seesaw']] as const) {
       let late = 0;
       for (let seed = 1; seed <= 24; seed++) {
         const r = new Round(seed * 17, id), p = new Rng(seed);
@@ -966,5 +968,171 @@ describe('beaver', () => {
     const reed = whole('reed', 'time', 43);
     expect(reed.logs).toEqual([]);
     expect(reed.stats.dam).toBe(0);
+  });
+});
+
+describe('high five', () => {
+  const PAY = BALLS.find((b) => b.id === 'high-five')!.claps!;
+  it('claps with the earlier shots the guide showed on every clean shot, pays for how many, and a miss sends the oldest one home', () => {
+    const counts = [0, 0, 0, 0, 0, 0];
+    let missed = 0, rims = 0;
+    shots('high-five', 60, 14, (r, x, y) => {
+      const said = r.meets(x, y).map((m) => m.id).sort(), was = r.echoes, sky = r.strings.map((h) => h.id), start = r.tick;
+      let soon = 0;
+      return (seen) => {
+        const e = of(seen, 'score'), claps = seen.filter((c): c is Of<'clap'> => c.type === 'clap'), went = claps.map((c) => c.id).sort();
+        claps.forEach((c, i) => {
+          expect(c.count).toBe(i + 1);
+          expect(c.times).toBe(PAY[i + 1]);
+          expect(sky).toContain(c.id);
+        });
+        if (r.tick - start < SWING) soon++;
+        expect(soon).toBe(0);
+        // There is one echo for every string, always
+        expect(r.echoes.map((h) => h.id).sort()).toEqual(r.strings.map((h) => h.id).sort());
+        if (!e) {
+          missed++;
+          expect(r.echoes).toEqual(was.slice(1));
+          return void expect(of(seen, 'hush')?.gone.map((h) => h.id) ?? []).toEqual(was.slice(0, 1).map((h) => h.id));
+        }
+        expect(e.trick).toBe(PAY[claps.length]);
+        if (e.grade === 'rim') return void rims++;
+        if (!r.board.spin) expect(went).toEqual(said);
+        counts[claps.length]!++;
+      };
+    }, 0.25);
+    for (const n of counts.slice(0, 5)) expect(n).toBeGreaterThan(8);
+    expect(rims).toBeGreaterThan(20);
+    expect(missed).toBeGreaterThan(20);
+    for (let n = 1; n < PAY.length; n++) expect(PAY[n]!).toBeGreaterThan(PAY[n - 1]!);
+  });
+  it('starts with two shots already flying, the same ones for everybody in that sky, and hands stand only where they can be met', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const a = new Round(seed * 7, 'high-five', { mode: 'time' }), b = new Round(seed * 7, 'high-five', { mode: 'balls' });
+      expect(a.echoes).toHaveLength(2);
+      expect(a.strings).toHaveLength(2);
+      expect(a.echoes).toEqual(b.echoes);
+      expect(a.strings).toEqual(b.strings);
+      for (const m of a.meetingSpots()) {
+        expect(m.step).toBeGreaterThanOrEqual(SWING);
+        expect(a.echoes.map((e) => e.id)).toContain(m.id);
+      }
+    }
+  });
+  it('changes nothing by looking ahead, replays from a link in both modes, and no other ball has echoes', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('high-five', mode, 43);
+      expect(w.stats.claps).toBeGreaterThan(2);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    const a = new Round(9, 'high-five', { endless: true }), b = new Round(9, 'high-five', { endless: true });
+    for (let i = 0; i < 8; i++) {
+      for (const r of [a, b]) while (r.phase !== 'aim') r.step();
+      const p = options(a, 9)[0];
+      if (!p) break;
+      a.meetingSpots();
+      for (let k = 0; k < 5; k++) a.meets(...pull({ ...p, vx: p.vx + k * 0.3 }));
+      for (const r of [a, b]) r.launch(...pull(p));
+      for (const r of [a, b]) while (r.phase === 'fly') r.step();
+      expect(a.score).toBe(b.score);
+      expect(a.echoes).toEqual(b.echoes);
+    }
+    expect(BALLS.filter((b) => b.claps).map((b) => b.id)).toEqual(['high-five']);
+    expect(whole('reed', 'time', 43).echoes).toEqual([]);
+  });
+});
+
+describe('seesaw', () => {
+  const PAY = BALLS.find((b) => b.id === 'seesaw')!.launches!;
+  it('comes down where the guide showed on every basket, also off the rim, pays for the balls it launches, and a miss leaves them alone', () => {
+    const flew = [0, 0, 0, 0, 0, 0];
+    let missed = 0, rims = 0, edges = 0;
+    shots('seesaw', 60, 14, (r, x, y) => {
+      const said = r.tips(x, y)!, was = r.piles;
+      return (seen) => {
+        const e = of(seen, 'score');
+        if (!e) {
+          missed++;
+          expect(of(seen, 'seesaw')).toBe(undefined);
+          return void expect(r.piles).toEqual(was);
+        }
+        const { slam: did, x: down, before } = of(seen, 'seesaw')!;
+        if (!e.banked) expect(did).toEqual(said);
+        expect(before).toEqual(was);
+        expect(e.trick).toBe(PAY[did.flown.length]);
+        expect(r.piles).toEqual(did.balls);
+        // It is seen to come to rest in the place that counts
+        expect(Math.floor(down)).toBe(did.place);
+        if (down === ENDS[0] || down === ENDS[1]) edges++;
+        if (e.grade === 'rim') return void rims++;
+        flew[did.flown.length]!++;
+      };
+    }, 0.25);
+    for (const n of flew.slice(1, 5)) expect(n).toBeGreaterThan(8);
+    expect(edges).toBeGreaterThan(5);
+    expect(rims).toBeGreaterThan(20);
+    expect(missed).toBeGreaterThan(20);
+  });
+  it('falls to the place it counts in, also when a tilted ring catches it on the way up. Older rounds keep the old fall', () => {
+    for (const [ball, rules] of [['seesaw', undefined], ['beaver', undefined], ['puppy', undefined], ['beaver', 10], ['puppy', 10]] as const) {
+      let baskets = 0, astray = 0;
+      for (let seed = 1; seed <= 120; seed++) {
+        const r = new Round(seed * 29, ball, { endless: true, ...(rules && { rules }) }), rng = new Rng(seed);
+        for (let i = 0; i < 14; i++) {
+          while (r.phase !== 'aim') r.step();
+          // So fast and flat that some still climb at the ring
+          const { ox, oy, tx, ty } = r.board, t = rng.range(0.4, 0.75);
+          r.takeEvents();
+          r.launch(...pull({ vx: (tx - ox) / t, vy: (ty - oy) / t + 7 * t } as Plan));
+          let e: Of<'score'> | undefined;
+          for (let gone = false; !e && !gone; gone = r.events.some((h) => h.type === 'miss')) {
+            r.step();
+            e = of(r.events, 'score');
+          }
+          const down = r.falling ?? r.leaping ?? r.dropping;
+          if (!down || e?.grade === 'rim') continue;
+          for (let k = 0; k < down.steps; k++) r.step();
+          baskets++;
+          const place = r.falling?.lay.place ?? r.leaping?.leap.to ?? r.dropping!.event.slam.place, x = Math.max(0, Math.min(6, r.body.x));
+          if (x < place - 0.15 || x > place + 1.15) astray++;
+        }
+      }
+      expect(baskets).toBeGreaterThan(400);
+      if (rules) expect(astray, ball).toBeGreaterThan(10);
+      else expect(astray, ball).toBeLessThan(3);
+    }
+  });
+  it('throws up the nearest balls first, for as long as the blow lasts, and half of them come back', () => {
+    // At the end it has force for 9: one beside the middle takes 1, the next 2 and the last 3
+    expect(slam(SEESAW_START, 0, PAY)).toEqual({ place: 0, flown: [3, 4, 5], back: [3, 3], pay: 8, balls: [2, 1, 1, 2, 0, 0] });
+    expect(slam(SEESAW_START, 2, PAY)).toEqual({ place: 2, flown: [3, 4], back: [3], pay: 4, balls: [1, 1, 2, 1, 0, 1] });
+    expect(slam([0, 0, 0, 2, 2, 2], 0, PAY)).toMatchObject({ flown: [3, 3, 4, 4, 5], back: [3, 3, 4], pay: 32, balls: [1, 0, 0, 2, 1, 1] });
+    expect(slam([0, 0, 0, 0, 0, 1], 2, PAY)).toMatchObject({ flown: [5], back: [3], pay: 2, balls: [0, 0, 1, 1, 0, 0] });
+    // Nobody on the other side, and a place that is already full
+    expect(slam([0, 0, 0, 0, 2, 0], 4, PAY)).toMatchObject({ flown: [], pay: 1, balls: [0, 0, 0, 0, 2, 0] });
+    expect(leanOf([0, 0, 1, 0, 0, 0])).toBe(SEESAW.lean);
+    expect(leanOf([0, 1, 0, 0, 0, 1])).toBe(-SEESAW.lean);
+    expect(leanOf(SEESAW_START)).toBe(0);
+    for (let n = 1; n < PAY.length; n++) expect(PAY[n]!).toBe(PAY[n - 1]! * 2);
+  });
+  it('changes nothing by looking ahead, replays from a link in both modes, and no other ball has a seesaw', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('seesaw', mode, 43);
+      expect(w.stats.launched).toBeGreaterThan(2);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    const a = new Round(9, 'seesaw', { endless: true }), b = new Round(9, 'seesaw', { endless: true });
+    for (let i = 0; i < 8; i++) {
+      for (const r of [a, b]) while (r.phase !== 'aim') r.step();
+      const p = options(a, 9)[0];
+      if (!p) break;
+      for (let k = 0; k < 5; k++) a.tips(...pull({ ...p, vx: p.vx + k * 0.3 }));
+      for (const r of [a, b]) r.launch(...pull(p));
+      for (const r of [a, b]) while (r.phase === 'fly') r.step();
+      expect(a.score).toBe(b.score);
+      expect(a.piles).toEqual(b.piles);
+    }
+    expect(BALLS.filter((b) => b.launches).map((b) => b.id)).toEqual(['seesaw']);
+    expect(whole('reed', 'time', 43).piles).toEqual([]);
   });
 });
