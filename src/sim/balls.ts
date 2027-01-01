@@ -1,9 +1,10 @@
 import { MAX_STRINGS } from './constants.ts';
+import type { Gongs } from './gong.ts';
 import type { Hoops } from './hoops.ts';
 import type { Flyby } from './planet.ts';
 import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw' | 'shark' | 'lion' | 'hand' | 'racer';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw' | 'shark' | 'lion' | 'hand' | 'racer' | 'mallet';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -84,6 +85,8 @@ export interface BallTraits {
   readonly sulk?: number;
   /** Five racers leave the hand with it and fly to the same ring. What a shot is multiplied by when it gets there before none of them, one, two and so on. */
   readonly races?: readonly number[];
+  /** A gong hangs by nearly every ring. What it pays to bang it on the way in, and how big and how hard each kind is. */
+  readonly gong?: Gongs;
   /** Freezes every string it crosses. A frozen one is smashed instead, is gone, and multiplies the shot by this. */
   readonly frosts?: number;
   /** Every string crossed moves the moon a step towards the sun. What covering its edge pays, and all of it after a leap of no steps, one, two and so on. */
@@ -327,6 +330,9 @@ export const BALLS: readonly Ball[] = [
     "Slam one end. Each ball that flies off doubles the shot", "Land near the middle and only the light ones fly", { noString: true, launches: [1, 2, 4, 8, 16, 32] }),
   ball("High five", "Weavers", "prototype", [20, 0], ["#ffcf3f", "#3b2a86", "hand", 0.25],
     "Your last shots fly again. Meet them in the air, up to ×6", "Meet nobody and it pays little. A miss sends one home", { radius: 0.3, claps: [1, 2, 3, 4, 5, 6], sulk: 1, streakStep: 0.25 }),
+  ball("Gong", "Weavers", "prototype", [11, 0], ["#8f0f1c", "#f2a65e", "mallet", 0.05],
+    "Bang the gong on the way in: ×4, ×8 or ×20", "Most gold gongs are tiny, and a bad bounce misses the ring",
+    { noString: true, streakStep: 2, gong: { pay: [4, 8, 20], sizes: [0.14, 0.4, 0.72], odds: [0.33, 0.53, 0.8], share: [[1, 1, 1.1], [1.5, 1.2, 0.6], [2.5, 0.8, 0.3]], miss: 0.5 } }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],

@@ -315,6 +315,16 @@ export class Audio {
     for (let i = 0; i < 24; i++) this.air(1100 + Math.random() * 1100, 900 + Math.random() * 500, 0.05, 0.13 * (1 - i / 32), 0.1 + i * 0.045 + Math.random() * 0.05);
     [[523, 0], [523, 0.11], [523, 0.22], [784, 0.34], [1047, 0.5]].forEach(([f, at]) => this.ring(f!, f === 523 ? 0.35 : 1.5, 0.11, [[1, 1], [2.005, 0.5], [3.01, 0.3], [4.02, 0.12]], at));
   }
+  /** A gong: a thump of felt, then a tone that wavers, with a shimmer that swells above it. The bigger it is the lower it rings, and gold sings. */
+  gong(metal: number, size: number): void {
+    const f = [415, 220, 131][size]! * [0.89, 1, 1.12][metal]!, long = [1.9, 2.7, 3.4][size]!, loud = [0.2, 0.24, 0.27][size]!;
+    const metallic = [[1, 1], [1.48, 0.7], [2.01, 0.6], [2.76, 0.5], [3.43, 0.34], [4.6, 0.22], [5.9, 0.12]] as const;
+    this.air(700, 160, 0.07, 0.34);
+    this.ring(f, long, loud, metallic);
+    this.ring(f * 1.007, long * 0.9, loud * 0.5, metallic.slice(0, 4), 0.012);
+    this.ring(f * 5.3, long * 0.7, 0.035 + metal * 0.012, [[1, 1], [1.21, 0.8], [1.47, 0.6]], 0.08);
+    if (metal === 2) [784, 1175, 1568].forEach((n, i) => this.ring(n, 1.9, 0.075, [[1, 1], [2.005, 0.35]], 0.1 + i * 0.07));
+  }
   /** One of the earlier shots goes home. */
   hush(): void {
     this.ring(330, 0.5, 0.07, [[1, 1], [2.01, 0.25]], 0.1);

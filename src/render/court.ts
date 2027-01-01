@@ -14,8 +14,10 @@ import type { HarpString } from '../sim/strings.ts';
 import type { Star } from '../sim/stars.ts';
 import { TOUCH, type Storm } from '../sim/storm.ts';
 import { HOLE_REACH, type Hole, type Roll } from '../sim/table.ts';
+import type { Gong } from '../sim/gong.ts';
 import type { Column } from '../sim/hoops.ts';
 import type { Dash } from '../sim/shoal.ts';
+import { Belfry } from './belfry.ts';
 import { Circus, type Aimed } from './circus.ts';
 import { Hands, type Company } from './hands.ts';
 import { Racetrack, type Race } from './racetrack.ts';
@@ -33,7 +35,7 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw', 'shark', 'lion', 'hand', 'racer'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw', 'shark', 'lion', 'hand', 'racer', 'mallet'];
 /** What a planet can look like: two colours of cloud. Which one is up to where it hangs. */
 const WORLDS = [[[0.95, 0.5, 0.22], [1, 0.84, 0.6]], [[0.16, 0.5, 0.62], [0.72, 0.95, 0.88]], [[0.44, 0.26, 0.72], [1, 0.62, 0.72]], [[0.2, 0.34, 0.85], [0.82, 0.88, 1]]] as const;
 /** The three rings around it, nearest first. */
@@ -171,6 +173,8 @@ export class Court {
   private circus: Circus | null = null;
   /** The balls of earlier shots, built the first time they are needed. */
   private hands: Hands | null = null;
+  /** The gong, built the first time it is needed. */
+  private belfry: Belfry | null = null;
   /** The lanes, the racers and the tape, built the first time they are needed. */
   private track: Racetrack | null = null;
   /** The river under the rings and the logs in it, built the first time it is needed. */
@@ -331,6 +335,12 @@ export class Court {
         .add(smoothstep(0.02, -0.16, P.y.add(P.x.mul(0.1))).mul(is(23)))
         // An open hand
         .add(smoothstep(0.04, -0.03, handShape(P.xy.mul(1.12))).mul(step(0, P.z)).mul(is(25)))
+        // Yarn wound round a mallet: three bundles, one over the other, with the thread between them
+        .add(Fn(() => {
+          const wind = (a: any, b: any) => smoothstep(0.35, 0.75, sin(a.mul(46)).mul(0.5).add(0.5)).mul(step(abs(b), 0.42));
+          const first = wind(P.y.add(P.x.mul(0.35)), P.x.sub(P.y.mul(0.35))), second = wind(P.x.sub(P.y.mul(0.6)), P.y.add(P.x.mul(0.6)));
+          return max(first.mul(0.62), second.mul(0.4));
+        })().mul(is(27)))
         // The number one
         .add(smoothstep(0.15, 0.1, min(stroke(P, 0.06, 0.46, 0.06, -0.46), stroke(P, 0.06, 0.46, -0.24, 0.2))).mul(step(0, P.z)).mul(is(26)));
       return mix(this.ballA, this.ballB, marks);
@@ -619,6 +629,8 @@ export class Court {
     this.hands?.hide();
     if (b.races && !this.track) this.track = new Racetrack(this.scene);
     this.track?.hide();
+    if (b.gong && !this.belfry) this.belfry = new Belfry(this.scene, this.tints);
+    this.belfry?.hide();
     if (b.logs && !this.river) this.river = this.pourRiver();
     if (this.river) this.river.sheet.visible = false;
     if (b.current && !this.storm) this.storm = this.brew();
@@ -1185,6 +1197,17 @@ export class Court {
     this.hands?.clap(id, x, y);
     this.burst(x, y, 8 + count * 3, 2.2 + count * 0.5);
     if (all && !calm) Object.assign(this.flash, { x, y, age: 0 });
+  }
+  drawGong(g: Gong | null, aimed: boolean, calm: boolean, dt: number): void {
+    this.belfry?.draw(g, aimed, calm, dt);
+  }
+  /** The ball bangs it. Gold throws more sparks than bronze. */
+  bang(x: number, y: number, metal: number, calm: boolean): void {
+    this.belfry?.bang();
+    this.burst(x, y, 14 + metal * 14, 2.4 + metal * 1.3, metal === 1 ? 5 : 4);
+    if (metal !== 2) return;
+    this.burst(x, y, 34, 6.5, 4);
+    if (!calm) Object.assign(this.flash, { x, y, age: 0 });
   }
   drawRace(race: Race | null, calm: boolean, dt: number): void {
     this.track?.draw(race, calm, dt);

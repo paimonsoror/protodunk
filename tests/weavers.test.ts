@@ -1236,6 +1236,112 @@ describe('racer', () => {
   });
 });
 
+describe('gong', () => {
+  const ball = BALLS.find((b) => b.id === 'gong')!, GONG = ball.gong!;
+  /** The same sky as far into a round as this, for a throw that changes nothing else. */
+  const sky = (seed: number, mode: 'time' | 'balls', index: number): Round => {
+    const r = new Round(seed * 131, 'gong', { mode, endless: true });
+    for (let i = 0; i < index; i++) (r as unknown as { nextBoard(): void }).nextBoard();
+    r.phase = 'aim';
+    return r;
+  };
+  it('rings when the guide said so, pays for its metal, and a ball that then misses still gets a little', () => {
+    const paid = [0, 0, 0];
+    let rang = 0, straight = 0, hummed = 0;
+    shots('gong', 70, 14, (r, x, y) => {
+      const { gong: g } = r, said = r.bangs(x, y), before = r.score;
+      return (seen) => {
+        const hit = of(seen, 'gong'), e = of(seen, 'score'), hum = of(seen, 'hum');
+        expect(of(seen, 'bank')).toBe(undefined);
+        expect(seen.filter((s) => s.type === 'gong').length).toBeLessThanOrEqual(1);
+        // A ball that touched the rim first goes its own way, and so does one that only meets the gong after that
+        const rim = seen.findIndex((s) => s.type === 'rim'), bell = seen.findIndex((s) => s.type === 'gong');
+        if (rim < 0 || (bell >= 0 && bell < rim)) expect(!!said).toBe(!!hit);
+        if (hit) {
+          rang++;
+          expect(hit.gong).toEqual(g);
+          expect(hit.times).toBe(GONG.pay[g!.metal]);
+          if (said && (rim < 0 || bell < rim)) expect(Math.hypot(hit.x - said.x, hit.y - said.y)).toBeLessThan(0.5);
+        }
+        if (e) {
+          expect(hum).toBe(undefined);
+          expect(e.trick).toBe(hit ? GONG.pay[g!.metal] : 1);
+          if (hit) paid[g!.metal]!++;
+          else straight++;
+          return;
+        }
+        if (!hit) return void expect(hum).toBe(undefined);
+        hummed++;
+        expect(hum!.points).toBe(Math.round(ball.makePoints * hit.times * GONG.miss));
+        expect(r.score).toBe(before + hum!.points);
+      };
+    }, 0.25);
+    for (const n of paid) expect(n).toBeGreaterThan(10);
+    expect(rang).toBeGreaterThan(100);
+    expect(straight).toBeGreaterThan(100);
+    expect(hummed).toBeGreaterThan(20);
+    expect(GONG.pay[0]!).toBeLessThan(GONG.pay[1]!);
+    expect(GONG.pay[1]!).toBeLessThan(GONG.pay[2]!);
+  });
+  it('hangs on the screen in every size and metal, can be hit, and never blocks the straight way', () => {
+    const kinds = new Map<string, number>();
+    let skies = 0, none = 0;
+    for (let seed = 1; seed <= 45; seed++) for (const mode of ['time', 'balls'] as const) for (const index of [0, 5, 11, 17]) {
+      const r = sky(seed, mode, index), { board: b, gong: g } = r;
+      skies++;
+      expect(b.spin).toBe(0);
+      expect(b.panel).toBe(g);
+      const all = options(r, 30);
+      expect(all.some((p) => !p.banked), `straight, seed ${seed} ${mode} ${index}`).toBe(true);
+      if (!g) {
+        none++;
+        continue;
+      }
+      kinds.set(`${g.size}${g.metal}`, (kinds.get(`${g.size}${g.metal}`) ?? 0) + 1);
+      expect(g.half).toBe(GONG.sizes[g.size]);
+      expect(g.nx * g.nx + g.ny * g.ny).toBeCloseTo(1, 9);
+      expect(g.y + Math.abs(g.nx) * g.half).toBeLessThanOrEqual(7.5);
+      expect(g.x - Math.abs(g.ny) * g.half).toBeGreaterThanOrEqual(0.2);
+    }
+    // In about one sky of seven there is no place for a gong that keeps its promise, and the shot is a plain one
+    expect(none / skies).toBeLessThan(0.22);
+    expect([...kinds.keys()].sort()).toEqual(['00', '01', '02', '10', '11', '12', '20', '21', '22']);
+    // Gold is mostly small and bronze is mostly big
+    expect(kinds.get('02')!).toBeGreaterThan(kinds.get('22')!);
+    expect(kinds.get('20')!).toBeGreaterThan(kinds.get('00')!);
+  });
+  it('shows the way off the gong but never the way into the ring', () => {
+    let seen = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const r = sky(seed, 'time', seed % 9), { board: b } = r, before = JSON.stringify(r);
+      for (const p of options(r, 12)) {
+        const said = r.bangs(...pull(p));
+        expect(!!said).toBe(p.banked);
+        if (!said) continue;
+        seen++;
+        expect(said.way.length).toBeLessThanOrEqual(4);
+        for (let i = 0; i < said.way.length; i += 2) expect((said.way[i]! - b.tx) * b.nx + (said.way[i + 1]! - b.ty) * b.ny).toBeGreaterThan(0);
+      }
+      expect(JSON.stringify(r)).toBe(before);
+    }
+    expect(seen).toBeGreaterThan(40);
+  });
+  it('replays from a link in both modes, gives everyone the same gongs, and no other ball has one', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('gong', mode, 47);
+      expect(w.stats.gongs).toBeGreaterThan(0);
+      expect(w.stats.golds).toBeLessThanOrEqual(w.stats.gongs);
+      expect(w.stats.banks).toBe(w.stats.gongs);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+      for (const index of [0, 4, 9]) expect(sky(8, mode, index).gong).toEqual(sky(8, mode, index).gong);
+    }
+    expect(BALLS.filter((b) => b.gong).map((b) => b.id)).toEqual(['gong']);
+    const reed = whole('reed', 'time', 47);
+    expect(reed.gong).toBe(null);
+    expect(reed.stats.gongs + reed.stats.golds).toBe(0);
+  });
+});
+
 describe('payouts within reach', () => {
   const find = { seesaw: (r: Round) => (x: number, y: number) => r.tips(x, y)?.place, puppy: (r: Round) => (x: number, y: number) => r.fetch(x, y)?.to, shark: (r: Round) => (x: number, y: number) => r.dashAt(x, y)?.lane };
   it.each(['seesaw', 'puppy', 'shark'] as const)('%s: a bright number can be hit, a faint one hardly ever, and looking changes nothing', (id) => {

@@ -73,6 +73,7 @@ const HINTS = {
   seesaw: 'Slam one end to launch the other',
   lob: 'Throw higher to land further right',
   race: 'Fly under a rival to beat it to the ring',
+  gong: 'Bang the gong on the way in. Gold pays the most',
   planet: 'Skim past the planet. Closer pays more, but do not hit it',
   higher: 'The cloud needs a string too. Throw higher',
   lower: 'The mast needs a string too. Throw lower',
@@ -82,7 +83,7 @@ const HINTS = {
 /** A bolt only counts as within reach if the arc for it has at least this much room in the ring. */
 const EASY_ROOM = 0.2;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers', 'claps', 'seesaw', 'lob', 'race'];
+const PASSING: readonly string[] = ['gong', 'knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers', 'claps', 'seesaw', 'lob', 'race'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -146,6 +147,8 @@ export class Game {
   private flown = -1;
   /** Racer: how the aimed or flying shot would do, and whether time has slowed down for it. */
   private lane: ReturnType<Round['racing']> = null;
+  /** Where the aimed shot would bang the gong. */
+  private strikes: ReturnType<Round['bangs']> = null;
   private photographed = false;
   /** The puppy as the player last saw it sit. While a ball falls the grass still shows what it paid before. */
   private sits: Pup | null = null;
@@ -403,7 +406,9 @@ export class Game {
     court.drawPit(over ? null : r.hole, !!knock?.potted, still);
     if (knock) court.drawRoll(knock);
     court.drawGhost(over ? null : knock && !knock.potted ? { ...r.board, tx: knock.x, ty: knock.y, spin: 0 } : r.other, still, this.snapRing);
-    court.drawPanel(over ? null : r.board.panel, still);
+    this.strikes = pull && r.phase === 'aim' && r.gong ? r.bangs(pull.x, pull.y) : null;
+    if (r.ball.gong) court.drawGong(over ? null : r.gong, !!this.strikes, this.stage.calm, still);
+    court.drawPanel(over || r.gong ? null : r.board.panel, still);
     court.drawKnot(!over && r.knot && (r.volley.length ? !r.volley.every((f) => f.threaded || f.state === 'in' || f.state === 'out') : !r.threaded) && r.phase !== 'after' ? r.knot : null, r.ball.radius + KNOT_REACH, still);
     this.blow = pull && r.phase === 'aim' ? r.tips(pull.x, pull.y) : null;
     court.drawSeesaw(over || !r.ball.launches ? null : { balls: this.lying, aimed: this.blow }, r.phase === 'fly' && r.body.vy < 0 ? Math.max(0, Math.min(1, r.board.ty - 0.4 - y)) : 0, this.stage.calm, still);
@@ -552,6 +557,10 @@ export class Game {
       // Under the top of the fastest lane, because the way to win leads below it
       const q = r.racers[0]!, top = q.vy / GRAVITY;
       this.ui.signs([r.ball.races![RACERS]!], this.lane?.place === 1 ? 0 : -1, 15, () => this.stage.toScreen(r.board.ox + q.vx * top, q.top - 0.42));
+    } else if (r.gong && live && r.phase === 'aim') {
+      // On the metal: dark on silver and gold, light on bronze. A saucer is too small for that, so there it stands behind, clear of the score
+      const { gong: g } = r, x = g.x - g.nx * 0.62, y = g.y - g.ny * 0.62, corner = (x < 3.4 && y > 6.1) || y > 7.5;
+      this.ui.signs([r.ball.gong!.pay[g.metal]!], this.strikes ? 0 : -1, r.ball.gong!.pay[2], () => (g.size ? this.stage.toScreen(g.x, g.y) : corner ? this.stage.toScreen(g.x - 0.2, g.y - 0.6) : this.stage.toScreen(x, y)), [], g.size > 0 && g.metal > 0);
     } else this.ui.signs(null);
     if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
     if (r.ball.straight) court.drawEdges(EDGES, 0.5);
@@ -672,8 +681,10 @@ export class Game {
     if (ball.straight) Object.assign(s, beamOut(s.vx, s.vy));
     let floor = 0, crashed = false;
     // Among burning hoops it leads up to them, and no further
-    const dots = Math.round(ball.guide * tuning.guide), hoops = r.column?.x ?? null, hit = this.jump?.hit;
-    for (let i = 0; i < (whole || hoops !== null ? 40 : dots); i++) {
+    // To a gong it leads all the way, and shows which way the ball comes off it
+    const dots = Math.round(ball.guide * tuning.guide), { strikes } = this, hoops = r.column?.x ?? null, hit = this.jump?.hit;
+    for (let i = 0; i < (whole || hoops !== null || strikes ? 40 : dots); i++) {
+      if (strikes && (i + 1) * 7 >= strikes.steps) break;
       if (hoops !== null && (i >= dots ? s.x < hoops + 0.3 : !!hit && s.x < hit.x + 0.3)) break;
       for (let j = 0; j < 7; j++) {
         fly(s, ball, r.board, STEP);
@@ -687,6 +698,7 @@ export class Game {
       if ((whole && s.vy < 0 && s.y < r.board.ty) || (this.skipsAt && (i + 1) * 7 > (this.skipsAhead[0]?.after ?? 999))) break;
       this.guide.push(s.x, s.y);
     }
+    if (strikes) this.guide.push(strikes.x, strikes.y, ...strikes.way);
     this.stage.court.drawGuide(this.guide, strength);
   }
   /** Is there a fair arc that would set off lightning, and what is the most that stars or ice could pay? The player is told that there is one, never which. */
@@ -819,6 +831,7 @@ export class Game {
         else if (round.echoes.length) this.hint('claps');
         else if (round.ball.launches) this.hint(this.saved.hints.includes('seesaw') && this.worthHigher() ? 'lob' : 'seesaw');
         else if (round.racers.length) this.hint('race');
+        else if (round.gong) this.hint('gong');
         else if (round.column) this.hint(this.saved.hints.includes('hoops') && !round.board.spin && this.waysOn().some((n) => n < FEW_WAYS) ? 'embers' : 'hoops');
         else if (round.board.planet) this.hint('planet');
         else if (round.moon && round.strings.length) this.hint('moon');
@@ -909,6 +922,23 @@ export class Game {
           log('bump');
         }
         buzz([12, 18, 26]);
+        break;
+      case 'gong': {
+        const { metal, size } = e.gong;
+        court.bang(e.x, e.y, metal, stage.calm);
+        stage.kick(-0.04 - metal * 0.03, -0.02 - metal * 0.03);
+        // Will it drop in? For gold, time holds its breath
+        if (metal && !stage.calm) this.slowFor = [0, 0.16, 0.45][metal]!;
+        if (live) {
+          audio.gong(metal, size);
+          log('gong', { metal: ['bronze', 'silver', 'gold'][metal]!, size: ['saucer', 'plate', 'door'][size]! });
+          this.finishHint('gong');
+        }
+        buzz(metal === 2 ? [40, 30, 70] : 14 + metal * 10);
+        break;
+      }
+      case 'hum':
+        if (live) this.ui.hum(round, e.points, stage.toScreen(e.x, e.y > 3.2 ? e.y - 1.2 : e.y + 1.2));
         break;
       case 'bank':
         court.burst(e.x, e.y, 26, 3.2);

@@ -52,7 +52,7 @@ function judge(r: Round, vx: number, vy: number, a: Arrival, bounces = 0): Plan 
   if (b.spin) steep = Math.abs(steep);
   const ring = RINGS[b.ring];
   if (steep < (ring.wall ? 0.76 : 0.15)) return null;
-  const bonus = (a.top > HIGH_ARC + 0.1 ? HIGH_BONUS : 1) * (Math.abs(vx) > FAST_THROW + 0.2 ? FAST_BONUS : 1) * (a.banked ? BANK_BONUS : 1) * (bounces ? (ball.dribble?.[bounces - 1] ?? 1) : 1) * (a.near === undefined ? 1 : passPay(ball.flyby!, a.near));
+  const bonus = (a.top > HIGH_ARC + 0.1 ? HIGH_BONUS : 1) * (Math.abs(vx) > FAST_THROW + 0.2 ? FAST_BONUS : 1) * (a.banked ? (r.gong ? ball.gong!.pay[r.gong.metal]! : BANK_BONUS) : 1) * (bounces ? (ball.dribble?.[bounces - 1] ?? 1) : 1) * (a.near === undefined ? 1 : passPay(ball.flyby!, a.near));
   return { vx, vy, bonus, banked: a.banked, top: a.top, bounces, time: a.time, crossed: 0, threads: false, ...(a.near !== undefined && { near: a.near }), room: RING_RADIUS * ring.size * steep - ball.radius };
 }
 

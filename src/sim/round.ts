@@ -23,6 +23,7 @@ import { cover, newMoon, type Moon } from './eclipse.ts';
 import { drift, fallTo } from './fall.ts';
 import { ENDS, leanOf, onBoard, seatAt, SEESAW_START, slam as slamOn, type Slam } from './seesaw.ts';
 import { echoAt, opening, SWING, type Echo } from './echo.ts';
+import { hangGong, still, type Gong } from './gong.ts';
 import { finish, makeRacers, track, type Finish, type Racer } from './race.ts';
 import { clank, hoopAt, makeColumn, roomy, type Column } from './hoops.ts';
 import { findStars, type Star } from './stars.ts';
@@ -48,6 +49,8 @@ export type SimEvent =
   | { type: 'hush'; gone: readonly HarpString[] }
   | { type: 'seesaw'; x: number; y: number; slam: Slam; before: readonly number[] }
   | { type: 'finish'; x: number; y: number; finish: Finish }
+  | { type: 'gong'; x: number; y: number; gong: Gong; times: number }
+  | { type: 'hum'; x: number; y: number; points: number }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'tap'; x: number; y: number }
   | { type: 'pop'; x: number; y: number }
@@ -121,6 +124,9 @@ export interface RoundStats {
   launched: number;
   /** Races won. */
   wins: number;
+  /** Baskets off a gong, and off a golden one. */
+  gongs: number;
+  golds: number;
   /** The most logs joined up by one shot. */
   dam: number;
   /** The most fireworks one shot has set off. */
@@ -203,6 +209,8 @@ const MOST_FAT = 0.6;
 const ACCIDENT_SHARE = 0.25;
 const AFTER_SCORE = 0.42;
 const AFTER_MISS = 0.12;
+/** How far the aiming guide follows the ball off a gong: this many dots, this many steps apart, and never up to the ring. */
+const WAY_DOTS = 2, WAY_STEPS = 6, WAY_ENDS = 0.3;
 /** Seconds a new log is seen in the river before the next throw. */
 const SETTLES = 0.2;
 /** A rim touch slower than this makes no spark and no sound. */
@@ -232,7 +240,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shoal: 0, hoops: 0, smallest: 0, claps: 0, launched: 0, wins: 0, shattered: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shoal: 0, hoops: 0, smallest: 0, claps: 0, launched: 0, wins: 0, gongs: 0, golds: 0, shattered: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -740,6 +748,29 @@ export class Round {
     }
     return null;
   }
+  /** The gong beside the ring, if this ball has one and there is room for it. */
+  get gong(): Gong | null {
+    return this.ball.gong ? (this.board.panel as Gong | null) : null;
+  }
+  /** Where this pull would bang the gong, the steps it needs, and the first bit of the way it then takes. It says nothing about whether the shot goes in. */
+  bangs(x: number, y: number): { x: number; y: number; steps: number; way: readonly number[] } | null {
+    const { ball, board: b, gong: g } = this, s: Body = { x: b.ox, y: b.oy, ...this.leaving(x, y) }, edge = RING_RADIUS * RINGS[b.ring].size;
+    const above = () => (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny, aside = () => Math.abs((s.x - b.tx) * b.ny - (s.y - b.ty) * b.nx);
+    for (let i = 1; g && i < 5 * HZ && (s.vy > 0 || s.y > b.ty - 1.5); i++) {
+      const before = above();
+      fly(s, ball, b, STEP);
+      if (before > 0 && above() <= 0 && aside() < edge) return null;
+      if (!bounceOffPanel(s, ball.radius, g)) continue;
+      const at = { x: s.x, y: s.y, steps: i }, way: number[] = [];
+      for (let k = 1; k <= WAY_DOTS * WAY_STEPS && (above() > WAY_ENDS || aside() > edge + WAY_ENDS); k++) {
+        fly(s, ball, b, STEP);
+        bounceOffPanel(s, ball.radius, g);
+        if (k % WAY_STEPS === 0) way.push(s.x, s.y);
+      }
+      return { ...at, way };
+    }
+    return null;
+  }
   /** What the fish would do about this pull, for the aiming guide. */
   dashAt(x: number, y: number): Dash | null {
     return this.ball.shoal ? dash(this.fish, laneAt(this.passing8(x, y)), this.ball.shoal) : null;
@@ -920,6 +951,10 @@ export class Round {
       this.body.x = this.prev.x = this.board.ox;
       this.column = makeColumn(this.board, this.thin.hoops, this.seed, this.boardIndex);
     }
+    if (this.thin.gong) {
+      this.board = still(this.board);
+      this.board = { ...this.board, panel: hangGong(this.board, this.thin.gong, this.seed, this.boardIndex) };
+    }
     if (this.thin.races) {
       this.board = track(this.board);
       this.racers = makeRacers(this.board, this.seed, this.boardIndex, this.thin.radius);
@@ -967,8 +1002,13 @@ export class Round {
     this.bounceOffCourt();
     // A bank is still clean. Only the rim ends a streak.
     if (b.panel && bounceOffPanel(s, this.ball.radius, b.panel)) {
+      const { gong } = this, x = s.x - b.panel.nx * this.ball.radius, y = s.y - b.panel.ny * this.ball.radius;
+      // A gong rings once. Hitting it again changes nothing
+      if (gong && !this.banked) {
+        this.trick = this.ball.gong!.pay[gong.metal]!;
+        this.events.push({ type: 'gong', x, y, gong, times: this.trick });
+      } else if (!gong) this.events.push({ type: 'bank', x, y });
       this.banked = true;
-      this.events.push({ type: 'bank', x: s.x - b.panel.nx * this.ball.radius, y: s.y - b.panel.ny * this.ball.radius });
     }
     if (this.rocks.length) this.hitRocks();
     if (b.planet) this.passPlanet();
@@ -1280,7 +1320,7 @@ export class Round {
     const crossed = this.crossedNow.length;
     const old = OLD_RUN_PAY[ball.id]?.find(([before]) => this.older(before));
     const pay = this.mode === 'balls' ? (old?.[1] ?? RUN_PAY[ball.id] ?? 1) : 1;
-    const bonus = pay * ring.bonus * (this.board.brave ? BRAVE_BONUS[this.mode] : 1) * (this.threaded ? (this.older(5) ? 2 : KNOT_BONUS) : 1) * (this.high ? (this.older(6) ? 1.5 : HIGH_BONUS) : 1) * (this.fast ? FAST_BONUS : 1) * (this.banked ? BANK_BONUS : 1);
+    const bonus = pay * ring.bonus * (this.board.brave ? BRAVE_BONUS[this.mode] : 1) * (this.threaded ? (this.older(5) ? 2 : KNOT_BONUS) : 1) * (this.high ? (this.older(6) ? 1.5 : HIGH_BONUS) : 1) * (this.fast ? FAST_BONUS : 1) * (this.banked && !ball.gong ? BANK_BONUS : 1);
     if (ball.climbs && this.top <= this.flag) this.streak = 0;
     // Size only pays for a clean swish. Off the rim, a funnel let huge ones in for nothing
     const full = !!this.lastOne, prize = full && !this.older(9) ? ALL_IN : 0;
@@ -1412,6 +1452,8 @@ export class Round {
     if (this.high) st.highs++;
     if (this.fast) st.fasts++;
     if (this.banked) st.banks++;
+    if (this.banked && ball.gong) st.gongs++;
+    if (this.banked && this.gong?.metal === 2) st.golds++;
     if (this.roll?.potted) st.potted++;
     st.skips += this.skips.length;
     if (route) st.strikes++;
@@ -1518,6 +1560,12 @@ export class Round {
     this.phase = 'after';
     this.wait = blast ? AFTER_SCORE : AFTER_MISS;
     if (blast) this.blowUp(blast);
+    if (this.gong && this.banked) {
+      // The gong still hums, and that is worth a little
+      const points = Math.round(this.ball.makePoints * (this.mode === 'balls' ? RUN_PAY[this.ball.id]! : 1) * this.trick * this.ball.gong!.miss);
+      this.score += points;
+      this.events.push({ type: 'hum', x: this.gong.x, y: this.gong.y, points });
+    }
     this.events.push({ type: 'miss', lost });
     if (!this.ball.sulk || !this.echoes.length) return;
     // The oldest echoes go home, and their strings go with them

@@ -6,7 +6,7 @@ A family is one idea you can feel. A ball is one trade-off within it.
 
 The last three columns compare average points with Reed, the starting ball, over 240 simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth and Slam are the exceptions, with a guess at how well people read a flight and time a tap. The players also choose one shot at a time, so they undersell balls that reward planning ahead, most of all Shark, Snowglass and Eclipse. They also seldom find the arcs through Lion's small hoops.
 
-Launch means the first 40, which include the 37 prototype balls. Add `?all` to the game address to try all 90.
+Launch means the first 41, which include the 38 prototype balls. Add `?all` to the game address to try all 91.
 
 ## Earthlings
 
@@ -176,6 +176,7 @@ Change the strings themselves.
 | Racer | Prototype | Five rivals race you to the ring. Beat them all for ×15 | To win you must fly flat, and the ring looks narrow then | 4 | 0 | 0.97 | 0.85 | 0.74 |
 | Seesaw | Prototype | Slam one end. Each ball that flies off doubles the shot | Land near the middle and only the light ones fly | 7 | 0 | 0.74 | 0.83 | 0.97 |
 | High five | Prototype | Your last shots fly again. Meet them in the air, up to ×6 | Meet nobody and it pays little. A miss sends one home | 20 | 0 | 0.91 | 1.01 | 0.87 |
+| Gong | Prototype | Bang the gong on the way in: ×4, ×8 or ×20 | Most gold gongs are tiny, and a bad bounce misses the ring | 11 | 0 | 0.80 | 0.89 | 0.98 |
 | Piggy | Prototype | Saves every swish. Smash it on the rim to get paid | Gets fatter. Break it by accident and most is gone | 30 | 30 | 1.04 | 0.98 | 0.84 |
 | Twin | Later | Leaves two strings per make | Old strings vanish twice as fast | 14 | 9 | 1.00 | 1.05 | 1.10 |
 | Reaper | Later | Strings pay a fortune | Cuts every string it crosses | 10 | 48 | 1.04 | 1.10 | 1.20 |

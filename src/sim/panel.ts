@@ -11,21 +11,24 @@ export interface Panel {
   /** Unit vector pointing out of the face that the ball should hit. */
   readonly nx: number;
   readonly ny: number;
+  /** Half its length, if it is not a usual panel. */
+  readonly half?: number;
 }
 
 /** Half the length of a panel, seen from the side. */
 export const PANEL_HALF = 0.75;
-const THICK = 0.05;
-const BOUNCE = 0.8;
+export const THICK = 0.05;
+export const BOUNCE = 0.8;
 const FIRST_THROW = 4;
 const SHARE = 0.42;
 const PLAIN = 0.3;
 /** Smallest change of speed that makes a bank worth the name, rather than a graze. */
-const REAL_BOUNCE = 5;
+export const REAL_BOUNCE = 5;
 
 /** Shortest distance from a point to the panel. */
-function distance(p: Panel, x: number, y: number): number {
-  const along = Math.max(-PANEL_HALF, Math.min(PANEL_HALF, (x - p.x) * p.ny - (y - p.y) * p.nx));
+export function distance(p: Panel, x: number, y: number): number {
+  const half = p.half ?? PANEL_HALF;
+  const along = Math.max(-half, Math.min(half, (x - p.x) * p.ny - (y - p.y) * p.nx));
   const dx = x - p.x - p.ny * along;
   const dy = y - p.y + p.nx * along;
   return Math.sqrt(dx * dx + dy * dy);
@@ -33,7 +36,8 @@ function distance(p: Panel, x: number, y: number): number {
 
 /** Turns the ball away from the panel. True when it struck. */
 export function bounceOffPanel(s: Body, radius: number, p: Panel): boolean {
-  const along = Math.max(-PANEL_HALF, Math.min(PANEL_HALF, (s.x - p.x) * p.ny - (s.y - p.y) * p.nx));
+  const half = p.half ?? PANEL_HALF;
+  const along = Math.max(-half, Math.min(half, (s.x - p.x) * p.ny - (s.y - p.y) * p.nx));
   let dx = s.x - p.x - p.ny * along;
   let dy = s.y - p.y + p.nx * along;
   const d = Math.sqrt(dx * dx + dy * dy) || 1e-6;
@@ -51,7 +55,7 @@ export function bounceOffPanel(s: Body, radius: number, p: Panel): boolean {
 }
 
 /** Is there still a clean direct shot for a plain ball? */
-function directIsOpen(b: Board, p: Panel): boolean {
+export function directIsOpen(b: Board, p: Panel): boolean {
   for (let apex = Math.max(b.oy, b.ty) + 0.6; apex < 7.4; apex += 0.3) {
     const vy = Math.sqrt(2 * GRAVITY * (apex - b.oy));
     const time = (vy + Math.sqrt(2 * GRAVITY * (apex - b.ty))) / GRAVITY;
