@@ -1248,7 +1248,7 @@ describe('gong', () => {
   };
   it('rings when the guide said so, pays for its metal, and a ball that then misses still gets a little', () => {
     const paid = [0, 0, 0];
-    let rang = 0, straight = 0, hummed = 0;
+    let rang = 0, straight = 0, hummed = 0, blocked = 0;
     shots('gong', 70, 14, (r, x, y) => {
       const { gong: g } = r, said = r.bangs(x, y), before = r.score;
       return (seen) => {
@@ -1257,13 +1257,18 @@ describe('gong', () => {
         expect(seen.filter((s) => s.type === 'gong').length).toBeLessThanOrEqual(1);
         // A ball that touched the rim first goes its own way, and so does one that only meets the gong after that
         const rim = seen.findIndex((s) => s.type === 'rim'), bell = seen.findIndex((s) => s.type === 'gong');
-        if (rim < 0 || (bell >= 0 && bell < rim)) expect(!!said).toBe(!!hit);
+        if (rim < 0 || (bell >= 0 && bell < rim)) expect(!!said && !said.rim).toBe(!!hit);
+        else {
+          // The guide never leads through the ring to the gong
+          expect(said?.rim ?? true).toBe(true);
+          if (said) blocked++;
+        }
         if (hit) {
           rang++;
           // Still the same gong, a little further into its swing
           expect(hit.gong).toMatchObject({ metal: g!.metal, size: g!.size, rock: { home: g!.rock!.home } });
           expect(hit.times).toBe(GONG.pay[g!.metal]);
-          if (said && (rim < 0 || bell < rim)) expect(Math.hypot(hit.x - said.x, hit.y - said.y)).toBeLessThan(0.5);
+          if (said && !said.rim && (rim < 0 || bell < rim)) expect(Math.hypot(hit.x - said.x, hit.y - said.y)).toBeLessThan(0.5);
         }
         if (e) {
           expect(hum).toBe(undefined);
@@ -1281,6 +1286,7 @@ describe('gong', () => {
     for (const n of paid) expect(n).toBeGreaterThan(5);
     expect(rang).toBeGreaterThan(70);
     expect(straight).toBeGreaterThan(100);
+    expect(blocked).toBeGreaterThan(0);
     expect(hummed).toBeGreaterThan(20);
     expect(GONG.pay[0]!).toBeLessThan(GONG.pay[1]!);
     expect(GONG.pay[1]!).toBeLessThan(GONG.pay[2]!);

@@ -4,7 +4,7 @@ import {
 } from './constants.ts';
 import { gapAt, makePlanet, passPay, PLANET_RADIUS } from './planet.ts';
 import { BALLS, type Ball } from './balls.ts';
-import { makeBoard, makeSecond, markBrave, turn, type Board } from './board.ts';
+import { fromRim, makeBoard, makeSecond, markBrave, turn, type Board } from './board.ts';
 import { beamOut, bounceOffFloor, fly, glance, MOST_BOUNCES, landing, type Body, slamDown } from './flight.ts';
 import { findKnot, type Knot } from './knot.ts';
 import { bounceOffPanel } from './panel.ts';
@@ -752,16 +752,25 @@ export class Round {
   get gong(): Gong | null {
     return this.ball.gong ? (this.board.panel as Gong | null) : null;
   }
-  /** Where this pull would bang the gong if it left right now, the steps it needs, and the first bit of the way it then takes. It says nothing about whether the shot goes in. */
-  bangs(x: number, y: number): { x: number; y: number; steps: number; way: readonly number[] } | null {
+  /**
+   * Where this pull would bang the gong if it left right now, the steps it needs, and the first bit of the way it then takes. It says nothing about whether the shot goes in.
+   * If the ring is in the way, it is where the ball hits the rim instead, and rim is true.
+   */
+  bangs(x: number, y: number): { x: number; y: number; steps: number; way: readonly number[]; rim: boolean } | null {
     const { ball, board: b, gong: g } = this, s: Body = { x: b.ox, y: b.oy, ...this.leaving(x, y) }, edge = RING_RADIUS * RINGS[b.ring].size;
     const above = () => (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny, aside = () => Math.abs((s.x - b.tx) * b.ny - (s.y - b.ty) * b.nx);
+    let clip: { x: number; y: number; steps: number } | null = null;
     for (let i = 1; g && i < 5 * HZ && (s.vy > 0 || s.y > b.ty - 1.5); i++) {
       const before = above();
       fly(s, ball, b, STEP);
       if (before > 0 && above() <= 0 && aside() < edge) return null;
+      if (!clip) {
+        const { dx, dy, d } = fromRim(b, s.x - b.tx, s.y - b.ty);
+        if (d < ball.radius + RIM_THICKNESS && (s.vx * dx + s.vy * dy) / (d || 1e-6) < SOFTEST) clip = { x: s.x, y: s.y, steps: i };
+      }
       if (!bounceOffPanel(s, ball.radius, later(g, i))) continue;
-      const at = { x: s.x, y: s.y, steps: i }, way: number[] = [];
+      if (clip) return { ...clip, way: [], rim: true };
+      const at = { x: s.x, y: s.y, steps: i, rim: false }, way: number[] = [];
       for (let k = 1; k <= WAY_DOTS * WAY_STEPS && (above() > WAY_ENDS || aside() > edge + WAY_ENDS); k++) {
         fly(s, ball, b, STEP);
         bounceOffPanel(s, ball.radius, later(g, i + k));

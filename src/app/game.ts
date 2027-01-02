@@ -408,7 +408,7 @@ export class Game {
     if (knock) court.drawRoll(knock);
     court.drawGhost(over ? null : knock && !knock.potted ? { ...r.board, tx: knock.x, ty: knock.y, spin: 0 } : r.other, still, this.snapRing);
     this.strikes = pull && r.phase === 'aim' && r.gong ? r.bangs(pull.x, pull.y) : null;
-    if (r.ball.gong) court.drawGong(over ? null : r.gong, this.behind / STEP - 1, this.strikes?.steps ?? null, this.stage.calm, still);
+    if (r.ball.gong) court.drawGong(over ? null : r.gong, this.behind / STEP - 1, this.strikes && !this.strikes.rim ? this.strikes.steps : null, this.stage.calm, still);
     court.drawPanel(over || r.gong ? null : r.board.panel, still);
     court.drawKnot(!over && r.knot && (r.volley.length ? !r.volley.every((f) => f.threaded || f.state === 'in' || f.state === 'out') : !r.threaded) && r.phase !== 'after' ? r.knot : null, r.ball.radius + KNOT_REACH, still);
     this.blow = pull && r.phase === 'aim' ? r.tips(pull.x, pull.y) : null;
@@ -561,7 +561,7 @@ export class Game {
     } else if (r.gong && live && r.phase === 'aim') {
       // On the metal: dark on silver and gold, light on bronze. A saucer is too small for that, so there it stands behind, clear of the score
       const { gong: g } = r, home = g.rock?.home ?? g, side = home.x - home.nx * 0.62, high = home.y - home.ny * 0.62, corner = (side < 3.4 && high > 6.1) || high > 7.5;
-      this.ui.signs([r.ball.gong!.pay[g.metal]!], this.strikes ? 0 : -1, r.ball.gong!.pay[2], () => (g.size ? this.stage.toScreen(g.x, g.y) : corner ? this.stage.toScreen(g.x - 0.2, g.y - 0.6) : this.stage.toScreen(g.x - home.nx * 0.62, g.y - home.ny * 0.62)), [], g.size > 0 && g.metal > 0);
+      this.ui.signs([r.ball.gong!.pay[g.metal]!], this.strikes && !this.strikes.rim ? 0 : -1, r.ball.gong!.pay[2], () => (g.size ? this.stage.toScreen(g.x, g.y) : corner ? this.stage.toScreen(g.x - 0.2, g.y - 0.6) : this.stage.toScreen(g.x - home.nx * 0.62, g.y - home.ny * 0.62)), [], g.size > 0 && g.metal > 0);
     } else this.ui.signs(null);
     if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
     if (r.ball.straight) court.drawEdges(EDGES, 0.5);
@@ -682,7 +682,7 @@ export class Game {
     if (ball.straight) Object.assign(s, beamOut(s.vx, s.vy));
     let floor = 0, crashed = false;
     // Among burning hoops it leads up to them, and no further
-    // To a gong it leads all the way, and shows which way the ball comes off it
+    // To a gong it leads all the way, and shows which way the ball comes off it. It stops at the ring if that is in the way
     const dots = Math.round(ball.guide * tuning.guide), { strikes } = this, hoops = r.column?.x ?? null, hit = this.jump?.hit;
     for (let i = 0; i < (whole || hoops !== null || strikes ? 40 : dots); i++) {
       if (strikes && (i + 1) * 7 >= strikes.steps) break;

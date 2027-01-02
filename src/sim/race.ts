@@ -1,5 +1,5 @@
-import type { Board } from './board.ts';
-import { GRAVITY, HZ, MAX_SPEED, RIM_THICKNESS, RING_RADIUS } from './constants.ts';
+import { fromRim, type Board } from './board.ts';
+import { GRAVITY, HZ, MAX_SPEED, RIM_THICKNESS } from './constants.ts';
 import { RINGS } from './rings.ts';
 import { Rng, mixSeed } from './rng.ts';
 
@@ -37,15 +37,10 @@ function arcTo(b: Board, top: number, above: number): { vx: number; vy: number; 
 }
 /** How deep a ball on this arc cuts into the rim, the raised edge or the funnel. Below 0 it touches nothing. */
 function cuts(b: Board, v: { vx: number; vy: number; time: number }, radius: number): number {
-  const ring = RINGS[b.ring], reach = RING_RADIUS * ring.size + 0.07, height = ring.wall ?? ring.flare ?? 0, lean = ring.flare ? 0.38 : 0;
   let most = -9;
   for (let i = Math.max(1, Math.floor(v.time * HZ) - 45); i <= v.time * HZ + 12; i++) {
-    const t = i / HZ, x = b.ox + v.vx * t - b.tx, y = b.oy + v.vy * t - (GRAVITY * t * t) / 2 - b.ty;
-    for (let side = -1; side <= 1; side += 2) {
-      const ex = b.ny * side, ey = -b.nx * side, wx = b.nx * height + ex * lean, wy = b.ny * height + ey * lean, ax = x - ex * reach, ay = y - ey * reach;
-      const length2 = wx * wx + wy * wy, k = length2 ? Math.max(0, Math.min(1, (ax * wx + ay * wy) / length2)) : 0, dx = ax - wx * k, dy = ay - wy * k;
-      most = Math.max(most, radius + RIM_THICKNESS - Math.sqrt(dx * dx + dy * dy));
-    }
+    const t = i / HZ;
+    most = Math.max(most, radius + RIM_THICKNESS - fromRim(b, b.ox + v.vx * t - b.tx, b.oy + v.vy * t - (GRAVITY * t * t) / 2 - b.ty).d);
   }
   return most;
 }

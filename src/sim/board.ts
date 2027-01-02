@@ -1,4 +1,4 @@
-import { GRAVITY, HZ, MAX_SPEED } from './constants.ts';
+import { GRAVITY, HZ, MAX_SPEED, RING_RADIUS } from './constants.ts';
 import type { Planet } from './planet.ts';
 import { placePanel, type Panel } from './panel.ts';
 import { Rng, mixSeed } from './rng.ts';
@@ -40,6 +40,18 @@ export function isFair(b: Board): boolean {
   return false;
 }
 
+/** The shortest way from the edges of the ring to a point, given from the middle of the ring. A raised edge or a funnel turns each edge into a short wall. */
+export function fromRim(b: Board, x: number, y: number): { dx: number; dy: number; d: number } {
+  const ring = RINGS[b.ring], reach = RING_RADIUS * ring.size + 0.07, height = ring.wall ?? ring.flare ?? 0, lean = ring.flare ? 0.38 : 0;
+  let best = { dx: 0, dy: 0, d: 99 };
+  for (let side = -1; side <= 1; side += 2) {
+    const ex = b.ny * side, ey = -b.nx * side, wx = b.nx * height + ex * lean, wy = b.ny * height + ey * lean, ax = x - ex * reach, ay = y - ey * reach;
+    const length2 = wx * wx + wy * wy, k = length2 ? Math.max(0, Math.min(1, (ax * wx + ay * wy) / length2)) : 0, dx = ax - wx * k, dy = ay - wy * k;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < best.d) best = { dx, dy, d };
+  }
+  return best;
+}
 /** Turns a spinning ring by some steps. Uses no sine or cosine, because phones may round those differently. */
 export function turn(b: Board, steps: number): { nx: number; ny: number } {
   const q = b.spin;
