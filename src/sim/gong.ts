@@ -11,6 +11,16 @@ export interface Gong extends Panel {
   readonly metal: number;
   /** 0 saucer, 1 plate, 2 door. */
   readonly size: number;
+  /** How it rocks. A gong in an older round hangs still and has none. */
+  readonly rock?: Rock;
+}
+export interface Rock {
+  /** Where it would hang still. */
+  readonly home: Panel;
+  /** How far it leans at the end of a swing, as the tangent of half the angle. */
+  readonly far: number;
+  /** How many steps into its swing it is. */
+  readonly beat: number;
 }
 export interface Gongs {
   /** What a shot off a bronze, a silver and a golden gong is multiplied by. */
@@ -23,6 +33,8 @@ export interface Gongs {
   readonly share: readonly (readonly number[])[];
   /** What is paid for a gong that rings and a ball that then misses, as a share of a plain shot times what the metal pays. */
   readonly miss: number;
+  /** How far a bronze, a silver and a golden gong lean at the end of a swing. */
+  readonly rocks: readonly number[];
 }
 type Plate = Panel & { readonly half: number };
 
@@ -30,12 +42,51 @@ type Plate = Panel & { readonly half: number };
 const USUAL = 6.25, PEAKS = [5.6, 6.1, 6.6] as const, SLIPS = [-0.3, 0, 0.3] as const;
 /** Good places it looks at before it takes the one that keeps the promise best, and how far off that may be. */
 const TRIES = 40, NEAR = 0.02, FAR = 0.08;
+/** The first gong of a round rocks this much of the full swing, and every throw adds a little. */
+const CALM = 0.55, LOUDER = 0.05;
 /** The usual ball. Every gong hangs where that one would want it. */
 const BALL = 0.3;
 /** Room that each kind of ring gives or takes: a funnel helps a ball in, and a hard edge kicks it out. */
 const GIVE = { normal: 0.25, wide: 0.25, tight: 0.25, soft: 0.6, lip: 0.15, hard: 0, spin: 0.25 } as const;
 /** What a ring that helps or hinders adds to the odds of a bounce, next to those of the straight shot. */
 const RING_ODDS = { normal: 0, wide: 0.032, tight: 0, soft: 0.065, lip: 0.139, hard: 0, spin: 0 } as const;
+
+/** Steps in a swing there and back, for bronze, silver and gold. Each metal keeps its own beat, so it can be learned, but no one moment suits them all. */
+export const BEATS = [264, 216, 168] as const;
+/** How far above a gong its cords are tied. */
+export const ROPE = 1.25;
+/** The tangent of half a step's turn for each of those: pi / 264, pi / 216 and pi / 168. */
+const TURNS = [0.011900533920234161, 0.014545436094327735, 0.018702136295341835] as const;
+/** One swing of each metal. Each step turns a little further without a sine, because phones may round those differently. */
+const WAVES: readonly (readonly number[])[] = BEATS.map((beat, metal) => {
+  const q = TURNS[metal]!, c = (1 - q * q) / (1 + q * q), s = (2 * q) / (1 + q * q), out: number[] = [];
+  let x = 1, y = 0;
+  for (let i = 0; i < beat; i++) {
+    out.push(y);
+    [x, y] = [x * c - y * s, x * s + y * c];
+  }
+  return out;
+});
+/** The gong as it hangs some steps from now. */
+export function later(g: Gong, steps: number): Gong {
+  if (!g.rock) return g;
+  const { home, far } = g.rock, wave = WAVES[g.metal]!, beat = (g.rock.beat + steps) % wave.length, q = far * wave[beat]!, c = (1 - q * q) / (1 + q * q), s = (2 * q) / (1 + q * q);
+  return { ...g, x: home.x + ROPE * s, y: home.y + ROPE * (1 - c), nx: home.nx * c - home.ny * s, ny: home.nx * s + home.ny * c, rock: { home, far, beat } };
+}
+/** Sets a gong rocking, as far as its metal and this throw ask for, or less where it would block the straight way, hit the rim or leave the screen. */
+export function rocking(b: Board, g: Gong, how: Gongs, index: number): Gong {
+  const edge = RING_RADIUS * RINGS[b.ring].size + 0.07, { x, y, nx, ny } = g, beat = BEATS[g.metal]!, full = how.rocks[g.metal]! * Math.min(1, CALM + index * LOUDER);
+  for (const part of [1, 0.8, 0.6, 0.4, 0.2]) {
+    const free = { ...g, rock: { home: { x, y, nx, ny }, far: full * part, beat: 0 } };
+    const fits = [beat / 4, (beat * 3) / 4].every((k) => {
+      const e = later(free, k);
+      if (e.y + Math.abs(e.nx) * e.half > 7.7 || e.x - Math.abs(e.ny) * e.half < 0.05) return false;
+      return distance(e, b.tx + b.ny * edge, b.ty - b.nx * edge) > 0.7 && distance(e, b.tx - b.ny * edge, b.ty + b.nx * edge) > 0.7 && directIsOpen(b, e);
+    });
+    if (fits) return free;
+  }
+  return { ...g, rock: { home: { x, y, nx, ny }, far: full * 0.1, beat: 0 } };
+}
 
 /** No gong hangs beside a ring that turns, so that one is a wide one here. */
 export const still = (b: Board): Board => (b.spin ? { ...b, spin: 0, ring: 'wide', panel: null } : { ...b, panel: null });

@@ -23,7 +23,7 @@ import { cover, newMoon, type Moon } from './eclipse.ts';
 import { drift, fallTo } from './fall.ts';
 import { ENDS, leanOf, onBoard, seatAt, SEESAW_START, slam as slamOn, type Slam } from './seesaw.ts';
 import { echoAt, opening, SWING, type Echo } from './echo.ts';
-import { hangGong, still, type Gong } from './gong.ts';
+import { hangGong, later, rocking, still, type Gong } from './gong.ts';
 import { finish, makeRacers, track, type Finish, type Racer } from './race.ts';
 import { clank, hoopAt, makeColumn, roomy, type Column } from './hoops.ts';
 import { findStars, type Star } from './stars.ts';
@@ -148,7 +148,7 @@ export const BRIGHTEST = 6;
 /** An arc that peaks this close to a line between bands counts for the brighter one. */
 const ON_THE_LINE = 0.15;
 
-export type OldRules = 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+export type OldRules = 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 
 export interface RoundOptions {
   mode?: Mode;
@@ -159,7 +159,7 @@ export interface RoundOptions {
    * touch too soft to see or hear still counted, and the knot paid double but could count only one of its two strings.
    * In 3 to 5, a high arc paid half as much again instead of double. In 6, any miss in a volley cost a ball in 5 balls.
    * In 7, one of a volley going in always kept it. In 3 to 8, a full volley tripled its last ball instead of paying extra.
-   * In 9, a log in the river broke on the first hit, and Beaver paid a little more.
+   * In 9, a log in the river broke on the first hit, and Beaver paid a little more. In 11, gongs hung still.
    */
   rules?: OldRules;
 }
@@ -191,9 +191,9 @@ export const ROUND_TICKS = ROUND_SECONDS * HZ;
 const BUZZER_BONUS = 3;
 /** A puffer let go at its largest pays 1 plus this, if it swishes. A miss costs more in 5 balls, so size has to pay more there. */
 /** What a few balls paid in 5 balls before the given versions, oldest first, for older links. */
-const OLD_RUN_PAY: Readonly<Record<string, readonly (readonly [before: number, pay: number])[]>> = { reaper: [[6, 2.36]], soloist: [[6, 2.36]], 'triple-shot': [[7, 2.9], [8, 0.35]], beaver: [[10, 2.2]] };
-/** What a few balls paid under older rules: until the knot stopped paying double, and for Beaver while a log still broke on the first hit. */
-const OLD_POINTS: Readonly<Record<string, readonly [before: number, make: number, string: number]>> = { goat: [5, 7, 7], reaper: [5, 13, 60], soloist: [5, 68, 0], beaver: [10, 13, 0] };
+const OLD_RUN_PAY: Readonly<Record<string, readonly (readonly [before: number, pay: number])[]>> = { reaper: [[6, 2.36]], soloist: [[6, 2.36]], 'triple-shot': [[7, 2.9], [8, 0.35]], beaver: [[10, 2.2]], gong: [[12, 2.25]] };
+/** What a few balls paid under older rules: until the knot stopped paying double, for Beaver while a log still broke on the first hit, and for Gong while it hung still. */
+const OLD_POINTS: Readonly<Record<string, readonly [before: number, make: number, string: number]>> = { goat: [5, 7, 7], reaper: [5, 13, 60], soloist: [5, 68, 0], beaver: [10, 13, 0], gong: [12, 11, 0] };
 
 /** What a straight ball's shot is multiplied by after no bounces, one, two and so on. A miss costs more in 5 balls. */
 export const BOUNCE_PAY: Record<Mode, readonly number[]> = { time: [1, 1, 1.5, 3, 5], balls: [1, 1, 2, 8, 16] };
@@ -748,11 +748,11 @@ export class Round {
     }
     return null;
   }
-  /** The gong beside the ring, if this ball has one and there is room for it. */
+  /** The gong beside the ring as it hangs right now, if this ball has one and there is room for it. */
   get gong(): Gong | null {
     return this.ball.gong ? (this.board.panel as Gong | null) : null;
   }
-  /** Where this pull would bang the gong, the steps it needs, and the first bit of the way it then takes. It says nothing about whether the shot goes in. */
+  /** Where this pull would bang the gong if it left right now, the steps it needs, and the first bit of the way it then takes. It says nothing about whether the shot goes in. */
   bangs(x: number, y: number): { x: number; y: number; steps: number; way: readonly number[] } | null {
     const { ball, board: b, gong: g } = this, s: Body = { x: b.ox, y: b.oy, ...this.leaving(x, y) }, edge = RING_RADIUS * RINGS[b.ring].size;
     const above = () => (s.x - b.tx) * b.nx + (s.y - b.ty) * b.ny, aside = () => Math.abs((s.x - b.tx) * b.ny - (s.y - b.ty) * b.nx);
@@ -760,11 +760,11 @@ export class Round {
       const before = above();
       fly(s, ball, b, STEP);
       if (before > 0 && above() <= 0 && aside() < edge) return null;
-      if (!bounceOffPanel(s, ball.radius, g)) continue;
+      if (!bounceOffPanel(s, ball.radius, later(g, i))) continue;
       const at = { x: s.x, y: s.y, steps: i }, way: number[] = [];
       for (let k = 1; k <= WAY_DOTS * WAY_STEPS && (above() > WAY_ENDS || aside() > edge + WAY_ENDS); k++) {
         fly(s, ball, b, STEP);
-        bounceOffPanel(s, ball.radius, g);
+        bounceOffPanel(s, ball.radius, later(g, i + k));
         if (k % WAY_STEPS === 0) way.push(s.x, s.y);
       }
       return { ...at, way };
@@ -860,6 +860,7 @@ export class Round {
     this.lastNx = this.board.nx;
     this.lastNy = this.board.ny;
     if (this.board.spin) Object.assign(this.board, turn(this.board, 1));
+    if (this.gong?.rock) Object.assign(this.board, { panel: later(this.gong, 1) });
     if (this.other?.spin) Object.assign(this.other, turn(this.other, 1));
     if (this.phase === 'fly' && this.volley.length) this.stepVolley();
     else if (this.phase === 'fly') {
@@ -953,7 +954,8 @@ export class Round {
     }
     if (this.thin.gong) {
       this.board = still(this.board);
-      this.board = { ...this.board, panel: hangGong(this.board, this.thin.gong, this.seed, this.boardIndex) };
+      const g = hangGong(this.board, this.thin.gong, this.seed, this.boardIndex);
+      this.board = { ...this.board, panel: g && !this.older(12) ? rocking(this.board, g, this.thin.gong, this.boardIndex) : g };
     }
     if (this.thin.races) {
       this.board = track(this.board);
@@ -1309,6 +1311,12 @@ export class Round {
     return note;
   }
 
+  /** What 5 balls multiplies every shot of this ball by. */
+  private runPay(): number {
+    if (this.mode !== 'balls') return 1;
+    const old = OLD_RUN_PAY[this.ballId]?.find(([before]) => this.older(before));
+    return old?.[1] ?? RUN_PAY[this.ballId] ?? 1;
+  }
   private made(x: number, y: number, off: number): void {
     this.touchStrings();
     const ball = this.ball;
@@ -1318,9 +1326,7 @@ export class Round {
     // A slam saves the shot and the streak, but it is no swish
     const slam = clean && this.slammed, quality = slam ? 1 : grade === 'perfect' ? ball.perfectQuality : grade === 'swish' ? 2 : ball.rimQuality;
     const crossed = this.crossedNow.length;
-    const old = OLD_RUN_PAY[ball.id]?.find(([before]) => this.older(before));
-    const pay = this.mode === 'balls' ? (old?.[1] ?? RUN_PAY[ball.id] ?? 1) : 1;
-    const bonus = pay * ring.bonus * (this.board.brave ? BRAVE_BONUS[this.mode] : 1) * (this.threaded ? (this.older(5) ? 2 : KNOT_BONUS) : 1) * (this.high ? (this.older(6) ? 1.5 : HIGH_BONUS) : 1) * (this.fast ? FAST_BONUS : 1) * (this.banked && !ball.gong ? BANK_BONUS : 1);
+    const bonus = this.runPay() * ring.bonus * (this.board.brave ? BRAVE_BONUS[this.mode] : 1) * (this.threaded ? (this.older(5) ? 2 : KNOT_BONUS) : 1) * (this.high ? (this.older(6) ? 1.5 : HIGH_BONUS) : 1) * (this.fast ? FAST_BONUS : 1) * (this.banked && !ball.gong ? BANK_BONUS : 1);
     if (ball.climbs && this.top <= this.flag) this.streak = 0;
     // Size only pays for a clean swish. Off the rim, a funnel let huge ones in for nothing
     const full = !!this.lastOne, prize = full && !this.older(9) ? ALL_IN : 0;
@@ -1562,7 +1568,7 @@ export class Round {
     if (blast) this.blowUp(blast);
     if (this.gong && this.banked) {
       // The gong still hums, and that is worth a little
-      const points = Math.round(this.ball.makePoints * (this.mode === 'balls' ? RUN_PAY[this.ball.id]! : 1) * this.trick * this.ball.gong!.miss);
+      const points = Math.round(this.ball.makePoints * this.runPay() * this.trick * this.ball.gong!.miss);
       this.score += points;
       this.events.push({ type: 'hum', x: this.gong.x, y: this.gong.y, points });
     }

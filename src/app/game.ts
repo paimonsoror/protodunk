@@ -3,6 +3,7 @@ import type { Audio } from '../audio/audio.ts';
 import type { Stage } from '../render/stage.ts';
 import { THEMES } from '../render/themes.ts';
 import { BALLS } from '../sim/balls.ts';
+import { later } from '../sim/gong.ts';
 import { bounceOffPanel } from '../sim/panel.ts';
 import { BRAVE_BONUS, AIM_SCALE, EDGES, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
 import { marks, type Mark } from '../sim/marks.ts';
@@ -73,7 +74,7 @@ const HINTS = {
   seesaw: 'Slam one end to launch the other',
   lob: 'Throw higher to land further right',
   race: 'Fly under a rival to beat it to the ring',
-  gong: 'Bang the gong on the way in. Gold pays the most',
+  rock: 'The gong rocks. Time your throw and bang it on the way in',
   planet: 'Skim past the planet. Closer pays more, but do not hit it',
   higher: 'The cloud needs a string too. Throw higher',
   lower: 'The mast needs a string too. Throw lower',
@@ -83,7 +84,7 @@ const HINTS = {
 /** A bolt only counts as within reach if the arc for it has at least this much room in the ring. */
 const EASY_ROOM = 0.2;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['gong', 'knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers', 'claps', 'seesaw', 'lob', 'race'];
+const PASSING: readonly string[] = ['rock', 'knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers', 'claps', 'seesaw', 'lob', 'race'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -407,7 +408,7 @@ export class Game {
     if (knock) court.drawRoll(knock);
     court.drawGhost(over ? null : knock && !knock.potted ? { ...r.board, tx: knock.x, ty: knock.y, spin: 0 } : r.other, still, this.snapRing);
     this.strikes = pull && r.phase === 'aim' && r.gong ? r.bangs(pull.x, pull.y) : null;
-    if (r.ball.gong) court.drawGong(over ? null : r.gong, !!this.strikes, this.stage.calm, still);
+    if (r.ball.gong) court.drawGong(over ? null : r.gong, this.behind / STEP - 1, this.strikes?.steps ?? null, this.stage.calm, still);
     court.drawPanel(over || r.gong ? null : r.board.panel, still);
     court.drawKnot(!over && r.knot && (r.volley.length ? !r.volley.every((f) => f.threaded || f.state === 'in' || f.state === 'out') : !r.threaded) && r.phase !== 'after' ? r.knot : null, r.ball.radius + KNOT_REACH, still);
     this.blow = pull && r.phase === 'aim' ? r.tips(pull.x, pull.y) : null;
@@ -559,8 +560,8 @@ export class Game {
       this.ui.signs([r.ball.races![RACERS]!], this.lane?.place === 1 ? 0 : -1, 15, () => this.stage.toScreen(r.board.ox + q.vx * top, q.top - 0.42));
     } else if (r.gong && live && r.phase === 'aim') {
       // On the metal: dark on silver and gold, light on bronze. A saucer is too small for that, so there it stands behind, clear of the score
-      const { gong: g } = r, x = g.x - g.nx * 0.62, y = g.y - g.ny * 0.62, corner = (x < 3.4 && y > 6.1) || y > 7.5;
-      this.ui.signs([r.ball.gong!.pay[g.metal]!], this.strikes ? 0 : -1, r.ball.gong!.pay[2], () => (g.size ? this.stage.toScreen(g.x, g.y) : corner ? this.stage.toScreen(g.x - 0.2, g.y - 0.6) : this.stage.toScreen(x, y)), [], g.size > 0 && g.metal > 0);
+      const { gong: g } = r, home = g.rock?.home ?? g, side = home.x - home.nx * 0.62, high = home.y - home.ny * 0.62, corner = (side < 3.4 && high > 6.1) || high > 7.5;
+      this.ui.signs([r.ball.gong!.pay[g.metal]!], this.strikes ? 0 : -1, r.ball.gong!.pay[2], () => (g.size ? this.stage.toScreen(g.x, g.y) : corner ? this.stage.toScreen(g.x - 0.2, g.y - 0.6) : this.stage.toScreen(g.x - home.nx * 0.62, g.y - home.ny * 0.62)), [], g.size > 0 && g.metal > 0);
     } else this.ui.signs(null);
     if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
     if (r.ball.straight) court.drawEdges(EDGES, 0.5);
@@ -688,7 +689,7 @@ export class Game {
       if (hoops !== null && (i >= dots ? s.x < hoops + 0.3 : !!hit && s.x < hit.x + 0.3)) break;
       for (let j = 0; j < 7; j++) {
         fly(s, ball, r.board, STEP);
-        if (r.board.panel) bounceOffPanel(s, ball.radius, r.board.panel);
+        if (r.board.panel) bounceOffPanel(s, ball.radius, r.gong ? later(r.gong, i * 7 + j + 1) : r.board.panel);
         if (bounceOffFloor(s, ball, floor)) floor++;
         if (ball.straight) glance(s, ball.radius);
         // It goes no further than the planet it would hit
@@ -831,7 +832,7 @@ export class Game {
         else if (round.echoes.length) this.hint('claps');
         else if (round.ball.launches) this.hint(this.saved.hints.includes('seesaw') && this.worthHigher() ? 'lob' : 'seesaw');
         else if (round.racers.length) this.hint('race');
-        else if (round.gong) this.hint('gong');
+        else if (round.gong) this.hint('rock');
         else if (round.column) this.hint(this.saved.hints.includes('hoops') && !round.board.spin && this.waysOn().some((n) => n < FEW_WAYS) ? 'embers' : 'hoops');
         else if (round.board.planet) this.hint('planet');
         else if (round.moon && round.strings.length) this.hint('moon');
@@ -932,7 +933,7 @@ export class Game {
         if (live) {
           audio.gong(metal, size);
           log('gong', { metal: ['bronze', 'silver', 'gold'][metal]!, size: ['saucer', 'plate', 'door'][size]! });
-          this.finishHint('gong');
+          this.finishHint('rock');
         }
         buzz(metal === 2 ? [40, 30, 70] : 14 + metal * 10);
         break;

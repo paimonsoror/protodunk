@@ -1,6 +1,7 @@
 import { BEAM_SPEED, EDGES, FLOOR, GRAVITY, HZ, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
 import type { Ball } from './balls.ts';
 import { turn, type Board } from './board.ts';
+import { later, type Gong } from './gong.ts';
 import { bounceOffPanel } from './panel.ts';
 import { gapAt, PULL_REACH } from './planet.ts';
 import { RINGS } from './rings.ts';
@@ -146,6 +147,7 @@ function hitsRing(s: Body, ball: Ball, b: Board): boolean {
 /** Follows a throw until it falls past the height of the ring, after this many floor bounces. */
 export function arrive(ball: Ball, b: Board, vx: number, vy: number, path?: number[], bounces = 0): Arrival | null {
   const s: Body = { x: b.ox, y: b.oy, vx, vy };
+  const gong = b.panel && 'rock' in b.panel ? (b.panel as Gong) : null;
   let top = s.y;
   let banked = false;
   let near = 99;
@@ -155,7 +157,7 @@ export function arrive(ball: Ball, b: Board, vx: number, vy: number, path?: numb
     if (path && i % 8 === 0) path.push(x, y);
     fly(s, ball, b, STEP);
     if (ball.flyby && b.planet && (near = Math.min(near, gapAt(b.planet, s.x, s.y, ball.radius))) < 0) return null;
-    if (b.panel && bounceOffPanel(s, ball.radius, b.panel)) banked = true;
+    if (b.panel && bounceOffPanel(s, ball.radius, gong ? later(gong, i + 1) : b.panel)) banked = true;
     if (floor < bounces && bounceOffFloor(s, ball, floor)) floor++;
     if (bounces && (floor < bounces || s.vy > 0) && hitsRing(s, ball, b)) return null;
     if (s.y > top) top = s.y;

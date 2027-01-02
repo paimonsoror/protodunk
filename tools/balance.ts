@@ -12,7 +12,7 @@ import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { BALLS, FAMILIES } from '../src/sim/balls.ts';
 import { HZ } from '../src/sim/constants.ts';
-import { choose, throwPlan, wantedSwelling, wouldCall, wouldSlam } from '../src/sim/player.ts';
+import { choose, gongMoment, throwPlan, wantedSwelling, wouldCall, wouldSlam } from '../src/sim/player.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Round, swelling } from '../src/sim/round.ts';
 import { RUN_PAY } from '../src/sim/run-pay.ts';
@@ -22,7 +22,7 @@ const LEVELS = [['Expert', 0.25], ['Middle', 0.45], ['Novice', 0.7]] as const;
 const AIM_SECONDS = 2;
 /** On a shot clock: how much time each level means to leave, and how far off their release is, in seconds. */
 const LEAVES: Record<number, readonly [number, number]> = { 0.25: [0.3, 0.08], 0.45: [0.4, 0.13], 0.7: [0.5, 0.2] };
-/** Puffer and Slam: how far off the release or the tap is from the moment it was meant for, in seconds. */
+/** Puffer, Slam and Gong: how far off the release or the tap is from the moment it was meant for, in seconds. */
 const TIMING: Record<number, number> = { 0.25: 0.05, 0.45: 0.09, 0.7: 0.14 };
 /** Loudmouth: the share of the flight still to go when the player decides. */
 const CALL_AT = 0.6;
@@ -43,7 +43,7 @@ function playBall(id: string, error: number, first: number, rounds: number): Res
     const hand = new Rng(k + 77);
     let ready = 0;
     let wait = AIM_SECONDS;
-    let judged = 0, slamAt = -1;
+    let judged = 0, slamAt = -1, moment: ReturnType<typeof gongMoment> = null;
     while (r.phase !== 'over' && r.stats.throws < MOST_THROWS * (r.ball.volley?.length ?? 1)) {
       if (r.phase !== 'aim') ready = 0;
       else if (!ready && r.ball.buzzer) wait = r.ball.buzzer - LEAVES[error]![0] + (hand.next() + hand.next() + hand.next() - 1.5) * 2 * LEAVES[error]![1];
@@ -59,8 +59,14 @@ function playBall(id: string, error: number, first: number, rounds: number): Res
         if (wouldCall(r, hand)) r.tap();
       }
       if (r.phase === 'fly' && r.flightTicks === slamAt) r.tap();
+      if (r.phase === 'aim' && r.gong && !moment && ready > HZ * wait) {
+        // Settles on a throw for a moment of the swing, and waits for it
+        moment = gongMoment(r, 'read', rng, 7);
+        if (moment) ready -= Math.max(0, Math.round(moment.at + (hand.next() + hand.next() + hand.next() - 1.5) * 2 * TIMING[error]! * HZ));
+      }
       if (r.phase === 'aim' && ready++ > HZ * wait) {
-        throwPlan(r, choose(r, 'read', rng, 7), error, rng);
+        throwPlan(r, moment?.plan ?? choose(r, 'read', rng, 7), error, rng);
+        moment = null;
         slamAt = r.ball.tap === 'slam' ? wouldSlam(r, hand, TIMING[error]!) : -1;
         // The next ball of a volley follows a little sooner
         if (r.volley.length) ready = HZ * 0.5;
@@ -145,7 +151,7 @@ if (process.argv[2] === 'worker') {
       const when = { prototype: 'Prototype', launch: 'Launch', later: 'Later' } as const;
       const lines = ['# Balls', '', 'Written by `npm run balance -- --write`. Do not edit by hand.', '',
         'A family is one idea you can feel. A ball is one trade-off within it.', '',
-        `The last three columns compare average points with Reed, the starting ball, over ${ROUNDS} simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth and Slam are the exceptions, with a guess at how well people read a flight and time a tap. The players also choose one shot at a time, so they undersell balls that reward planning ahead, most of all Shark, Snowglass and Eclipse. They also seldom find the arcs through Lion's small hoops.`, '',
+        `The last three columns compare average points with Reed, the starting ball, over ${ROUNDS} simulated rounds at three levels of aim. The players are invented, so this finds broken balls and does not predict real scores. Most Movers are untested because the simulated player never taps. Loudmouth and Slam are the exceptions, with a guess at how well people read a flight and time a tap. The players also choose one shot at a time, so they undersell balls that reward planning ahead, most of all Shark, Snowglass and Eclipse. They also seldom find the arcs through Lion's small hoops, and they bank off a gong much worse than the owner does, so Gong's pay was set with other simulated people.`, '',
         `Launch means the first ${BALLS.filter((b) => b.stage !== 'later').length}, which include the ${BALLS.filter((b) => b.stage === 'prototype').length} prototype balls. Add \`?all\` to the game address to try all ${BALLS.length}.`];
       for (const [family, idea] of Object.entries(FAMILIES)) {
         lines.push('', `## ${family}`, '', idea, '', '| Ball | When | Strength | Weakness | Make | String | Expert | Middle | Novice |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- |');

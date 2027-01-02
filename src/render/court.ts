@@ -1198,8 +1198,8 @@ export class Court {
     this.burst(x, y, 8 + count * 3, 2.2 + count * 0.5);
     if (all && !calm) Object.assign(this.flash, { x, y, age: 0 });
   }
-  drawGong(g: Gong | null, aimed: boolean, calm: boolean, dt: number): void {
-    this.belfry?.draw(g, aimed, calm, dt);
+  drawGong(g: Gong | null, ahead: number, aimed: number | null, calm: boolean, dt: number): void {
+    this.belfry?.draw(g, ahead, aimed, calm, dt);
   }
   /** The ball bangs it. Gold throws more sparks than bronze. */
   bang(x: number, y: number, metal: number, calm: boolean): void {

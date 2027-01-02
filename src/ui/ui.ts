@@ -294,17 +294,24 @@ export class Ui {
   }
   /** What each place in the sky or on the grass pays, for the player to see before aiming. The biggest are gold and the one being aimed at grows. Those this sky has next to no way to are faint. Nothing stands where there is nothing to win. */
   signs(pays: readonly number[] | null, aimed = -1, big = 0, at: (place: number) => { x: number; y: number } = () => ({ x: 0, y: 0 }), faint: readonly boolean[] = [], stamped = false): void {
-    const box = $('signs'), first = at(0), key = pays ? `${pays.join()} ${view.width} ${view.height} ${Math.round(first.x)} ${Math.round(first.y)}` : '';
+    const box = $('signs'), first = at(0), key = pays ? `${pays.join()} ${view.width} ${view.height}` : '', where = pays ? `${key} ${first.x.toFixed(1)} ${first.y.toFixed(1)}` : '';
     if (box.dataset.key !== key) {
       box.dataset.key = key;
       box.dataset.aimed = '';
-      box.replaceChildren(...(pays ?? []).map((n, i) => {
-        const e = document.createElement('b'), { x, y } = at(i);
+      box.replaceChildren(...(pays ?? []).map((n) => {
+        const e = document.createElement('b');
         e.textContent = n ? `×${n}` : '';
-        // The narrowest screens cut off the far left of the court
-        Object.assign(e.style, { left: `${Math.max(26, x)}px`, top: `${y}px` });
         return e;
       }));
+    }
+    // Some of them ride on something that moves
+    if (box.dataset.at !== where) {
+      box.dataset.at = where;
+      ([...box.children] as HTMLElement[]).forEach((e, i) => {
+        const { x, y } = at(i);
+        // The narrowest screens cut off the far left of the court
+        Object.assign(e.style, { left: `${Math.max(26, x)}px`, top: `${y}px` });
+      });
     }
     const look = `${aimed} ${faint.map(Number).join('')} ${stamped}`;
     if (!pays || box.dataset.aimed === look) return;

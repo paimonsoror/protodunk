@@ -11,7 +11,9 @@ export interface Saved {
   hints: string[];
   rounds: number;
 }
-export const bestKey = (ballId: string, mode: Mode): string => (mode === 'time' ? ballId : `${mode}:${ballId}`);
+/** Balls that pay much less than they once did start a new best, because the old one could never be beaten. */
+const AFRESH: Readonly<Record<string, string>> = { gong: 'gong-rocks' };
+export const bestKey = (ballId: string, mode: Mode): string => (mode === 'time' ? '' : `${mode}:`) + (AFRESH[ballId] ?? ballId);
 // A new number starts fresh. Raise it when the scoring changes, because old bests could never be compared.
 const KEY = 'skyharp-2';
 const FRESH: Saved = { best: {}, mode: 'time', ball: 'reed', theme: 'stardust', sound: true, hints: [], rounds: 0 };

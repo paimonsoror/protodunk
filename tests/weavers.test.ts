@@ -6,6 +6,7 @@ import { lay, RIVER, type Spot } from '../src/sim/dam.ts';
 import { SWING } from '../src/sim/echo.ts';
 import { newMoon } from '../src/sim/eclipse.ts';
 import { fly } from '../src/sim/flight.ts';
+import { BEATS, later } from '../src/sim/gong.ts';
 import { marks } from '../src/sim/marks.ts';
 import { gapAt, makePlanet, passPay, PLANET_RADIUS, PULL_REACH } from '../src/sim/planet.ts';
 import { choose, options, throwPlan, type Plan } from '../src/sim/player.ts';
@@ -1259,7 +1260,8 @@ describe('gong', () => {
         if (rim < 0 || (bell >= 0 && bell < rim)) expect(!!said).toBe(!!hit);
         if (hit) {
           rang++;
-          expect(hit.gong).toEqual(g);
+          // Still the same gong, a little further into its swing
+          expect(hit.gong).toMatchObject({ metal: g!.metal, size: g!.size, rock: { home: g!.rock!.home } });
           expect(hit.times).toBe(GONG.pay[g!.metal]);
           if (said && (rim < 0 || bell < rim)) expect(Math.hypot(hit.x - said.x, hit.y - said.y)).toBeLessThan(0.5);
         }
@@ -1276,8 +1278,8 @@ describe('gong', () => {
         expect(r.score).toBe(before + hum!.points);
       };
     }, 0.25);
-    for (const n of paid) expect(n).toBeGreaterThan(10);
-    expect(rang).toBeGreaterThan(100);
+    for (const n of paid) expect(n).toBeGreaterThan(5);
+    expect(rang).toBeGreaterThan(70);
     expect(straight).toBeGreaterThan(100);
     expect(hummed).toBeGreaterThan(20);
     expect(GONG.pay[0]!).toBeLessThan(GONG.pay[1]!);
@@ -1302,6 +1304,16 @@ describe('gong', () => {
       expect(g.nx * g.nx + g.ny * g.ny).toBeCloseTo(1, 9);
       expect(g.y + Math.abs(g.nx) * g.half).toBeLessThanOrEqual(7.5);
       expect(g.x - Math.abs(g.ny) * g.half).toBeGreaterThanOrEqual(0.2);
+      // And so at both ends of its swing, where the straight way is open too
+      const beat = BEATS[g.metal]!;
+      for (const k of [beat / 4, (beat * 3) / 4]) {
+        const end = later(g, k);
+        expect(end.y + Math.abs(end.nx) * end.half).toBeLessThanOrEqual(7.8);
+        expect(end.x - Math.abs(end.ny) * end.half).toBeGreaterThanOrEqual(0);
+        if (seed > 15) continue;
+        r.board = { ...b, panel: end };
+        expect(options(r, 30).some((p) => !p.banked), `straight at the end of a swing, seed ${seed} ${mode} ${index}`).toBe(true);
+      }
     }
     // In about one sky of seven there is no place for a gong that keeps its promise, and the shot is a plain one
     expect(none / skies).toBeLessThan(0.22);
@@ -1309,6 +1321,64 @@ describe('gong', () => {
     // Gold is mostly small and bronze is mostly big
     expect(kinds.get('02')!).toBeGreaterThan(kinds.get('22')!);
     expect(kinds.get('20')!).toBeGreaterThan(kinds.get('00')!);
+  });
+  it('rocks to a steady beat, gold the most and the quickest, and further as the round goes on', () => {
+    expect(BEATS[0]).toBeGreaterThan(BEATS[1]!);
+    expect(BEATS[1]).toBeGreaterThan(BEATS[2]!);
+    const lean = [[], [], []] as number[][], early: number[] = [], late: number[] = [];
+    for (let seed = 1; seed <= 60; seed++) for (const index of [0, 12]) {
+      const g = sky(seed, 'time', index).gong;
+      if (!g) continue;
+      const { home, far } = g.rock!, beat = BEATS[g.metal]!;
+      expect(far).toBeGreaterThan(0);
+      expect(far).toBeLessThanOrEqual(GONG.rocks[g.metal]!);
+      if (index) lean[g.metal]!.push(far);
+      (index ? late : early).push(far / GONG.rocks[g.metal]!);
+      // It starts in the middle, comes back there, and leans as far to one side as to the other
+      for (const k of [0, beat / 2, beat]) for (const at of ['x', 'y', 'nx', 'ny'] as const) expect(later(g, k)[at]).toBeCloseTo(home[at], 9);
+      expect(later(g, beat / 4).x - home.x).toBeCloseTo(home.x - later(g, (beat * 3) / 4).x, 9);
+      expect(later(later(g, 30), 47)).toEqual(later(g, 77));
+    }
+    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    expect(mean(lean[1]!)).toBeGreaterThan(mean(lean[0]!));
+    expect(mean(lean[2]!)).toBeGreaterThan(mean(lean[1]!));
+    expect(mean(late)).toBeGreaterThan(mean(early));
+  });
+  it('makes the moment count: the same pull goes in at one time and not at another', () => {
+    let pulls = 0, turned = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      // The first pull off the gong that goes in when it is let go at once
+      const after = (p: Plan, eighths: number) => {
+        const r = sky(seed, 'time', 12);
+        for (let i = 0; i < (eighths * BEATS[r.gong!.metal]!) / 8; i++) r.step();
+        r.takeEvents();
+        r.launch(...pull(p));
+        while (r.phase === 'fly') r.step();
+        return !!of(r.takeEvents(), 'score');
+      };
+      const p = options(sky(seed, 'time', 12), 15).find((o) => o.banked && o.room > 0.1 && after(o, 0));
+      if (!p) continue;
+      pulls++;
+      expect(after(p, 8)).toBe(true);
+      if ([1, 2, 3, 4, 5, 6, 7].some((k) => !after(p, k))) turned++;
+    }
+    expect(pulls).toBeGreaterThan(20);
+    expect(turned / pulls).toBeGreaterThan(0.7);
+  });
+  it('hangs still in rounds from before it could rock, and pays what it paid then', () => {
+    const old = new Round(5 * 131, 'gong', { rules: 11, endless: true }), now = new Round(5 * 131, 'gong', { endless: true });
+    expect(old.ball.makePoints).toBe(11);
+    expect(now.ball.makePoints).toBe(ball.makePoints);
+    for (let i = 0; i < 12; i++) {
+      for (const r of [old, now]) (r as unknown as { nextBoard(): void }).nextBoard();
+      const { gong: g } = old;
+      expect(g?.rock).toBe(undefined);
+      expect(!!g).toBe(!!now.gong);
+      if (!g) continue;
+      expect(now.gong!.rock!.home).toMatchObject({ x: g.x, y: g.y, nx: g.nx, ny: g.ny });
+      old.step();
+      expect(old.gong).toBe(g);
+    }
   });
   it('shows the way off the gong but never the way into the ring', () => {
     let seen = 0;

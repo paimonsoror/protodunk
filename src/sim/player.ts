@@ -4,6 +4,7 @@ import { cover } from './eclipse.ts';
 import type { Ball } from './balls.ts';
 import { turn, type Board } from './board.ts';
 import { arrive, arriveStraight, fly, landing, MOST_BOUNCES, type Arrival } from './flight.ts';
+import { BEATS, later } from './gong.ts';
 import { passPay } from './planet.ts';
 import { LAWN } from './puppy.ts';
 import { RINGS, type RingId } from './rings.ts';
@@ -165,6 +166,18 @@ function solveStraight(r: Round): Plan[] {
 
 /** Slips of the hand to try an arc with, to see how often it still goes in. */
 const SLIPS = [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4], [0.3, 0.3], [-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3]] as const;
+/** How often a throw like this one goes in beside a gong, where a small slip can turn into a big one. */
+function steady(r: Round, p: Plan): number {
+  const { ball, board: b } = r, wide = RING_RADIUS * RINGS[b.ring].size;
+  let good = 0;
+  for (const [x, y] of SLIPS) {
+    const a = arrive(ball, b, p.vx + x, p.vy + y);
+    if (!a || a.banked !== p.banked) continue;
+    const steep = -(a.vx * b.nx + a.vy * b.ny) / Math.sqrt(a.vx * a.vx + a.vy * a.vy);
+    if ((wide - Math.abs(a.x - b.tx)) * steep > ball.radius) good++;
+  }
+  return Math.max(0.05, good / SLIPS.length);
+}
 /** Finds arcs that skip off the strings on their way in, and judges them together with the plain ones. */
 function withSkips(r: Round, plain: readonly Plan[], tries: number): Plan[] {
   const go = skipper(r), side = Math.min(14, tries), goes = new Map<number, { vx: number; vy: number; seen: Seen }>();
@@ -400,8 +413,8 @@ function pick(r: Round, style: Style, rng: Rng, tries: number): { plan: Plan; wo
   // The longer a ball hangs in the wind, the more a wrong guess about it costs
   const slip = MISREAD * 0.65 * Math.abs(r.ball.breeze ?? 0);
   for (const p of all) {
-    const chance = p.chance ?? (r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / (0.4 + slip * p.time * p.time))) * (p.bounces ? BOUNCED_CHANCE / p.time : 1) * (p.near === undefined ? 1 : Math.min(1, (p.near + 0.05) / SWERVE)));
-    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * (pays(p) * rng.range(0.95, 1.05) + leaves(r, p) + (r.hole ? position(r, rolls.get(p)!) : 0) + (bolts ? (WAITS * bolts.get(p)!.gain) / RINGS[r.board.ring].bonus : 0)) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0) - (r.ball.skims || r.ball.flyby || bolts ? (1 - chance) * atStake(r) : 0);
+    const chance = p.chance ?? (r.gong ? steady(r, p) : r.ball.straight ? straightChance(p) : Math.min(1, Math.max(0.05, p.room / (0.4 + slip * p.time * p.time))) * (p.bounces ? BOUNCED_CHANCE / p.time : 1) * (p.near === undefined ? 1 : Math.min(1, (p.near + 0.05) / SWERVE)));
+    const worth = style === 'safe' ? chance : style === 'greedy' ? pays(p) + chance : chance * (pays(p) * rng.range(0.95, 1.05) + leaves(r, p) + (r.hole ? position(r, rolls.get(p)!) : 0) + (bolts ? (WAITS * bolts.get(p)!.gain) / RINGS[r.board.ring].bonus : 0)) - (r.ball.straight && r.mode === 'balls' ? (1 - chance) * BALL_WORTH * r.ball.makePoints : 0) - (r.ball.skims || r.ball.flyby || bolts || r.gong ? (1 - chance) * atStake(r) : 0);
     if (worth > top) {
       top = worth;
       best = p;
@@ -553,6 +566,23 @@ export function wouldCall(r: Round, rng: Rng): boolean {
   }
   const across = Math.abs((s.x - b.tx) * b.ny - (s.y - b.ty) * b.nx);
   return (across < reach ? closest : -0.5) + (rng.next() + rng.next() + rng.next() - 1.5) * 1.2 * left > 0;
+}
+
+/** How many moments of a swing a player weighs before throwing at a gong that rocks. A guess about people. */
+const GLANCES = 6;
+/** The moment of the next swing that looks best for a throw, in steps from now, and the throw. Null if nothing rocks here. */
+export function gongMoment(r: Round, style: Style, rng: Rng, tries = 18): { at: number; plan: Plan } | null {
+  const g = r.gong;
+  if (!g?.rock) return null;
+  let best: { at: number; plan: Plan } | null = null, most = -Infinity;
+  for (let k = 0; k < GLANCES; k++) {
+    const at = Math.round((BEATS[g.metal]! * k) / GLANCES);
+    const seen = pick(Object.create(r, { board: { value: { ...r.board, panel: later(g, at) } } }) as Round, style, rng, tries);
+    if (!seen || seen.worth <= most) continue;
+    most = seen.worth;
+    best = { at, plan: seen.plan };
+  }
+  return best;
 }
 
 /** How swollen a player would let a puffer get, from 0 to 1: huge through a wide ring, small where it is tight. A guess about people. */
