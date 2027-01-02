@@ -1,10 +1,11 @@
 import { MAX_STRINGS } from './constants.ts';
+import type { Orbits } from './atom.ts';
 import type { Gongs } from './gong.ts';
 import type { Hoops } from './hoops.ts';
 import type { Flyby } from './planet.ts';
 import type { Skims } from './strings.ts';
 
-export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw' | 'shark' | 'lion' | 'hand' | 'racer' | 'mallet';
+export type Pattern = 'plain' | 'seams' | 'stripes' | 'dots' | 'halves' | 'swirl' | 'cracks' | 'band' | 'pig' | 'puffer' | 'puff' | 'bowl' | 'chevrons' | 'eight' | 'stone' | 'bolt' | 'starfish' | 'eclipse' | 'snow' | 'satellite' | 'beaver' | 'sparkler' | 'paw' | 'shark' | 'lion' | 'hand' | 'racer' | 'mallet' | 'atom';
 export type TapAction = 'slam' | 'dash' | 'drop' | 'hop' | 'stop' | 'turn' | 'call';
 
 /** Everything that makes a ball different. A ball is a row of data: no ball has code of its own. */
@@ -87,6 +88,8 @@ export interface BallTraits {
   readonly races?: readonly number[];
   /** A gong hangs by nearly every ring. What it pays to bang it on the way in, and how big and how hard each kind is. */
   readonly gong?: Gongs;
+  /** Electrons circle the ring, one more every second or so. Each one the ball slips past doubles the shot. */
+  readonly orbits?: Orbits;
   /** Freezes every string it crosses. A frozen one is smashed instead, is gone, and multiplies the shot by this. */
   readonly frosts?: number;
   /** Every string crossed moves the moon a step towards the sun. What covering its edge pays, and all of it after a leap of no steps, one, two and so on. */
@@ -333,6 +336,9 @@ export const BALLS: readonly Ball[] = [
   ball("Gong", "Weavers", "prototype", [6, 0], ["#8f0f1c", "#f2a65e", "mallet", 0.05],
     "Bang the gong on the way in: ×4, ×8 or ×20", "Gongs rock, gold the fastest. Time it or you miss",
     { noString: true, streakStep: 2, gong: { pay: [4, 8, 20], sizes: [0.14, 0.4, 0.72], odds: [0.33, 0.53, 0.8], share: [[1, 1, 1.1], [1.5, 1.2, 0.6], [2.5, 0.8, 0.3]], miss: 0.5, rocks: [0.13, 0.17, 0.21] } }),
+  ball("Atom", "Weavers", "prototype", [4, 0], ["#1b2a6b", "#7ff0ff", "atom", 0.3],
+    "Slip between the electrons. Each one doubles the shot", "More keep coming. Hit one and it flings you away",
+    { noString: true, streakStep: 2, orbits: { pay: [1, 2, 4, 8, 16, 32], join: 0.9, reach: 1.65, size: 0.22, slow: 0.19, fast: 0.95, spark: 0.25 } }),
   ball("Piggy", "Weavers", "prototype", [30, 30], ["#f58fae", "#c2486d", "pig", 0.16],
     "Saves every swish. Smash it on the rim to get paid", "Gets fatter. Break it by accident and most is gone", { radius: 0.26, fattens: 0.05 }),
   ball("Twin", "Weavers", "later", [14, 9], ["#ff9ecb", "#7de0ff", "halves", 0.12],

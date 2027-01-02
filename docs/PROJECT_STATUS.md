@@ -52,19 +52,19 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 - Two modes: 75 seconds, and 5 balls
 - Rematch: the same rings with another ball
-- 38 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
+- 39 balls, 7 ring types, strings, knots, swish streaks, and a saved best per ball and mode
 - Special shots: bank, high arc, fast
-- Weather for Dandelion, rock fields for Probe, water for Fishbowl, three bands of light for Aurora, a black hole for Eight ball, a storm for Live wire, stars for Starfish, a moon for Eclipse, ice for Snowglass, fireworks for Sparkler, a meadow for Puppy, a shoal of fish for Shark, burning hoops for Lion, earlier shots that fly again for High five, a seesaw for Seesaw, five rivals for Racer, gongs for Gong, a planet for Sputnik and a river for Beaver
+- Weather for Dandelion, rock fields for Probe, water for Fishbowl, three bands of light for Aurora, a black hole for Eight ball, a storm for Live wire, stars for Starfish, a moon for Eclipse, ice for Snowglass, fireworks for Sparkler, a meadow for Puppy, a shoal of fish for Shark, burning hoops for Lion, earlier shots that fly again for High five, a seesaw for Seesaw, five rivals for Racer, gongs for Gong, electrons for Atom, a planet for Sputnik and a river for Beaver
 - Challenge links that carry a full round, with no server
 - Stardust and Ember Dust skies, all sound made in code, vibration on Android
 - Pause when the game loses focus, touch cancelling, safe areas, reduced motion
-- `?tune` for feel settings and frame times, `?all` for all 91 balls, `?webgl` for the older graphics path
+- `?tune` for feel settings and frame times, `?all` for all 92 balls, `?webgl` for the older graphics path
 
 ## Checked
 
 | Check | Result |
 | --- | --- |
-| 250 tests of the rules and the picture quality control | Pass |
+| 256 tests of the rules and the picture quality control | Pass |
 | Fishbowl's and Aurora's previews against what then happened, simulated | Right on all but 1 of 12,714 Fishbowl shots and all 1,106 Aurora shots. In the one miss the ball brushed a raised edge too softly to count as a rim hit, but enough to reach one more string |
 | Eight ball's roll and Pebble's skips against what the guide showed, simulated and by touch | Right on every clean shot: 4,664 rolls in simulation, and every roll and skip in a touch test |
 | Live wire's bolt against what the guide showed, simulated and by touch | Right on all 4,954 makes on still rings, rim shots included, and 274 of 275 on spinning ones. Right on every throw of a touch test |
@@ -78,6 +78,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 | Seesaw's landings against what the guide showed, simulated and by touch | Right on all 4,635 baskets, rim shots included, and every one is seen to come down in the place that counts. Right on every throw of a touch test at two screen sizes |
 | Racer's place against what the guide showed, simulated and by touch | Right on every clean basket of the unit tests, of 2,607 simulated ones near the limit, and of a touch test at two screen sizes. All 1,200 skies tried can be won |
 | Gong's bounce against what the guide showed, simulated and by touch | Right on all 506 simulated bounces off rocking gongs that did not touch the rim first, on 2,985 off still ones, and on every one of a touch test at two screen sizes. Of 117,000 random pulls at rocking gongs the guide was wrong on 17, after a graze of the rim. The straight way stays open at both ends of the swing on all 803 gongs tried |
+| Atom's outlines against what happened, simulated and by touch | Right on all 5,520 simulated throws that did not touch the ring first, and on every such shot of a touch test at two screen sizes. A ball that misses the ring can still be hit on its way out. In 5,567 throws the built ball scored exactly as the one the playtester agent measured |
 | Gong's sound | The owner calls it "perfect", heard on the phone. Measured: it never clips, and bigger gongs ring lower |
 | Balls already live, new rules against the live ones | 2,852 rounds and 133,905 throws came out identical, but for the time Beaver's and Puppy's ball takes to fall. All 1,640 links made with the live rules check out |
 | Probe's rock fields | One clean gap in every sky tried. All 1,662 secret arcs thrown at still rings went in. A second route is very rare, and only by clipping the rim |
@@ -101,6 +102,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 - Shark on a real phone: played once, 8,565 points in 5 balls. Groups of three or more fish brought in 90% of the points, and one throw 48%. Open: whether the fish can be told apart on a small screen, whether players see that a small shot can herd them, and whether a biggest bite that makes 36 to 45% of a round feels great or decides too much. Five fish in the lowest place with no arc to them was the dullest moment for the playtester agent
 - High five on a real phone: played once, 10,219 points in 5 balls, 22 of 27 in, up to four claps. Open: whether five flying balls and their hands are too much to read, and whether the claps sound right on a phone speaker. The playtester agent only tried flat arcs, and no daring hand, with the final numbers
 - Racer on a real phone: played once, 21,300 points in 5 balls, 25 of 30 in. Six throws went for 1st and two of them won. Second place came eight times. Open: whether five lines are easy to read, whether slow motion helps or gets in the way after the tenth time, and whether a careful player feels left behind. With a steady hand on safe throws it pays only 0.73 of Reed in 5 balls
+- Atom on a real phone (decision 112). Open: whether the outlines can be read at a glance in fast skies, whether waiting for one more electron is exciting or a chore in 5 balls, and whether it pays too much. The pay was set with simulated people
 - Gong with more rounds of rocking (decision 110). "Much more challenging!", says the owner, the "good kind", and the sounds are "perfect". So its difficulty stays as it is. Their first 5 balls round made 2,523 points, 13 of 18 in, at 117 frames a second. With still gongs it was 57,615, with 25 of 30 in. 14 of 15 gongs were aimed at and 9 went in, against 22 of 26 before. At today's pay the older round would be worth about 24,400. Gold makes the difference: 8 of 8 went in then, at ×4.5 on average, and 2 of 4 now, both at ×1. Of the 5 misses, 3 had the wrong strength or direction for any moment of the swing, 1 went in at almost no moment, and 1 was a tenth of a second off. One of the 3 was the guide's fault and is fixed (decision 111). Open: whether players now sometimes turn a gong down
 - Seesaw on a real phone: played once, 6,803 points in 5 balls, 19 of 24 in, but 14 of them paid only ×2 (decision 106). Open: whether the dimmed payouts and the new hint change that, whether the numbers can be read on the smallest phones, whether players load one side on purpose, and whether it feels different enough from Beaver and Puppy
 - Lion on a real phone: played once, 4,038 points in 5 balls. All 12 throws cleared a hoop, 4 of them the small one, and all 5 misses came at the ring. Open: whether low fires are seen in time, whether those on a turning ring distract, whether the roar is too much after the tenth time, and why at least 1 frame in 20 took twice as long as with Shark (112 frames a second on average)
@@ -124,7 +126,7 @@ Runs 2 to 19 were on the Pixel 11 Pro Fold in Chrome, which offered WebGL 2 but 
 
 ## Next
 
-1. Play Live wire again and see whether "Bolt in reach" helps, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
+1. Play Atom in both modes. Then play Live wire again and see whether "Bolt in reach" helps, then Probe, Triple shot in 5 balls, and more of Slam, whose log records how early or late each tap was. Then Laser.
 2. Decide whether the spinning ring needs a timing cue.
 3. Play Seesaw again with its payouts dimmed when out of reach. Then Lion again with its low fires, Puppy with its payouts showing, and Beaver again with logs that survive the first hit. Then the next balls. Hoot, an owl ball, waits for perches around the ring (decision 97). Magellan, which flies around the sky, waits for a version that is a real risk (decision 102). Banjo, close to Seesaw, waits until Seesaw has been played with that change (decision 103), and Ping-pong is not built (104). Loco, Mancala and Gumball were tested and are not built (107). Gong, where the richer shot is the harder one, is live as an experiment, and now rocks so that it takes timing (109 and 110). Mouse, which eats through cheese, narrowly failed and is close to Puffer and Piggy. Four more are designed and waiting: Gilder, Halt, Gannet and the bomb. Halt and Gannet need real tap timing first, which Slam's log will show.
 4. Agree the unlock ladder in the design document, then build it.

@@ -14,6 +14,7 @@ import type { HarpString } from '../sim/strings.ts';
 import type { Star } from '../sim/stars.ts';
 import { TOUCH, type Storm } from '../sim/storm.ts';
 import { HOLE_REACH, type Hole, type Roll } from '../sim/table.ts';
+import type { Atom, Slip } from '../sim/atom.ts';
 import type { Gong } from '../sim/gong.ts';
 import type { Column } from '../sim/hoops.ts';
 import type { Dash } from '../sim/shoal.ts';
@@ -24,6 +25,7 @@ import { Racetrack, type Race } from './racetrack.ts';
 import { Meadow, type Play } from './meadow.ts';
 import { Playground, type Load } from './playground.ts';
 import { Shoal } from './shoal.ts';
+import { Swarm } from './swarm.ts';
 import { ADD, colour, handShape, lit, material, MIDDLE, noise, quads, solid, time, viewSize, type Rgb } from './shade.ts';
 import { THEMES, type Theme, type Tint } from './themes.ts';
 import { tsl } from './tsl.ts';
@@ -35,7 +37,7 @@ const SPRITES = 640;
 /** Wisps that ride the wind. */
 const MOTES = 30;
 const COARSE = 36;
-const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw', 'shark', 'lion', 'hand', 'racer', 'mallet'];
+const PATTERNS: readonly Pattern[] = ['plain', 'seams', 'stripes', 'dots', 'halves', 'swirl', 'cracks', 'band', 'pig', 'puffer', 'puff', 'bowl', 'chevrons', 'eight', 'stone', 'bolt', 'starfish', 'eclipse', 'snow', 'satellite', 'beaver', 'sparkler', 'paw', 'shark', 'lion', 'hand', 'racer', 'mallet', 'atom'];
 /** What a planet can look like: two colours of cloud. Which one is up to where it hangs. */
 const WORLDS = [[[0.95, 0.5, 0.22], [1, 0.84, 0.6]], [[0.16, 0.5, 0.62], [0.72, 0.95, 0.88]], [[0.44, 0.26, 0.72], [1, 0.62, 0.72]], [[0.2, 0.34, 0.85], [0.82, 0.88, 1]]] as const;
 /** The three rings around it, nearest first. */
@@ -175,6 +177,8 @@ export class Court {
   private hands: Hands | null = null;
   /** The gong, built the first time it is needed. */
   private belfry: Belfry | null = null;
+  /** The electrons of an atom. */
+  private swarm: Swarm | null = null;
   /** The lanes, the racers and the tape, built the first time they are needed. */
   private track: Racetrack | null = null;
   /** The river under the rings and the logs in it, built the first time it is needed. */
@@ -341,6 +345,11 @@ export class Court {
           const first = wind(P.y.add(P.x.mul(0.35)), P.x.sub(P.y.mul(0.35))), second = wind(P.x.sub(P.y.mul(0.6)), P.y.add(P.x.mul(0.6)));
           return max(first.mul(0.62), second.mul(0.4));
         })().mul(is(27)))
+        // Three orbits round a bright middle
+        .add(Fn(() => {
+          const path = (c: number, s: number) => abs(length(vec2(P.x.mul(c).add(P.y.mul(s)), P.y.mul(c).sub(P.x.mul(s)).mul(2.7))).sub(0.72));
+          return max(smoothstep(0.1, 0.05, min(min(path(1, 0), path(0.5, 0.866)), path(0.5, -0.866))), smoothstep(0.24, 0.18, length(P.xy)));
+        })().mul(step(0, P.z)).mul(is(28)))
         // The number one
         .add(smoothstep(0.15, 0.1, min(stroke(P, 0.06, 0.46, 0.06, -0.46), stroke(P, 0.06, 0.46, -0.24, 0.2))).mul(step(0, P.z)).mul(is(26)));
       return mix(this.ballA, this.ballB, marks);
@@ -607,7 +616,7 @@ export class Court {
     this.ballSize = this.sizeTo = b.radius;
     for (const [id, f] of Object.entries(this.faces)) f.visible = b.look.pattern === id;
     this.flat = b.look.pattern === 'stone';
-    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow' || b.look.pattern === 'sparkler' || b.look.pattern === 'paw' || b.look.pattern === 'hand' || b.look.pattern === 'racer';
+    this.upright = b.look.pattern in this.faces || b.look.pattern === 'eight' || b.look.pattern === 'bolt' || b.look.pattern === 'starfish' || b.look.pattern === 'eclipse' || b.look.pattern === 'snow' || b.look.pattern === 'sparkler' || b.look.pattern === 'paw' || b.look.pattern === 'hand' || b.look.pattern === 'racer' || b.look.pattern === 'atom';
     if (b.stars && !this.lights.length) this.lights = Array.from({ length: 3 }, () => this.light());
     for (const l of this.lights) [l.mesh.visible, l.star, l.show.value.w] = [false, null, 0];
     if (b.shells && !this.show) this.show = this.rig();
@@ -631,6 +640,8 @@ export class Court {
     this.track?.hide();
     if (b.gong && !this.belfry) this.belfry = new Belfry(this.scene, this.tints);
     this.belfry?.hide();
+    if (b.orbits && !this.swarm) this.swarm = new Swarm(this.scene);
+    this.swarm?.hide();
     if (b.logs && !this.river) this.river = this.pourRiver();
     if (this.river) this.river.sheet.visible = false;
     if (b.current && !this.storm) this.storm = this.brew();
@@ -1200,6 +1211,21 @@ export class Court {
   }
   drawGong(g: Gong | null, ahead: number, aimed: number | null, calm: boolean, dt: number): void {
     this.belfry?.draw(g, ahead, aimed, calm, dt);
+  }
+  /** age: steps since the ring came up. slip: how the aimed shot would get past the electrons. */
+  drawAtom(b: Board | null, atom: Atom | null, age: number, slip: Slip | null, ball: Ball, calm: boolean, dt: number): void {
+    this.swarm?.draw(b, atom, ball.orbits!, age, slip, ball.radius, calm, dt);
+  }
+  /** The ball slips between the electrons. The more there were, the more light. */
+  slipIn(x: number, y: number, count: number, calm: boolean): void {
+    this.swarm?.pass();
+    this.burst(x, y, 6 + count * 6, 1.6 + count * 0.5, 5);
+    if (count > 4 && !calm) Object.assign(this.flash, { x, y, age: 0 });
+  }
+  /** It touches one, and is thrown away. */
+  zap(x: number, y: number, which: number): void {
+    this.swarm?.zap(x, y, which);
+    this.burst(x, y, 30, 4.4, 5);
   }
   /** The ball bangs it. Gold throws more sparks than bronze. */
   bang(x: number, y: number, metal: number, calm: boolean): void {

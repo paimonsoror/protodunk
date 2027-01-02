@@ -85,6 +85,7 @@ export const RUN_PAY: Readonly<Record<string, number>> = {
   'lion': 2.90,
   'racer': 2.50,
   'gong': 1.75,
+  'atom': 1.90,
   'seesaw': 2.40,
   'high-five': 2.30,
   'piggy': 4.21,

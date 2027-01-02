@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { countAt, electronAt, isThrough } from '../src/sim/atom.ts';
 import { BALLS } from '../src/sim/balls.ts';
 import { isFair, makeBoard } from '../src/sim/board.ts';
 import { AIM_SCALE, HZ, RING_RADIUS, RIM_THICKNESS, STEP } from '../src/sim/constants.ts';
@@ -1415,6 +1416,133 @@ describe('gong', () => {
     const reed = whole('reed', 'time', 47);
     expect(reed.gong).toBe(null);
     expect(reed.stats.gongs + reed.stats.golds).toBe(0);
+  });
+});
+
+describe('atom', () => {
+  const ball = BALLS.find((b) => b.id === 'atom')!, HOW = ball.orbits!, STAY = Math.round(HOW.join * HZ), CYCLE = STAY * HOW.pay.length;
+  /** A sky with electrons, this many steps after its ring came up. */
+  const sky = (seed: number, age: number, index = 0): Round => {
+    const r = new Round(seed * 131, 'atom', { endless: true });
+    for (let i = 0; i < index; i++) (r as unknown as { nextBoard(): void }).nextBoard();
+    r.phase = 'aim';
+    for (let i = 0; i < age; i++) r.step();
+    r.takeEvents();
+    return r;
+  };
+  it('doubles the shot for every electron the ball slips past, and the guide says how many and which one would hit', () => {
+    const seen = new Map<number, number>();
+    let zaps = 0, loose = 0, out = 0;
+    for (let seed = 1; seed <= 60; seed++) for (let turn = 0; turn < 12; turn++) {
+      const r = sky(seed, (turn * 53 + seed * 17) % CYCLE, seed % 5), rng = new Rng(seed * 100 + turn), all = options(r, 7), p = all[Math.floor(rng.next() * all.length)];
+      if (!p) continue;
+      const [x, y] = pull({ ...p, vx: p.vx + rng.range(-0.4, 0.4), vy: p.vy + rng.range(-0.4, 0.4) }), said = r.slips(x, y)!, before = r.score;
+      r.launch(x, y);
+      while (r.phase === 'fly') r.step();
+      const events = r.takeEvents(), slip = of(events, 'slip'), zap = of(events, 'zap'), e = of(events, 'score'), spark = of(events, 'loose'), rim = events.findIndex((s) => s.type === 'rim'), first = events.findIndex((s) => s.type === 'slip' || s.type === 'zap');
+      expect(events.filter((s) => s.type === 'slip').length).toBeLessThanOrEqual(1);
+      // The guide keeps its word, unless the ball has touched the ring before
+      if (first >= 0 && (rim < 0 || first < rim)) {
+        expect(said.hit >= 0).toBe(events[first]!.type === 'zap');
+        if (slip) expect(slip.count).toBe(said.count);
+        else expect([zap!.which, zap!.count]).toEqual([said.hit, said.count]);
+      }
+      if (slip) expect(slip.times).toBe(HOW.pay[slip.count - 1]);
+      if (zap) zaps++;
+      if (e) {
+        expect(e.trick).toBe(zap ? 1 : HOW.pay[slip!.count - 1]);
+        expect(r.stats.electrons).toBe(zap ? 0 : slip!.count);
+        if (!zap) seen.set(slip!.count, (seen.get(slip!.count) ?? 0) + 1);
+        expect(spark).toBe(undefined);
+        continue;
+      }
+      out++;
+      expect(!!spark).toBe(!!zap);
+      if (!spark) continue;
+      loose++;
+      expect(spark.points).toBe(Math.round(ball.makePoints * HOW.pay[zap!.count - 1]! * HOW.spark));
+      expect(r.score).toBe(before + spark.points);
+    }
+    expect([...seen.keys()].sort()).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(seen.get(1)!).toBeGreaterThan(seen.get(6)!);
+    expect(zaps).toBeGreaterThan(100);
+    expect(loose).toBeGreaterThan(80);
+    expect(out).toBeGreaterThan(loose);
+    HOW.pay.forEach((n, i) => expect(n).toBe(2 ** i));
+  });
+  it('adds one electron at a time, makes room for it without a jump, and starts again with one', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = sky(seed, 0, seed % 4), a = r.atom!;
+      expect(r.board.spin).toBe(0);
+      expect(r.board.panel).toBe(null);
+      let last = electronAt(a, HOW, 0, 0), others: (typeof last)[] = [last];
+      for (let age = 1; age < CYCLE * 2; age++) {
+        const n = countAt(HOW, age), now = Array.from({ length: n }, (_, k) => electronAt(a, HOW, age, k));
+        expect(n).toBe(1 + Math.floor((age % CYCLE) / STAY));
+        for (const e of now) expect(Math.hypot(e.x, e.y)).toBeCloseTo(HOW.reach, 4);
+        // The ones that were there already only glide
+        const fastest = HOW.reach * 2 * Math.PI * (HOW.fast / HZ + 0.5 / (0.3 * HZ)) + 0.001;
+        now.slice(0, Math.min(n, others.length)).forEach((e, k) => expect(Math.hypot(e.x - others[k]!.x, e.y - others[k]!.y)).toBeLessThan(fastest));
+        others = now;
+        last = now[0]!;
+      }
+      // Once they have settled there is the same room between all of them
+      const six = Array.from({ length: 6 }, (_, k) => electronAt(a, HOW, CYCLE - 1, k)), gaps = six.map((e, k) => Math.hypot(e.x - six[(k + 1) % 6]!.x, e.y - six[(k + 1) % 6]!.y));
+      for (const g of gaps) expect(g).toBeCloseTo(HOW.reach, 3);
+      expect(HOW.reach - 2 * HOW.size - 2 * ball.radius).toBeGreaterThan(0.4);
+    }
+  });
+  it('makes the moment count, and nearly always leaves a way in at every number of electrons', () => {
+    let skies = 0, open = 0, pulls = 0, both = 0;
+    for (let seed = 1; seed <= 25; seed++) {
+      const r = sky(seed, 0, seed % 6), all = options(r, 9).map(pull);
+      for (let n = 1; n <= 6; n++) {
+        skies++;
+        let found = false;
+        for (const p of all) {
+          let clear = 0, shut = 0;
+          for (let k = 0; k < STAY; k += 9) {
+            r.age = (n - 1) * STAY + k + CYCLE - 100;
+            const s = r.slips(...p);
+            if (s && s.count === n) s.hit < 0 ? clear++ : shut++;
+          }
+          found ||= clear > 0;
+          if (n < 3 || clear + shut < 5) continue;
+          pulls++;
+          if (clear && shut) both++;
+        }
+        if (found) open++;
+      }
+    }
+    expect(open / skies).toBeGreaterThan(0.93);
+    expect(both / pulls).toBeGreaterThan(0.7);
+  });
+  it('shows outlines where they pass closest, never the way into the ring, and looking changes nothing', () => {
+    let looked = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const r = sky(seed, (seed * 71) % CYCLE, seed % 7), { board: b } = r, before = JSON.stringify(r);
+      for (const p of options(r, 9)) {
+        const s = r.slips(...pull(p));
+        if (!s) continue;
+        looked++;
+        expect(isThrough(HOW, ball.radius, s.x - b.tx, s.y - b.ty)).toBe(false);
+        expect(s.passes.some((q) => q.gap < 0)).toBe(s.hit >= 0);
+        for (const q of s.passes) expect(Math.hypot(q.x - b.tx, q.y - b.ty)).toBeCloseTo(HOW.reach, 4);
+      }
+      expect(JSON.stringify(r)).toBe(before);
+    }
+    expect(looked).toBeGreaterThan(150);
+  });
+  it('replays from a link in both modes, gives everyone the same electrons, and no other ball has them', () => {
+    for (const mode of ['time', 'balls'] as const) {
+      const w = whole('atom', mode, 47);
+      expect(w.stats.makes).toBeGreaterThan(0);
+      expect(verify(decode(encode(toChallenge(w)))!)).toBe(true);
+    }
+    expect(sky(8, 0, 4).atom).toEqual(sky(8, 0, 4).atom);
+    expect(BALLS.filter((b) => b.orbits).map((b) => b.id)).toEqual(['atom']);
+    const reed = whole('reed', 'time', 47);
+    expect([reed.atom, reed.stats.electrons, reed.slips(-400, 600)]).toEqual([null, 0, null]);
   });
 });
 

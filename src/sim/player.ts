@@ -1,9 +1,10 @@
 import { burst, SPARK } from './shells.ts';
-import { AIM_SCALE, BANK_BONUS, BEAM_SPEED, BRAVE_BONUS, EDGES, FAST_BONUS, FAST_THROW, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
+import { AIM_SCALE, BANK_BONUS, BEAM_SPEED, BRAVE_BONUS, EDGES, FAST_BONUS, FAST_THROW, FIVE_BALLS, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_BONUS, KNOT_REACH, RIM_THICKNESS, RING_RADIUS, STEP } from './constants.ts';
 import { cover } from './eclipse.ts';
 import type { Ball } from './balls.ts';
 import { turn, type Board } from './board.ts';
 import { arrive, arriveStraight, fly, landing, MOST_BOUNCES, type Arrival } from './flight.ts';
+import { countAt, electronAt, isThrough } from './atom.ts';
 import { BEATS, later } from './gong.ts';
 import { passPay } from './planet.ts';
 import { LAWN } from './puppy.ts';
@@ -581,6 +582,46 @@ export function gongMoment(r: Round, style: Style, rng: Rng, tries = 18): { at: 
     if (!seen || seen.worth <= most) continue;
     most = seen.worth;
     best = { at, plan: seen.plan };
+  }
+  return best;
+}
+
+/** How far off the right moment a throw between electrons may be, in steps, and what a second of waiting costs on the clock, in plain shots. Guesses about people. */
+const LATE = [-12, -6, 0, 6, 12] as const, WAITING = 0.7;
+/** The moment that looks best for a throw between the electrons, in steps from now, and the throw. Null for any other ball. */
+export function atomMoment(r: Round, rng: Rng, tries = 9): { at: number; plan: Plan } | null {
+  const { atom, ball, board: b } = r, how = ball.orbits;
+  if (!atom || !how) return null;
+  const cycle = Math.round(how.join * HZ) * how.pay.length, out = how.reach + how.size + ball.radius, touch = how.size + ball.radius;
+  // Without a clock a miss costs what a ball has brought in so far on average, which is a lot for a steady hand
+  const risk = atStake(r) + (r.mode === 'balls' ? r.score / (FIVE_BALLS + 1 - r.ballsLeft) / (2 * (RUN_PAY[r.ballId] ?? 1) * r.multiplier) : 0);
+  let best: { at: number; plan: Plan } | null = null, most = -Infinity;
+  for (const plan of options(r, tries)) {
+    // The way past the electrons is the same whenever it is thrown
+    const way: number[] = [], s = { x: b.ox, y: b.oy, vx: plan.vx, vy: plan.vy };
+    let enters = 0;
+    for (let i = 1; i < 500 && (s.vy > 0 || s.y > b.ty); i++) {
+      fly(s, ball, b, STEP);
+      const dx = s.x - b.tx, dy = s.y - b.ty, d2 = dx * dx + dy * dy;
+      if (isThrough(how, ball.radius, dx, dy)) break;
+      if (d2 < out * out) way.push(i, dx, dy);
+      if (!enters && d2 <= how.reach * how.reach) enters = i;
+    }
+    const clear = (age: number): boolean => {
+      for (let i = 0; i < way.length; i += 3) for (let k = 0, n = countAt(how, age + way[i]!); k < n; k++) {
+        const e = electronAt(atom, how, age + way[i]!, k), dx = way[i + 1]! - e.x, dy = way[i + 2]! - e.y;
+        if (dx * dx + dy * dy < touch * touch) return false;
+      }
+      return true;
+    };
+    const open = Array.from({ length: cycle / 6 + 4 }, (_, i) => clear(r.age + Math.max(0, i - 2) * 6)), fits = Math.min(1, Math.max(0.05, plan.room / 0.4));
+    for (let at = 0; at < cycle; at += 6) {
+      const chance = (fits * LATE.filter((late) => open[(at + late) / 6 + 2]).length) / LATE.length, pays = ball.makePoints * plan.bonus * how.pay[countAt(how, r.age + at + enters) - 1]!;
+      const worth = chance * pays * rng.range(0.85, 1.15) - (1 - chance) * risk - (r.mode === 'time' ? (at / HZ) * WAITING * ball.makePoints : 0);
+      if (worth <= most) continue;
+      most = worth;
+      best = { at, plan };
+    }
   }
   return best;
 }

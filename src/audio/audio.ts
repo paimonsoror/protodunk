@@ -325,6 +325,26 @@ export class Audio {
     this.ring(f * 5.3, long * 0.7, 0.035 + metal * 0.012, [[1, 1], [1.21, 0.8], [1.47, 0.6]], 0.08);
     if (metal === 2) [784, 1175, 1568].forEach((n, i) => this.ring(n, 1.9, 0.075, [[1, 1], [2.005, 0.35]], 0.1 + i * 0.07));
   }
+  /** One more electron joins: a small glass bell, a step higher each time. */
+  electron(count: number): void {
+    this.ring([440, 494, 587, 659, 784, 988][count - 1] ?? 988, 0.5, 0.045 + count * 0.006, [[1, 1], [2.01, 0.4], [3.02, 0.18]]);
+  }
+  /** All but one fly off. */
+  scatter(): void {
+    this.air(3800, 700, 0.4, 0.07);
+    [784, 659, 494].forEach((f, i) => this.ring(f, 0.25, 0.03, [[1, 1], [2.01, 0.3]], i * 0.05));
+  }
+  /** Between the electrons: a rush of air, and a run of notes as long as there were electrons. */
+  slipped(count: number): void {
+    this.air(900, 4600, 0.2, 0.1 + count * 0.02);
+    for (let i = 0; i < count; i++) this.ring([440, 494, 587, 659, 784, 988][i]! * 2, 0.5 + i * 0.12, 0.05 + i * 0.008, [[1, 1], [2.004, 0.35]], i * 0.042);
+  }
+  /** An electron throws the ball away: a harsh buzz that stutters, over a low thump. */
+  shock(): void {
+    this.air(7200, 1500, 0.16, 0.3);
+    [0, 0.034, 0.061, 0.1, 0.15].forEach((at, i) => this.ring(1240 - i * 160, 0.06, 0.13 - i * 0.015, [[1, 1], [1.06, 0.9], [1.94, 0.6], [3.13, 0.5]], at));
+    this.ring(92, 0.35, 0.3, [[1, 1], [1.5, 0.4]]);
+  }
   /** One of the earlier shots goes home. */
   hush(): void {
     this.ring(330, 0.5, 0.07, [[1, 1], [2.01, 0.25]], 0.1);

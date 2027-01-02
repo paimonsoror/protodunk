@@ -3,6 +3,7 @@ import type { Audio } from '../audio/audio.ts';
 import type { Stage } from '../render/stage.ts';
 import { THEMES } from '../render/themes.ts';
 import { BALLS } from '../sim/balls.ts';
+import { countAt, type Slip } from '../sim/atom.ts';
 import { later } from '../sim/gong.ts';
 import { bounceOffPanel } from '../sim/panel.ts';
 import { BRAVE_BONUS, AIM_SCALE, EDGES, GRAVITY, HIGH_ARC, HIGH_BONUS, HZ, KNOT_REACH, STEP, FLOOR } from '../sim/constants.ts';
@@ -75,6 +76,8 @@ const HINTS = {
   lob: 'Throw higher to land further right',
   race: 'Fly under a rival to beat it to the ring',
   rock: 'The gong rocks. Time your throw and bang it on the way in',
+  atom: 'Slip between the electrons. Each one doubles the shot',
+  outline: 'Outlines show where they will be when the ball arrives',
   planet: 'Skim past the planet. Closer pays more, but do not hit it',
   higher: 'The cloud needs a string too. Throw higher',
   lower: 'The mast needs a string too. Throw lower',
@@ -84,7 +87,7 @@ const HINTS = {
 /** A bolt only counts as within reach if the arc for it has at least this much room in the ring. */
 const EASY_ROOM = 0.2;
 /** These depend on what is on the court, so they come and go. After a few showings they stop. */
-const PASSING: readonly string[] = ['rock', 'knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers', 'claps', 'seesaw', 'lob', 'race'];
+const PASSING: readonly string[] = ['atom', 'outline', 'rock', 'knot', 'arc', 'bank', 'spin', 'blast', 'buzzer', 'climb', 'bounce', 'straight', 'size', 'pair', 'hammer', 'rim', 'spread', 'kept', 'two', 'all', 'wind', 'rocks', 'bowl', 'pour', 'bands', 'slam', 'skip', 'star', 'moon', 'planet', 'dam', 'ice', 'wire', 'higher', 'lower', 'pot', 'spark', 'puppy', 'shoal', 'hoops', 'embers', 'claps', 'seesaw', 'lob', 'race'];
 const SHOWINGS = 3;
 const WINDS = ['Calm', 'Breeze', 'Wind', 'Gale'] as const;
 const strings = (n: number) => `${n} ${n === 1 ? 'string' : 'strings'}`;
@@ -150,6 +153,9 @@ export class Game {
   private lane: ReturnType<Round['racing']> = null;
   /** Where the aimed shot would bang the gong. */
   private strikes: ReturnType<Round['bangs']> = null;
+  /** How the aimed shot would get past the electrons, and how many there were a moment ago. */
+  private slip: Slip | null = null;
+  private electrons = 0;
   private photographed = false;
   /** The puppy as the player last saw it sit. While a ball falls the grass still shows what it paid before. */
   private sits: Pup | null = null;
@@ -409,6 +415,8 @@ export class Game {
     court.drawGhost(over ? null : knock && !knock.potted ? { ...r.board, tx: knock.x, ty: knock.y, spin: 0 } : r.other, still, this.snapRing);
     this.strikes = pull && r.phase === 'aim' && r.gong ? r.bangs(pull.x, pull.y) : null;
     if (r.ball.gong) court.drawGong(over ? null : r.gong, this.behind / STEP - 1, this.strikes && !this.strikes.rim ? this.strikes.steps : null, this.stage.calm, still);
+    this.slip = pull && r.phase === 'aim' && r.atom ? r.slips(pull.x, pull.y) : null;
+    if (r.ball.orbits) this.drawAtom(over, still);
     court.drawPanel(over || r.gong ? null : r.board.panel, still);
     court.drawKnot(!over && r.knot && (r.volley.length ? !r.volley.every((f) => f.threaded || f.state === 'in' || f.state === 'out') : !r.threaded) && r.phase !== 'after' ? r.knot : null, r.ball.radius + KNOT_REACH, still);
     this.blow = pull && r.phase === 'aim' ? r.tips(pull.x, pull.y) : null;
@@ -478,6 +486,18 @@ export class Game {
       if (spots.board !== r.boardIndex || spots.strings !== r.strings) this.spots = { board: r.boardIndex, strings: r.strings, at: r.meetingSpots() };
     } else this.flyOn(still);
     this.stage.court.drawHands(over ? null : { strings: r.strings, echoes: r.echoes, spots: this.spots.at, met: this.met, step: this.flown }, this.stage.calm, still);
+  }
+
+  /** The electrons, and a small bell for each one that joins. */
+  private drawAtom(over: boolean, still: number): void {
+    const r = this.round, { orbits } = r.ball, count = countAt(orbits!, r.age);
+    this.stage.court.drawAtom(over ? null : r.board, r.atom, r.age + this.behind / STEP - 1, this.slip, r.ball, this.stage.calm, still);
+    if (count === this.electrons) return;
+    if (this.mode === 'play' && r.phase !== 'after' && r.age > 12) {
+      if (count > this.electrons) this.audio.electron(count);
+      else this.audio.scatter();
+    }
+    this.electrons = count;
   }
 
   /** Whatever left the hand with the ball flies on when the ball has landed. */
@@ -562,6 +582,10 @@ export class Game {
       // On the metal: dark on silver and gold, light on bronze. A saucer is too small for that, so there it stands behind, clear of the score
       const { gong: g } = r, home = g.rock?.home ?? g, side = home.x - home.nx * 0.62, high = home.y - home.ny * 0.62, corner = (side < 3.4 && high > 6.1) || high > 7.5;
       this.ui.signs([r.ball.gong!.pay[g.metal]!], this.strikes && !this.strikes.rim ? 0 : -1, r.ball.gong!.pay[2], () => (g.size ? this.stage.toScreen(g.x, g.y) : corner ? this.stage.toScreen(g.x - 0.2, g.y - 0.6) : this.stage.toScreen(g.x - home.nx * 0.62, g.y - home.ny * 0.62)), [], g.size > 0 && g.metal > 0);
+    } else if (r.atom && live && r.phase === 'aim') {
+      // In the middle, under the ring. While a shot is aimed it is what will be there when the ball arrives
+      const { orbits: how } = r.ball, { tx, ty, nx, ny } = r.board;
+      this.ui.signs([how!.pay[(this.slip?.count ?? countAt(how!, r.age)) - 1]!], this.slip ? 0 : -1, 16, () => this.stage.toScreen(tx - nx * 0.5, ty - ny * 0.5));
     } else this.ui.signs(null);
     if (r.ball.dribble) court.drawLine(FLOOR, 0.4);
     if (r.ball.straight) court.drawEdges(EDGES, 0.5);
@@ -683,8 +707,10 @@ export class Game {
     let floor = 0, crashed = false;
     // Among burning hoops it leads up to them, and no further
     // To a gong it leads all the way, and shows which way the ball comes off it. It stops at the ring if that is in the way
-    const dots = Math.round(ball.guide * tuning.guide), { strikes } = this, hoops = r.column?.x ?? null, hit = this.jump?.hit;
-    for (let i = 0; i < (whole || hoops !== null || strikes ? 40 : dots); i++) {
+    // Round an atom it leads up to the electrons, and stops where it would come in between them or hit one
+    const dots = Math.round(ball.guide * tuning.guide), { strikes, slip } = this, hoops = r.column?.x ?? null, hit = this.jump?.hit;
+    for (let i = 0; i < (whole || hoops !== null || strikes || slip ? 40 : dots); i++) {
+      if (slip && (i + 1) * 7 >= slip.steps) break;
       if (strikes && (i + 1) * 7 >= strikes.steps) break;
       if (hoops !== null && (i >= dots ? s.x < hoops + 0.3 : !!hit && s.x < hit.x + 0.3)) break;
       for (let j = 0; j < 7; j++) {
@@ -833,6 +859,7 @@ export class Game {
         else if (round.ball.launches) this.hint(this.saved.hints.includes('seesaw') && this.worthHigher() ? 'lob' : 'seesaw');
         else if (round.racers.length) this.hint('race');
         else if (round.gong) this.hint('rock');
+        else if (round.atom) this.hint(this.saved.hints.includes('atom') ? 'outline' : 'atom');
         else if (round.column) this.hint(this.saved.hints.includes('hoops') && !round.board.spin && this.waysOn().some((n) => n < FEW_WAYS) ? 'embers' : 'hoops');
         else if (round.board.planet) this.hint('planet');
         else if (round.moon && round.strings.length) this.hint('moon');
@@ -940,6 +967,29 @@ export class Game {
       }
       case 'hum':
         if (live) this.ui.hum(round, e.points, stage.toScreen(e.x, e.y > 3.2 ? e.y - 1.2 : e.y + 1.2));
+        break;
+      case 'slip':
+        court.slipIn(e.x, e.y, e.count, stage.calm);
+        // Past the thickest swarm. Will it drop in?
+        if (e.count > 4 && !stage.calm) this.slowFor = e.count > 5 ? 0.45 : 0.25;
+        if (live) {
+          audio.slipped(e.count);
+          log('slip', { electrons: e.count });
+          if (e.count > 1) this.finishHint(this.saved.hints.includes('atom') ? 'outline' : 'atom');
+        }
+        buzz(6 + e.count * 4);
+        break;
+      case 'zap':
+        court.zap(e.x, e.y, e.which);
+        stage.kick(0.06, -0.08);
+        if (live) {
+          audio.shock();
+          log('zap', { electrons: e.count });
+        }
+        buzz([24, 14, 24, 14, 24]);
+        break;
+      case 'loose':
+        if (live) this.ui.loose(round, e.points, stage.toScreen(Math.max(1.5, Math.min(14, e.x)), Math.max(2, e.y + 1.2)));
         break;
       case 'bank':
         court.burst(e.x, e.y, 26, 3.2);

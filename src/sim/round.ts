@@ -23,6 +23,7 @@ import { cover, newMoon, type Moon } from './eclipse.ts';
 import { drift, fallTo } from './fall.ts';
 import { ENDS, leanOf, onBoard, seatAt, SEESAW_START, slam as slamOn, type Slam } from './seesaw.ts';
 import { echoAt, opening, SWING, type Echo } from './echo.ts';
+import { countAt, electronAt, isThrough, makeAtom, zap, type Atom, type Pass, type Slip } from './atom.ts';
 import { hangGong, later, rocking, still, type Gong } from './gong.ts';
 import { finish, makeRacers, track, type Finish, type Racer } from './race.ts';
 import { clank, hoopAt, makeColumn, roomy, type Column } from './hoops.ts';
@@ -50,6 +51,11 @@ export type SimEvent =
   | { type: 'seesaw'; x: number; y: number; slam: Slam; before: readonly number[] }
   | { type: 'finish'; x: number; y: number; finish: Finish }
   | { type: 'gong'; x: number; y: number; gong: Gong; times: number }
+  /** Past the electrons, where none of them can reach the ball any more. */
+  | { type: 'slip'; x: number; y: number; count: number; times: number }
+  | { type: 'zap'; x: number; y: number; which: number; count: number }
+  /** An electron was knocked loose, and then the ball missed the ring. */
+  | { type: 'loose'; x: number; y: number; points: number }
   | { type: 'hum'; x: number; y: number; points: number }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'tap'; x: number; y: number }
@@ -127,6 +133,8 @@ export interface RoundStats {
   /** Baskets off a gong, and off a golden one. */
   gongs: number;
   golds: number;
+  /** The most electrons a basket slipped between. */
+  electrons: number;
   /** The most logs joined up by one shot. */
   dam: number;
   /** The most fireworks one shot has set off. */
@@ -240,7 +248,7 @@ export class Round {
   /** Every string made this round, for the picture at the end. */
   readonly drawing: HarpString[] = [];
   readonly throws: Throw[] = [];
-  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shoal: 0, hoops: 0, smallest: 0, claps: 0, launched: 0, wins: 0, gongs: 0, golds: 0, shattered: 0, potted: 0 };
+  readonly stats: RoundStats = { throws: 0, makes: 0, swishes: 0, perfects: 0, bestStreak: 0, mostCrossed: 0, crossed: 0, knots: 0, highs: 0, fasts: 0, banks: 0, smashes: 0, slams: 0, skips: 0, strikes: 0, starred: 0, eclipses: 0, passes: 0, dam: 0, bang: 0, farthest: 0, shoal: 0, hoops: 0, smallest: 0, claps: 0, launched: 0, wins: 0, gongs: 0, golds: 0, electrons: 0, shattered: 0, potted: 0 };
   events: SimEvent[] = [];
   flightTicks = 0;
   readonly seed: number;
@@ -357,6 +365,13 @@ export class Round {
   /** The balls that race this one to the ring, the fastest first, and how the last race ended. */
   racers: readonly Racer[] = [];
   finish: Finish | null = null;
+  /** The electrons round this ring, and the steps since it came up. */
+  atom: Atom | null = null;
+  age = 0;
+  /** How many of them the ball has slipped between, whether it is past them, and how many there were when it hit one. */
+  slipped = 0;
+  through = false;
+  zapped = 0;
   /** How the ball in the air was thrown. */
   sent: { vx: number; vy: number } | null = null;
 
@@ -472,6 +487,8 @@ export class Round {
     this.lit = [];
     this.cold = [];
     this.smashed = 0;
+    this.slipped = this.zapped = 0;
+    this.through = false;
     this.stats.throws++;
     this.events.push({ type: 'launch', fast: this.fast });
     return true;
@@ -780,6 +797,40 @@ export class Round {
     }
     return null;
   }
+  /**
+   * How this pull would get past the electrons if it left right now, or null if it never comes near them. Each electron is where it passes closest to the ball,
+   * because they move while it comes in. It says nothing about whether the shot goes in.
+   */
+  slips(x: number, y: number): Slip | null {
+    const { ball, board: b, atom } = this, how = ball.orbits, s: Body = { x: b.ox, y: b.oy, ...this.leaving(x, y) };
+    if (!how || !atom) return null;
+    const passes: Pass[] = [], out = how.reach + how.size + ball.radius;
+    let at: { x: number; y: number; steps: number; count: number } | null = null;
+    const found = (hit: number) => ({ ...at!, hit, passes: passes.filter((p) => p) });
+    for (let i = 1; i < 5 * HZ && (s.vy > 0 || s.y > b.ty - out); i++) {
+      fly(s, ball, b, STEP);
+      const dx = s.x - b.tx, dy = s.y - b.ty, d2 = dx * dx + dy * dy, age = this.age + i;
+      if (d2 > out * out) {
+        // On its way up it can fly past them and still come down between them
+        if (at) break;
+        continue;
+      }
+      if (isThrough(how, ball.radius, dx, dy)) break;
+      const count = countAt(how, age);
+      let hit = -1;
+      for (let k = 0; k < count; k++) {
+        const e = electronAt(atom, how, age, k), ex = dx - e.x, ey = dy - e.y, gap = Math.sqrt(ex * ex + ey * ey) - ball.radius - how.size;
+        if (!passes[k] || gap < passes[k]!.gap) passes[k] = { x: b.tx + e.x, y: b.ty + e.y, which: k, gap };
+        if (gap < 0 && hit < 0) hit = k;
+      }
+      if (hit >= 0) {
+        at = { x: s.x, y: s.y, steps: i, count };
+        return found(hit);
+      }
+      if (!at && d2 <= how.reach * how.reach) at = { x: s.x, y: s.y, steps: i, count };
+    }
+    return at && found(-1);
+  }
   /** What the fish would do about this pull, for the aiming guide. */
   dashAt(x: number, y: number): Dash | null {
     return this.ball.shoal ? dash(this.fish, laneAt(this.passing8(x, y)), this.ball.shoal) : null;
@@ -870,6 +921,7 @@ export class Round {
     this.lastNy = this.board.ny;
     if (this.board.spin) Object.assign(this.board, turn(this.board, 1));
     if (this.gong?.rock) Object.assign(this.board, { panel: later(this.gong, 1) });
+    this.age++;
     if (this.other?.spin) Object.assign(this.other, turn(this.other, 1));
     if (this.phase === 'fly' && this.volley.length) this.stepVolley();
     else if (this.phase === 'fly') {
@@ -966,6 +1018,12 @@ export class Round {
       const g = hangGong(this.board, this.thin.gong, this.seed, this.boardIndex);
       this.board = { ...this.board, panel: g && !this.older(12) ? rocking(this.board, g, this.thin.gong, this.boardIndex) : g };
     }
+    this.age = 0;
+    if (this.thin.orbits) {
+      // A ring that turns as well would be two clocks at once
+      this.board = still(this.board);
+      this.atom = makeAtom(this.thin.orbits, this.seed, this.boardIndex);
+    }
     if (this.thin.races) {
       this.board = track(this.board);
       this.racers = makeRacers(this.board, this.seed, this.boardIndex, this.thin.radius);
@@ -1023,6 +1081,7 @@ export class Round {
     }
     if (this.rocks.length) this.hitRocks();
     if (b.planet) this.passPlanet();
+    if (this.atom) this.passElectrons();
     if (this.ball.shoal && this.passed === null && px > AIR.x && s.x <= AIR.x) {
       this.passed = py + ((s.y - py) * (px - AIR.x)) / (px - s.x);
       this.events.push({ type: 'pass by', x: AIR.x, y: this.passed, lane: laneAt(this.passed) });
@@ -1056,6 +1115,28 @@ export class Round {
       if (off < RING_RADIUS * RINGS[b.ring].size) return this.made(hx, hy, off);
     }
     if (s.y < (this.ball.blast ? FLOOR : -1.4) || s.x < -2.5 || s.x > 18.5 || (this.ball.straight && s.y > 9) || this.flightTicks > 7 * HZ || (this.struck && this.flightTicks - this.struck > LOST_IN_ROCKS)) this.missed();
+  }
+
+  /** Between two electrons it takes what they are worth. Hitting one knocks the ball aside, and then it is worth nothing extra. */
+  private passElectrons(): void {
+    const s = this.body, how = this.ball.orbits!, b = this.board, which = zap(s, this.ball.radius, this.atom!, how, this.age, b), count = countAt(how, this.age);
+    if (which >= 0) {
+      this.touched = true;
+      this.trick = 1;
+      if (!this.zapped) this.events.push({ type: 'zap', x: s.x, y: s.y, which, count });
+      this.zapped ||= count;
+      return;
+    }
+    if (this.zapped || this.through) return;
+    const dx = s.x - b.tx, dy = s.y - b.ty;
+    if (!this.slipped && dx * dx + dy * dy <= how.reach * how.reach) {
+      this.slipped = count;
+      this.trick = how.pay[count - 1]!;
+    }
+    // Nothing is said before it is past them for good
+    if (!isThrough(how, this.ball.radius, dx, dy)) return;
+    this.through = true;
+    this.events.push({ type: 'slip', x: s.x, y: s.y, count: this.slipped, times: this.trick });
   }
 
   private bounceOffCourt(): void {
@@ -1469,6 +1550,7 @@ export class Round {
     if (this.banked) st.banks++;
     if (this.banked && ball.gong) st.gongs++;
     if (this.banked && this.gong?.metal === 2) st.golds++;
+    if (!this.zapped) st.electrons = Math.max(st.electrons, this.slipped);
     if (this.roll?.potted) st.potted++;
     st.skips += this.skips.length;
     if (route) st.strikes++;
@@ -1580,6 +1662,12 @@ export class Round {
       const points = Math.round(this.ball.makePoints * this.runPay() * this.trick * this.ball.gong!.miss);
       this.score += points;
       this.events.push({ type: 'hum', x: this.gong.x, y: this.gong.y, points });
+    }
+    if (this.zapped) {
+      // A loose electron is worth a little
+      const { pay, spark } = this.ball.orbits!, points = Math.round(this.ball.makePoints * this.runPay() * pay[this.zapped - 1]! * spark);
+      this.score += points;
+      this.events.push({ type: 'loose', x: this.body.x, y: this.body.y, points });
     }
     this.events.push({ type: 'miss', lost });
     if (!this.ball.sulk || !this.echoes.length) return;
